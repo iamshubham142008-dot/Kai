@@ -1,4 +1,5 @@
 import {
+  siteMatchesTab,
   browserHomeUrl,
   searchUrlFor,
   normalizeWebInput,
@@ -45639,6 +45640,7 @@ function KaiBrowserIcon({ kind }) {
     home: "m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
     expand: "M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7",
     external: "M14 5h5v5m0-5-8 8M18 13v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5",
+    window: "M3 5h18v14H3z M3 9h18",
     close: "m6 6 12 12M6 18 18 6"
   };
   return /* @__PURE__ */ ht.createElement(
@@ -45647,67 +45649,44 @@ function KaiBrowserIcon({ kind }) {
     /* @__PURE__ */ ht.createElement("path", { d: paths[kind] })
   );
 }
-function KaiBrowser({
-  open,
-  initialSrc,
-  engine,
-  expanded,
-  taskNote,
-  onToggleExpand,
-  onClose,
-  onOpenExternal,
-  onReady,
-  onUrlChange,
-  onSwitchEngine,
-  onStopTask,
-  webviewRef
-}) {
-  const [address, setAddress] = ht.useState(initialSrc || browserHomeUrl(engine));
-  const [title, setTitle] = ht.useState("Kai Browser");
-  const [loading, setLoading] = ht.useState(false);
-  const [canBack, setCanBack] = ht.useState(false);
-  const [canForward, setCanForward] = ht.useState(false);
-  const [editing, setEditing] = ht.useState(false);
-  const [failed, setFailed] = ht.useState("");
-  const editingRef = ht.useRef(false);
-  editingRef.current = editing;
-  const syncNav = (wv) => {
-    try {
-      const nextUrl = wv.getURL();
-      if (nextUrl) {
-        if (!editingRef.current) setAddress(nextUrl);
-        onUrlChange(nextUrl);
-      }
-      setCanBack(Boolean(wv.canGoBack?.()));
-      setCanForward(Boolean(wv.canGoForward?.()));
-    } catch {}
-  };
+function KaiBrowserPane({ tab, active, onRegister, onReady, onUpdate }) {
+  const ref = ht.useRef(null);
   ht.useEffect(() => {
-    const wv = webviewRef.current;
+    const wv = ref.current;
     if (!wv) return;
+    onRegister(tab.id, wv);
+    const sync = (extra = {}) => {
+      try {
+        const nextUrl = wv.getURL();
+        const nextWcId = typeof wv.getWebContentsId === "function" ? wv.getWebContentsId() : tab.wcId;
+        onUpdate(tab.id, {
+          ...(nextUrl ? { url: nextUrl } : {}),
+          ...(nextWcId ? { wcId: nextWcId } : {}),
+          canBack: Boolean(wv.canGoBack?.()),
+          canForward: Boolean(wv.canGoForward?.()),
+          ...extra,
+        });
+      } catch {
+        onUpdate(tab.id, extra);
+      }
+    };
     const onDom = () => {
-      setFailed("");
-      syncNav(wv);
-      onReady();
+      let wcId;
+      try {
+        wcId = wv.getWebContentsId();
+      } catch {}
+      sync({ error: "", ...(wcId ? { wcId } : {}) });
+      onReady(tab.id, wcId);
     };
-    const onNav = () => {
-      setFailed("");
-      syncNav(wv);
-    };
-    const onStart = () => {
-      setLoading(true);
-      setFailed("");
-    };
-    const onStop = () => {
-      setLoading(false);
-      syncNav(wv);
-    };
+    const onNav = () => sync({ error: "" });
+    const onStart = () => sync({ loading: true, error: "" });
+    const onStop = () => sync({ loading: false });
     const onTitle = (ev) => {
-      if (ev.title) setTitle(ev.title);
+      if (ev.title) onUpdate(tab.id, { title: ev.title });
     };
     const onFail = (ev) => {
       if (ev.isMainFrame && ev.errorCode !== -3) {
-        setFailed(ev.errorDescription || "Could not load page.");
+        onUpdate(tab.id, { loading: false, error: ev.errorDescription || "Could not load page." });
       }
     };
     wv.addEventListener("dom-ready", onDom);
@@ -45718,6 +45697,7 @@ function KaiBrowser({
     wv.addEventListener("page-title-updated", onTitle);
     wv.addEventListener("did-fail-load", onFail);
     return () => {
+      onRegister(tab.id, null);
       wv.removeEventListener("dom-ready", onDom);
       wv.removeEventListener("did-navigate", onNav);
       wv.removeEventListener("did-navigate-in-page", onNav);
@@ -45727,12 +45707,48 @@ function KaiBrowser({
       wv.removeEventListener("did-fail-load", onFail);
     };
   }, []);
+  return /* @__PURE__ */ ht.createElement("webview", {
+    ref,
+    src: tab.initialSrc,
+    partition: "persist:kai-browser",
+    allowpopups: "true",
+    hidden: !active
+  });
+}
+function KaiBrowser({
+  open,
+  tabs,
+  activeTabId,
+  engine,
+  expanded,
+  taskNote,
+  onSelectTab,
+  onCloseTab,
+  onNewTab,
+  onRegisterWebview,
+  onTabReady,
+  onTabUpdate,
+  onToggleExpand,
+  onClose,
+  onOpenExternal,
+  onOpenWindow,
+  onSwitchEngine,
+  onStopTask,
+  getActiveWebview
+}) {
+  const activeTab = tabs.find((t) => t.id === activeTabId) || tabs[0];
+  const [address, setAddress] = ht.useState(activeTab?.url || browserHomeUrl(engine));
+  const [editing, setEditing] = ht.useState(false);
+  ht.useEffect(() => {
+    if (!editing && activeTab?.url) setAddress(activeTab.url);
+  }, [activeTabId, activeTab?.url, editing]);
   const navigate = (raw) => {
     const target = normalizeWebInput(raw, engine);
     setAddress(target);
     setEditing(false);
-    setFailed("");
-    const wv = webviewRef.current;
+    if (!activeTab) return;
+    onTabUpdate(activeTab.id, { url: target, error: "" });
+    const wv = getActiveWebview();
     if (wv) {
       try {
         wv.loadURL(target);
@@ -45744,10 +45760,46 @@ function KaiBrowser({
     { className: "kai-browser" + (expanded ? " is-expanded" : ""), hidden: !open, "aria-label": "Kai built-in browser" },
     /* @__PURE__ */ ht.createElement(
       "div",
+      { className: "kai-browser__tabs", role: "tablist" },
+      tabs.map((tab) =>
+        /* @__PURE__ */ ht.createElement(
+          "div",
+          {
+            key: tab.id,
+            className: "kai-browser__tab" + (tab.id === activeTab?.id ? " is-active" : ""),
+            role: "tab",
+            "aria-selected": tab.id === activeTab?.id,
+            onClick: () => onSelectTab(tab.id)
+          },
+          /* @__PURE__ */ ht.createElement("span", { className: "kai-browser__tab-title", title: tab.title || tab.url }, tab.title || (() => {
+            try { return new URL(tab.url).hostname; } catch { return "Tab"; }
+          })()),
+          /* @__PURE__ */ ht.createElement("button", {
+            type: "button",
+            className: "kai-browser__tab-close",
+            title: "Close tab",
+            "aria-label": "Close tab",
+            onClick: (ev) => {
+              ev.stopPropagation();
+              onCloseTab(tab.id);
+            }
+          }, "×")
+        )
+      ),
+      /* @__PURE__ */ ht.createElement("button", {
+        type: "button",
+        className: "kai-browser__tab-add",
+        title: "New tab",
+        "aria-label": "New tab",
+        onClick: onNewTab
+      }, "+")
+    ),
+    /* @__PURE__ */ ht.createElement(
+      "div",
       { className: "kai-browser__bar" },
-      /* @__PURE__ */ ht.createElement("button", { type: "button", className: "icon", title: "Back", "aria-label": "Back", disabled: !canBack, onClick: () => webviewRef.current?.goBack?.() }, /* @__PURE__ */ ht.createElement(KaiBrowserIcon, { kind: "back" })),
-      /* @__PURE__ */ ht.createElement("button", { type: "button", className: "icon", title: "Forward", "aria-label": "Forward", disabled: !canForward, onClick: () => webviewRef.current?.goForward?.() }, /* @__PURE__ */ ht.createElement(KaiBrowserIcon, { kind: "forward" })),
-      /* @__PURE__ */ ht.createElement("button", { type: "button", className: "icon", title: loading ? "Stop" : "Reload", "aria-label": loading ? "Stop" : "Reload", onClick: () => loading ? webviewRef.current?.stop?.() : webviewRef.current?.reload?.() }, /* @__PURE__ */ ht.createElement(KaiBrowserIcon, { kind: loading ? "stop" : "reload" })),
+      /* @__PURE__ */ ht.createElement("button", { type: "button", className: "icon", title: "Back", "aria-label": "Back", disabled: !activeTab?.canBack, onClick: () => getActiveWebview()?.goBack?.() }, /* @__PURE__ */ ht.createElement(KaiBrowserIcon, { kind: "back" })),
+      /* @__PURE__ */ ht.createElement("button", { type: "button", className: "icon", title: "Forward", "aria-label": "Forward", disabled: !activeTab?.canForward, onClick: () => getActiveWebview()?.goForward?.() }, /* @__PURE__ */ ht.createElement(KaiBrowserIcon, { kind: "forward" })),
+      /* @__PURE__ */ ht.createElement("button", { type: "button", className: "icon", title: activeTab?.loading ? "Stop" : "Reload", "aria-label": activeTab?.loading ? "Stop" : "Reload", onClick: () => activeTab?.loading ? getActiveWebview()?.stop?.() : getActiveWebview()?.reload?.() }, /* @__PURE__ */ ht.createElement(KaiBrowserIcon, { kind: activeTab?.loading ? "stop" : "reload" })),
       /* @__PURE__ */ ht.createElement("button", { type: "button", className: "icon", title: "Home (" + engine + ")", "aria-label": "Browser home", onClick: () => navigate(browserHomeUrl(engine)) }, /* @__PURE__ */ ht.createElement(KaiBrowserIcon, { kind: "home" })),
       /* @__PURE__ */ ht.createElement(
         "form",
@@ -45781,6 +45833,7 @@ function KaiBrowser({
         },
         engine === "Edge (Bing)" ? "Edge" : "Google"
       ),
+      /* @__PURE__ */ ht.createElement("button", { type: "button", className: "icon", title: "Open in new Kai window", "aria-label": "Open in new Kai window", onClick: () => onOpenWindow(address) }, /* @__PURE__ */ ht.createElement(KaiBrowserIcon, { kind: "window" })),
       /* @__PURE__ */ ht.createElement("button", { type: "button", className: "icon", title: expanded ? "Split view" : "Expand browser", "aria-label": expanded ? "Split view" : "Expand browser", onClick: onToggleExpand }, /* @__PURE__ */ ht.createElement(KaiBrowserIcon, { kind: "expand" })),
       /* @__PURE__ */ ht.createElement("button", { type: "button", className: "icon", title: "Open current page externally", "aria-label": "Open in external browser", onClick: () => onOpenExternal(address) }, /* @__PURE__ */ ht.createElement(KaiBrowserIcon, { kind: "external" })),
       /* @__PURE__ */ ht.createElement("button", { type: "button", className: "icon", title: "Hide browser", "aria-label": "Hide browser", onClick: onClose }, /* @__PURE__ */ ht.createElement(KaiBrowserIcon, { kind: "close" }))
@@ -45792,73 +45845,162 @@ function KaiBrowser({
       /* @__PURE__ */ ht.createElement("span", null, taskNote),
       /* @__PURE__ */ ht.createElement("button", { type: "button", onClick: onStopTask }, "Stop")
     ),
-    failed && /* @__PURE__ */ ht.createElement(
+    activeTab?.error && /* @__PURE__ */ ht.createElement(
       "div",
       { className: "kai-browser__error" },
-      /* @__PURE__ */ ht.createElement("span", null, failed),
+      /* @__PURE__ */ ht.createElement("span", null, activeTab.error),
       /* @__PURE__ */ ht.createElement("button", { type: "button", onClick: () => onOpenExternal(address) }, "Open externally")
     ),
-    /* @__PURE__ */ ht.createElement("div", { className: "kai-browser__view", title }, /* @__PURE__ */ ht.createElement("webview", {
-      ref: webviewRef,
-      src: initialSrc || browserHomeUrl(engine),
-      partition: "persist:kai-browser",
-      allowpopups: "true"
-    }))
+    /* @__PURE__ */ ht.createElement(
+      "div",
+      { className: "kai-browser__view" },
+      tabs.map((tab) =>
+        /* @__PURE__ */ ht.createElement(KaiBrowserPane, {
+          key: tab.id,
+          tab,
+          active: tab.id === activeTab?.id,
+          onRegister: onRegisterWebview,
+          onReady: onTabReady,
+          onUpdate: onTabUpdate
+        })
+      )
+    )
   );
 }
 function d4() {
-  const [browserMounted, setBrowserMounted] = ht.useState(false);
+  const [browserTabs, setBrowserTabs] = ht.useState([]);
+  const [activeTabId, setActiveTabId] = ht.useState("");
   const [browserOpen, setBrowserOpen] = ht.useState(false);
   const [browserExpanded, setBrowserExpanded] = ht.useState(false);
   const [browserTaskNote, setBrowserTaskNote] = ht.useState("");
-  const [browserInitSrc, setBrowserInitSrc] = ht.useState("https://www.google.com/");
-  const webviewRef = ht.useRef(null);
-  const browserReadyRef = ht.useRef(false);
-  const browserUrlRef = ht.useRef("");
-  const browserWaitersRef = ht.useRef([]);
+  const tabsRef = ht.useRef([]);
+  const activeTabIdRef = ht.useRef("");
+  const webviewMapRef = ht.useRef(/* @__PURE__ */ new Map());
+  const tabWaitersRef = ht.useRef(/* @__PURE__ */ new Map());
   const taskAbortRef = ht.useRef({ aborted: false });
   const browserEngineName = () => xe.current.cfg?.browserEngine || "Google";
-  function handleBrowserReady() {
-    browserReadyRef.current = true;
-    const waiters = browserWaitersRef.current;
-    browserWaitersRef.current = [];
-    for (const resolve of waiters) resolve();
+  const getActiveTab = () => tabsRef.current.find((t) => t.id === activeTabIdRef.current) || tabsRef.current[0] || null;
+  const getActiveWebview = () => {
+    const tab = getActiveTab();
+    return tab ? webviewMapRef.current.get(tab.id) || null : null;
+  };
+  function registerWebview(tabId, wv) {
+    if (wv) webviewMapRef.current.set(tabId, wv);
+    else webviewMapRef.current.delete(tabId);
+  }
+  function updateTab(tabId, patch) {
+    const next = tabsRef.current.map((t) => t.id === tabId ? { ...t, ...patch } : t);
+    tabsRef.current = next;
+    setBrowserTabs(next);
+  }
+  function selectTab(tabId) {
+    activeTabIdRef.current = tabId;
+    setActiveTabId(tabId);
+    const tab = tabsRef.current.find((t) => t.id === tabId);
+    if (tab?.wcId) vt("inapp", { op: "activate", wcId: tab.wcId }).catch(() => {});
+  }
+  function closeTabById(tabId) {
+    webviewMapRef.current.delete(tabId);
+    const remaining = tabsRef.current.filter((t) => t.id !== tabId);
+    tabsRef.current = remaining;
+    setBrowserTabs(remaining);
+    if (!remaining.length) {
+      activeTabIdRef.current = "";
+      setActiveTabId("");
+      setBrowserOpen(false);
+      return;
+    }
+    if (activeTabIdRef.current === tabId) {
+      const nextTab = remaining[remaining.length - 1];
+      selectTab(nextTab.id);
+    }
+  }
+  function closeAllTabs() {
+    webviewMapRef.current.clear();
+    tabsRef.current = [];
+    activeTabIdRef.current = "";
+    setBrowserTabs([]);
+    setActiveTabId("");
+    setBrowserOpen(false);
+  }
+  function handleTabReady(tabId, wcId) {
+    if (wcId) updateTab(tabId, { wcId });
+    if (activeTabIdRef.current === tabId && wcId) {
+      vt("inapp", { op: "activate", wcId }).catch(() => {});
+    }
+    const waiters = tabWaitersRef.current.get(tabId) || [];
+    tabWaitersRef.current.delete(tabId);
+    for (const resolve of waiters) resolve({ tabId, wcId });
   }
   async function ensureInternetPermission() {
     if (!xe.current.cfg.internet) await ti({ internet: true });
     if (!xe.current.cfg.internet)
       throw Error("Permission declined. Enable Weather and web in Settings → Privacy.");
   }
-  async function ensureInAppBrowser(url) {
+  async function openKaiWindow(url, label = "Kai Browser") {
     await ensureInternetPermission();
-    const target = url || browserUrlRef.current || browserHomeUrl(browserEngineName());
+    return vt("browserWindow", { op: "open", url, title: label });
+  }
+  async function closeMatchingSite(match) {
+    const victims = tabsRef.current.filter((t) => siteMatchesTab(match, t));
+    for (const t of victims) closeTabById(t.id);
+    let winClosed = 0;
+    try {
+      const res = await vt("browserWindow", { op: "close", match });
+      winClosed = res?.closed || 0;
+    } catch {}
+    return victims.length + winClosed;
+  }
+  async function ensureInAppBrowser(url, { newTab = false, match = "" } = {}) {
+    await ensureInternetPermission();
     if (m) await D();
     d("Home");
     v("");
-    if (!browserMounted) {
-      setBrowserInitSrc(target);
-      browserUrlRef.current = target;
-      setBrowserMounted(true);
+    if (match && !newTab) {
+      const existing = tabsRef.current.find((t) => siteMatchesTab(match, t));
+      if (existing) {
+        selectTab(existing.id);
+        setBrowserOpen(true);
+        if (url && !existing.url?.toLowerCase().includes(match.toLowerCase())) {
+          await vt("inapp", { op: "go", action: "navigate", url, wcId: existing.wcId });
+        }
+        return existing;
+      }
+    }
+    const current = getActiveTab();
+    const target = url || current?.url || browserHomeUrl(browserEngineName());
+    if (!tabsRef.current.length || newTab) {
+      const id = crypto.randomUUID();
+      const tab = { id, initialSrc: target, url: target, title: "", loading: true, canBack: false, canForward: false, wcId: null, error: "" };
+      const next = [...tabsRef.current, tab];
+      tabsRef.current = next;
+      activeTabIdRef.current = id;
+      setBrowserTabs(next);
+      setActiveTabId(id);
       setBrowserOpen(true);
-      await new Promise((resolve, reject) => {
+      const readyInfo = await new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
-          browserWaitersRef.current = browserWaitersRef.current.filter((w) => w !== done);
-          reject(Error("Built-in browser took too long to start."));
-        }, 8000);
-        const done = () => {
+          const list = (tabWaitersRef.current.get(id) || []).filter((w) => w !== done);
+          if (list.length) tabWaitersRef.current.set(id, list);
+          else tabWaitersRef.current.delete(id);
+          reject(Error("Built-in browser tab took too long to start."));
+        }, 9000);
+        const done = (info) => {
           clearTimeout(timer);
-          resolve();
+          resolve(info);
         };
-        if (browserReadyRef.current) done();
-        else browserWaitersRef.current.push(done);
+        const latest = tabsRef.current.find((t) => t.id === id);
+        if (latest?.wcId) done({ tabId: id, wcId: latest.wcId });
+        else tabWaitersRef.current.set(id, [...(tabWaitersRef.current.get(id) || []), done]);
       });
-      return;
+      return tabsRef.current.find((t) => t.id === id) || { id, wcId: readyInfo.wcId, url: target };
     }
     setBrowserOpen(true);
     if (url) {
-      await vt("inapp", { op: "go", action: "navigate", url: target });
-      browserUrlRef.current = target;
+      await vt("inapp", { op: "go", action: "navigate", url, wcId: current.wcId });
+      updateTab(current.id, { url });
     }
+    return tabsRef.current.find((t) => t.id === current.id) || current;
   }
   async function callPlanner(prompt, image, id, taskMode = "") {
     if (services.active === "unavailable")
@@ -45881,6 +46023,105 @@ function d4() {
       id
     );
   }
+  async function runFastStep(step, taskId, abort) {
+    if (step.kind === "hide_browser" || (step.kind === "ui" && step.action === "hideBrowser")) {
+      setBrowserOpen(false);
+      return { ok: true, message: "Built-in browser hidden. Audio keeps playing until paused." };
+    }
+    if (step.kind === "close_all_tabs") {
+      closeAllTabs();
+      await vt("browserWindow", { op: "close", match: "" }).catch(() => {});
+      return { ok: true, message: "Closed all Kai browser tabs and windows." };
+    }
+    if (step.kind === "close_current_tab") {
+      const cur = getActiveTab();
+      if (!cur) return { ok: false, message: "No built-in browser tab is open." };
+      closeTabById(cur.id);
+      return { ok: true, message: "Closed current tab." };
+    }
+    if (step.kind === "close_site") {
+      const n2 = await closeMatchingSite(step.match || step.site);
+      return n2 > 0
+        ? { ok: true, message: `Closed ${step.site}.` }
+        : { ok: true, detail: "Not open", message: `${step.site} wasn’t open in Kai Browser.` };
+    }
+    if (step.kind === "switch_site") {
+      await ensureInAppBrowser(step.url, { newTab: false, match: step.match });
+      return { ok: true, message: `Switched to ${step.site}.` };
+    }
+    if (step.kind === "media_site") {
+      const found = tabsRef.current.find((t) => siteMatchesTab(step.match, t));
+      if (!found) return { ok: false, message: `${step.site} isn’t open in Kai Browser.` };
+      const res = await vt("inapp", { op: "media", action: step.action, wcId: found.wcId });
+      return res?.ok
+        ? { ok: true, message: `${step.site}: ${step.action}.` }
+        : { ok: false, message: res?.reason || `No media player found on ${step.site}.` };
+    }
+    if (step.kind === "new_window") {
+      setBrowserTaskNote(`Opening ${step.label} in a new Kai window…`);
+      await openKaiWindow(step.url, step.label);
+      return { ok: true, message: `Opened ${step.label} in a new Kai browser window.` };
+    }
+    if (step.kind === "browser_open") {
+      setBrowserTaskNote("Opening " + step.label + "…");
+      await ensureInAppBrowser(step.url, { newTab: Boolean(step.newTab), match: step.newTab ? "" : step.match || "" });
+      return { ok: true, message: `Opened ${step.label}${step.newTab ? " in a new tab" : ""} inside Kai Browser.` };
+    }
+    if (step.kind === "browser_go") {
+      const tab = await ensureInAppBrowser();
+      await vt("inapp", { op: "go", action: step.action, wcId: tab?.wcId });
+      return { ok: true, message: "Done (" + step.action + ")." };
+    }
+    if (step.kind === "browser_scroll") {
+      const tab = await ensureInAppBrowser();
+      await vt("inapp", { op: "scroll", dir: step.dir, wcId: tab?.wcId });
+      return { ok: true, message: "Scrolled " + step.dir + "." };
+    }
+    if (step.kind === "browser_media") {
+      const tab = await ensureInAppBrowser();
+      const res = await vt("inapp", { op: "media", action: step.action, wcId: tab?.wcId });
+      return { ok: Boolean(res?.ok), detail: res?.reason, message: res?.ok ? `Media: ${step.action}.` : res?.reason || "No media player found." };
+    }
+    if (step.kind === "browser_click") {
+      const tab = await ensureInAppBrowser();
+      const res = await vt("inapp", { op: "click_text", text: step.text, wcId: tab?.wcId });
+      if (res?.sensitive) return { ok: false, detail: "Confirmation required", message: `Paused before clicking “${res.label}”. Click it directly in Kai Browser if you want to proceed.` };
+      return { ok: Boolean(res?.ok), detail: res?.label || res?.reason, message: res?.ok ? `Clicked “${res.label}”.` : res?.reason || "Could not find that item." };
+    }
+    if (step.kind === "browser_type") {
+      const tab = await ensureInAppBrowser();
+      const res = await vt("inapp", { op: "type_text", text: step.text, submit: true, wcId: tab?.wcId });
+      if (res?.blocked === "password") return { ok: false, detail: "Password field protected", message: res.reason };
+      return { ok: Boolean(res?.ok), detail: res?.label || res?.reason, message: res?.ok ? `Entered text into ${res.label}.` : res?.reason || "No text box found." };
+    }
+    if (step.kind === "youtube_play") {
+      setBrowserTaskNote(`Searching YouTube for “${step.query}”…`);
+      const tab = await ensureInAppBrowser(step.url, { newTab: Boolean(step.newTab) });
+      if (abort.aborted) throw Error("Stopped");
+      setBrowserTaskNote("Picking best matching video…");
+      const res = await vt("inapp", { op: "youtube_play", query: step.query, wcId: tab?.wcId });
+      if (abort.aborted) throw Error("Stopped");
+      if (res?.captcha) return { ok: false, detail: "Verification required", message: res.reason };
+      if (!res?.ok) return { ok: false, detail: res?.reason || "No results", message: res?.reason || "Opened YouTube search results. Pick a video in Kai Browser." };
+      return {
+        ok: true,
+        detail: res.title,
+        message: res.playing ? `Now playing **${res.title}** inside Kai Browser.` : `Opened **${res.title}** inside Kai Browser. Press Play if autoplay was paused.`
+      };
+    }
+    if (step.kind === "spotify_play") {
+      setBrowserTaskNote(`Searching Spotify for “${step.query}”…`);
+      const tab = await ensureInAppBrowser(step.url, { newTab: Boolean(step.newTab) });
+      if (abort.aborted) throw Error("Stopped");
+      const res = await vt("inapp", { op: "spotify_play", query: step.query, wcId: tab?.wcId });
+      return {
+        ok: true,
+        detail: res?.clicked ? "Started" : "Ready",
+        message: res?.clicked ? `Started **${res.title || step.query}** in Spotify inside Kai Browser.` : res?.reason || "Opened Spotify search results inside Kai Browser."
+      };
+    }
+    return { ok: false, message: "Unsupported step." };
+  }
   async function runFastTask(plan, fi, taskId) {
     const abort = taskAbortRef.current = { aborted: false };
     const goals = (plan.goals || []).map((text, idx) => ({ text, status: idx === 0 ? "active" : "pending" }));
@@ -45895,75 +46136,23 @@ function d4() {
     const elapsed = () => ((performance.now() - t0) / 1e3).toFixed(1) + "s";
     try {
       sync({ content: "" });
-      if (plan.kind === "ui" && plan.action === "hideBrowser") {
-        setBrowserOpen(false);
-        mark(0, "done", elapsed());
-        sync({ goalRunning: false, content: "Built-in browser hidden. Audio keeps playing until paused." });
-        return true;
-      }
-      if (plan.kind === "browser_open") {
-        setBrowserTaskNote("Opening " + plan.label + "…");
-        await ensureInAppBrowser(plan.url);
-        goals.forEach((_, idx) => mark(idx, "done"));
-        mark(goals.length - 1, "done", elapsed());
-        sync({ goalRunning: false, content: `Opened ${plan.label} inside Kai Browser.` });
-        return true;
-      }
-      if (plan.kind === "browser_go") {
-        await ensureInAppBrowser();
-        await vt("inapp", { op: "go", action: plan.action });
-        mark(0, "done", elapsed());
-        sync({ goalRunning: false, content: "Done (" + plan.action + ")." });
-        return true;
-      }
-      if (plan.kind === "browser_scroll") {
-        await ensureInAppBrowser();
-        await vt("inapp", { op: "scroll", dir: plan.dir });
-        mark(0, "done", elapsed());
-        sync({ goalRunning: false, content: "Scrolled " + plan.dir + "." });
-        return true;
-      }
-      if (plan.kind === "browser_media") {
-        await ensureInAppBrowser();
-        const res = await vt("inapp", { op: "media", action: plan.action });
-        mark(0, res?.ok ? "done" : "error", res?.reason || elapsed());
-        sync({ goalRunning: false, content: res?.ok ? `Media: ${plan.action}.` : res?.reason || "No media player found." });
-        return true;
-      }
-      if (plan.kind === "browser_click") {
-        await ensureInAppBrowser();
-        mark(0, "done");
-        mark(1, "active");
-        sync();
-        const res = await vt("inapp", { op: "click_text", text: plan.text });
-        if (res?.sensitive) {
-          mark(1, "error", "Confirmation required");
-          sync({ goalRunning: false, content: `Paused before clicking “${res.label}”. Click it directly in Kai Browser if you want to proceed.` });
-          return true;
+      if (plan.kind === "sequence") {
+        const messages = [];
+        for (let idx = 0; idx < plan.steps.length; idx++) {
+          if (abort.aborted) throw Error("Stopped");
+          mark(idx, "active");
+          sync();
+          const res = await runFastStep(plan.steps[idx], taskId, abort);
+          mark(idx, res.ok ? "done" : "error", res.detail);
+          messages.push(res.message);
         }
-        mark(1, res?.ok ? "done" : "error", res?.label || res?.reason);
-        sync({ goalRunning: false, content: res?.ok ? `Clicked “${res.label}”.` : res?.reason || "Could not find that item." });
-        return true;
-      }
-      if (plan.kind === "browser_type") {
-        await ensureInAppBrowser();
-        mark(0, "done");
-        mark(1, "active");
-        sync();
-        const res = await vt("inapp", { op: "type_text", text: plan.text, submit: true });
-        if (res?.blocked === "password") {
-          mark(1, "error", "Password field protected");
-          sync({ goalRunning: false, content: res.reason });
-          return true;
-        }
-        mark(1, res?.ok ? "done" : "error", res?.label || res?.reason);
-        sync({ goalRunning: false, content: res?.ok ? `Entered text into ${res.label}.` : res?.reason || "No text box found." });
+        sync({ goalRunning: false, content: messages.join(" ") + ` (${elapsed()})` });
         return true;
       }
       if (plan.kind === "browser_summarize") {
         setBrowserTaskNote("Reading current page…");
-        await ensureInAppBrowser();
-        const page = await vt("inapp", { op: "read_page" });
+        const tab = await ensureInAppBrowser();
+        const page = await vt("inapp", { op: "read_page", wcId: tab?.wcId });
         if (abort.aborted) throw Error("Stopped");
         if (page.captcha) {
           mark(0, "error", "Verification required");
@@ -45988,56 +46177,11 @@ function d4() {
         sync({ goalRunning: false, content: reply, source: remote?.name || "Local", engine });
         return true;
       }
-      if (plan.kind === "youtube_play") {
-        setBrowserTaskNote(`Searching YouTube for “${plan.query}”…`);
-        await ensureInAppBrowser(plan.url);
-        if (abort.aborted) throw Error("Stopped");
-        mark(0, "done");
-        mark(1, "done", plan.query);
-        mark(2, "active");
-        sync();
-        setBrowserTaskNote("Picking best matching video…");
-        const res = await vt("inapp", { op: "youtube_play", query: plan.query });
-        if (abort.aborted) throw Error("Stopped");
-        if (res?.captcha) {
-          mark(2, "error", "Verification required");
-          sync({ goalRunning: false, content: res.reason });
-          return true;
-        }
-        if (!res?.ok) {
-          mark(2, "error", res?.reason || "No results");
-          sync({ goalRunning: false, content: res?.reason || "Opened YouTube search results. Pick a video in Kai Browser." });
-          return true;
-        }
-        mark(2, "done", res.title);
-        mark(3, "done", res.playing ? "Playing · " + elapsed() : "Ready · " + elapsed());
-        sync({
-          goalRunning: false,
-          content: res.playing
-            ? `Now playing **${res.title}** inside Kai Browser.`
-            : `Opened **${res.title}** inside Kai Browser. Press Play if autoplay was paused.`
-        });
-        return true;
-      }
-      if (plan.kind === "spotify_play") {
-        setBrowserTaskNote(`Searching Spotify for “${plan.query}”…`);
-        await ensureInAppBrowser(plan.url);
-        if (abort.aborted) throw Error("Stopped");
-        mark(0, "done");
-        mark(1, "done", plan.query);
-        mark(2, "active");
-        sync();
-        const res = await vt("inapp", { op: "spotify_play", query: plan.query });
-        mark(2, "done", res?.clicked ? "Started" : "Ready · " + elapsed());
-        sync({
-          goalRunning: false,
-          content: res?.clicked
-            ? `Started **${res.title || plan.query}** in Spotify inside Kai Browser.`
-            : res?.reason || "Opened Spotify search results inside Kai Browser."
-        });
-        return true;
-      }
-      return false;
+      const res = await runFastStep(plan, taskId, abort);
+      goals.forEach((_, idx) => mark(idx, res.ok ? "done" : idx === goals.length - 1 ? "error" : "done"));
+      mark(goals.length - 1, res.ok ? "done" : "error", (res.detail ? res.detail + " · " : "") + elapsed());
+      sync({ goalRunning: false, content: res.message });
+      return true;
     } finally {
       setBrowserTaskNote("");
     }
@@ -46056,8 +46200,9 @@ function d4() {
       const planRaw = await callPlanner(
         buildPlanPrompt(goal, {
           browserOpen,
-          browserUrl: browserUrlRef.current,
-          defaultEngine: browserEngineName()
+          browserUrl: getActiveTab()?.url || "",
+          defaultEngine: browserEngineName(),
+          tabs: tabsRef.current
         }),
         null,
         taskId,
@@ -46088,18 +46233,18 @@ function d4() {
       if (plan.mode === "browser" || (!plan.mode && xe.current.cfg.inAppBrowser !== false)) {
         const startUrl = typeof plan.startUrl === "string" && /^https?:\/\//i.test(plan.startUrl) ? plan.startUrl : "";
         setBrowserTaskNote("Starting task in Kai Browser…");
-        await ensureInAppBrowser(startUrl || void 0);
+        let curTab = await ensureInAppBrowser(startUrl || void 0);
         if (startUrl) history.push("Opened " + startUrl);
         for (let step = 0; step < 8; step++) {
           if (abort.aborted) throw Error("Stopped");
-          const page = await vt("inapp", { op: "read_page" });
+          const page = await vt("inapp", { op: "read_page", wcId: curTab?.wcId });
           if (page.captcha) {
             sync({ goalRunning: false, content: "Verification / CAPTCHA detected. Complete it in Kai Browser, then ask Kai to continue." });
             return true;
           }
           setBrowserTaskNote(`Step ${step + 1}: planning…`);
           const stepRaw = await callPlanner(
-            buildBrowserStepPrompt(goal, plannedGoals, page, history, browserEngineName()),
+            buildBrowserStepPrompt(goal, plannedGoals, page, history, browserEngineName(), tabsRef.current),
             null,
             taskId
           );
@@ -46123,14 +46268,27 @@ function d4() {
           setBrowserTaskNote(act.note || `Step ${step + 1}: ${act.tool}…`);
           let res;
           if (act.tool === "navigate" && act.url) {
-            res = await vt("inapp", { op: "go", action: "navigate", url: act.url });
+            res = await vt("inapp", { op: "go", action: "navigate", url: act.url, wcId: curTab?.wcId });
             history.push("navigate " + act.url);
+          } else if (act.tool === "open_tab" && act.url) {
+            curTab = await ensureInAppBrowser(act.url, { newTab: true });
+            res = { ok: true, title: act.url };
+            history.push("open_tab " + act.url);
+          } else if (act.tool === "new_window" && act.url) {
+            res = await openKaiWindow(act.url, act.note || "Kai Browser");
+            history.push("new_window " + act.url);
+          } else if (act.tool === "close_site" && act.site) {
+            const closed = await closeMatchingSite(act.site);
+            curTab = getActiveTab();
+            res = { ok: true, label: closed ? `Closed ${act.site}` : `${act.site} not open` };
+            history.push("close_site " + act.site);
           } else if (act.tool === "search" && act.query) {
             const target = searchUrlFor(act.engine || browserEngineName(), act.query);
-            res = await vt("inapp", { op: "go", action: "navigate", url: target.url });
+            curTab = await ensureInAppBrowser(target.url);
+            res = { ok: true, title: target.label };
             history.push(`search ${target.label} "${act.query}"`);
           } else if (act.tool === "youtube_play") {
-            res = await vt("inapp", { op: "youtube_play", query: act.query || goal });
+            res = await vt("inapp", { op: "youtube_play", query: act.query || goal, wcId: curTab?.wcId });
             history.push("youtube_play " + (res?.title || act.query));
             if (res?.ok && !res?.captcha) {
               goals.forEach((g) => { g.status = "done"; });
@@ -46141,25 +46299,25 @@ function d4() {
               return true;
             }
           } else if (act.tool === "spotify_play") {
-            res = await vt("inapp", { op: "spotify_play", query: act.query || goal });
+            res = await vt("inapp", { op: "spotify_play", query: act.query || goal, wcId: curTab?.wcId });
             history.push("spotify_play " + act.query);
             goals.forEach((g) => { g.status = "done"; });
             sync({ goalRunning: false, content: res?.clicked ? `Started **${res.title || act.query}** in Spotify.` : res?.reason || "Opened Spotify search results." });
             return true;
           } else if (act.tool === "click_index") {
-            res = await vt("inapp", { op: "click_index", index: Number(act.index) });
+            res = await vt("inapp", { op: "click_index", index: Number(act.index), wcId: curTab?.wcId });
             history.push("click #" + act.index);
           } else if (act.tool === "click_text") {
-            res = await vt("inapp", { op: "click_text", text: String(act.text || "") });
+            res = await vt("inapp", { op: "click_text", text: String(act.text || ""), wcId: curTab?.wcId });
             history.push("click " + act.text);
           } else if (act.tool === "type_text") {
-            res = await vt("inapp", { op: "type_text", text: String(act.text || ""), target: String(act.target || ""), submit: act.submit !== false });
+            res = await vt("inapp", { op: "type_text", text: String(act.text || ""), target: String(act.target || ""), submit: act.submit !== false, wcId: curTab?.wcId });
             history.push("type " + act.text);
           } else if (act.tool === "media") {
-            res = await vt("inapp", { op: "media", action: String(act.action || "toggle") });
+            res = await vt("inapp", { op: "media", action: String(act.action || "toggle"), wcId: curTab?.wcId });
             history.push("media " + act.action);
           } else if (act.tool === "scroll") {
-            res = await vt("inapp", { op: "scroll", dir: String(act.dir || "down") });
+            res = await vt("inapp", { op: "scroll", dir: String(act.dir || "down"), wcId: curTab?.wcId });
             history.push("scroll " + act.dir);
           } else {
             history.push("skipped " + act.tool);
@@ -48060,23 +48218,29 @@ function d4() {
       }),
       L.jsx("button", { className: "primary", children: "Save memory" })
     ]
-  }), En = /* @__PURE__ */ ht.createElement("div", { className: "workspace" + (browserOpen && !m ? " has-browser" + (browserExpanded ? " browser-expanded" : "") : i.sidebar === false ? " solo" : "") }, At, browserMounted && !m && /* @__PURE__ */ ht.createElement(KaiBrowser, {
+  }), En = /* @__PURE__ */ ht.createElement("div", { className: "workspace" + (browserOpen && !m ? " has-browser" + (browserExpanded ? " browser-expanded" : "") : i.sidebar === false ? " solo" : "") }, At, browserTabs.length > 0 && !m && /* @__PURE__ */ ht.createElement(KaiBrowser, {
     open: browserOpen,
-    initialSrc: browserInitSrc,
+    tabs: browserTabs,
+    activeTabId,
     engine: i.browserEngine || "Google",
     expanded: browserExpanded,
     taskNote: browserTaskNote,
-    webviewRef,
-    onReady: handleBrowserReady,
-    onUrlChange: (u) => { browserUrlRef.current = u; },
+    onSelectTab: selectTab,
+    onCloseTab: closeTabById,
+    onNewTab: () => Ve(() => ensureInAppBrowser(browserHomeUrl(browserEngineName()), { newTab: true })),
+    onRegisterWebview: registerWebview,
+    onTabReady: handleTabReady,
+    onTabUpdate: updateTab,
     onToggleExpand: () => setBrowserExpanded((x2) => !x2),
     onClose: () => setBrowserOpen(false),
     onStopTask: Ki,
+    getActiveWebview,
     onSwitchEngine: () => {
       const next = (i.browserEngine || "Google") === "Google" ? "Edge (Bing)" : "Google";
       ti({ browserEngine: next });
       tt("Default browser set to " + next);
     },
+    onOpenWindow: (u) => Ve(() => openKaiWindow(normalizeWebInput(u, i.browserEngine || "Google"), "Kai Browser")),
     onOpenExternal: (u) => Ve(() => openBrowserAction("webAction", {
       url: normalizeWebInput(u, i.browserEngine || "Google"),
       browser: (i.browserEngine || "Google") === "Edge (Bing)" ? "edge" : "chrome"

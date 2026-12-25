@@ -25,6 +25,7 @@ const { createInAppBrowser } = require("./inapp-browser.cjs");
 const inAppBrowser = createInAppBrowser();
 let taskScreenActive = false;
 let taskControlActive = false;
+const browserWindows = new Map();
 const root = path.resolve(__dirname, ".."),
   home = path.join(process.env.LOCALAPPDATA || app.getPath("appData"), "Kai");
 const data = path.join(home, "config"),
@@ -406,6 +407,71 @@ async function route(op, a, id) {
     case "inapp":
       requirePermission("internet");
       return inAppBrowser.handle(a);
+    case "browserWindow": {
+      requirePermission("internet");
+      if (a?.op === "open") {
+        const url = webTarget(a.url);
+        const pop = new BrowserWindow({
+          width: 1120,
+          height: 760,
+          minWidth: 520,
+          minHeight: 400,
+          autoHideMenuBar: true,
+          title: String(a.title || "Kai Browser").slice(0, 80),
+          icon,
+          backgroundColor: "#10111d",
+          webPreferences: {
+            sandbox: true,
+            contextIsolation: true,
+            nodeIntegration: false,
+            partition: "persist:kai-browser",
+          },
+        });
+        const popWc = pop.webContents;
+        browserWindows.set(pop.id, pop);
+        pop.on("closed", () => browserWindows.delete(pop.id));
+        popWc.setWindowOpenHandler(({ url: nextUrl }) => {
+          try {
+            popWc.loadURL(webTarget(nextUrl));
+          } catch {}
+          return { action: "deny" };
+        });
+        popWc.on("will-navigate", (ev, nextUrl) => {
+          if (nextUrl === "about:blank") return;
+          try {
+            webTarget(nextUrl);
+          } catch {
+            ev.preventDefault();
+          }
+        });
+        await pop.loadURL(url);
+        return { ok: true, id: pop.id, url: popWc.getURL(), title: popWc.getTitle() };
+      }
+      if (a?.op === "close") {
+        const needle = String(a.match || "").trim().toLowerCase();
+        let closed = 0;
+        for (const [wid, pop] of [...browserWindows]) {
+          if (pop.isDestroyed()) {
+            browserWindows.delete(wid);
+            continue;
+          }
+          const u = (pop.webContents.getURL() || "").toLowerCase();
+          const t = (pop.webContents.getTitle() || "").toLowerCase();
+          if (!needle || u.includes(needle) || t.includes(needle)) {
+            pop.close();
+            browserWindows.delete(wid);
+            closed++;
+          }
+        }
+        return { ok: true, closed };
+      }
+      if (a?.op === "list") {
+        return [...browserWindows.values()]
+          .filter((p) => !p.isDestroyed())
+          .map((p) => ({ id: p.id, url: p.webContents.getURL(), title: p.webContents.getTitle() }));
+      }
+      throw Error("Unsupported browser window operation.");
+    }
     case "taskStart": {
       if (a?.screen) requirePermission("screen");
       if (a?.control) requirePermission("desktopControl");

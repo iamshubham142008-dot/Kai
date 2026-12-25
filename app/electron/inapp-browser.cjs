@@ -5,22 +5,48 @@ const { webTarget } = require("./policy.cjs");
 const SENSITIVE_ACTION = /\b(?:pay(?:ment)?|checkout|buy\s+now|place\s+order|purchase|transfer|send\s+money|delete\s+(?:account|forever|permanently)|close\s+account|deactivate)\b/i;
 
 function createInAppBrowser() {
-  let active = null;
+  const views = new Map();
+  let activeId = null;
 
   function setWebview(wc) {
-    active = wc && !wc.isDestroyed() ? wc : null;
-    if (active) {
-      active.once("destroyed", () => {
-        if (active === wc) active = null;
-      });
-    }
+    if (!wc || wc.isDestroyed()) return;
+    views.set(wc.id, wc);
+    if (activeId === null || !views.has(activeId)) activeId = wc.id;
+    wc.once("destroyed", () => {
+      views.delete(wc.id);
+      if (activeId === wc.id) {
+        const remaining = [...views.keys()];
+        activeId = remaining.length ? remaining[remaining.length - 1] : null;
+      }
+    });
   }
 
-  function getWebview() {
-    if (!active || active.isDestroyed()) {
-      throw Error("Open Kai's built-in browser first.");
+  function setActive(wcId) {
+    const id = Number(wcId);
+    if (views.has(id) && !views.get(id).isDestroyed()) {
+      activeId = id;
+      return true;
     }
-    return active;
+    return false;
+  }
+
+  function getWebview(wcId) {
+    if (wcId !== undefined && wcId !== null) {
+      const target = views.get(Number(wcId));
+      if (target && !target.isDestroyed()) return target;
+    }
+    if (activeId !== null) {
+      const current = views.get(activeId);
+      if (current && !current.isDestroyed()) return current;
+    }
+    for (const [id, wc] of views) {
+      if (!wc.isDestroyed()) {
+        activeId = id;
+        return wc;
+      }
+      views.delete(id);
+    }
+    throw Error("Open Kai's built-in browser first.");
   }
 
   function safeExec(wc, script, userGesture = true) {
@@ -403,8 +429,16 @@ function createInAppBrowser() {
   }
 
   async function handle(args = {}) {
-    const wc = getWebview();
     const op = args.op;
+    if (op === "activate") {
+      return { ok: setActive(args.wcId) };
+    }
+    if (op === "list") {
+      return [...views.values()]
+        .filter((w) => !w.isDestroyed())
+        .map((w) => ({ id: w.id, url: w.getURL(), title: w.getTitle() }));
+    }
+    const wc = getWebview(args.wcId);
     switch (op) {
       case "go": {
         if (args.action === "back") {
@@ -454,7 +488,7 @@ function createInAppBrowser() {
     }
   }
 
-  return { setWebview, handle };
+  return { setWebview, setActive, handle };
 }
 
 module.exports = { createInAppBrowser };

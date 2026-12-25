@@ -5,28 +5,43 @@ export const KAI_SITES = new Map([
   ["youtube", ["YouTube", "https://www.youtube.com/"]],
   ["you tube", ["YouTube", "https://www.youtube.com/"]],
   ["yt", ["YouTube", "https://www.youtube.com/"]],
+  ["y t", ["YouTube", "https://www.youtube.com/"]],
   ["gmail", ["Gmail", "https://mail.google.com/"]],
+  ["g mail", ["Gmail", "https://mail.google.com/"]],
   ["google mail", ["Gmail", "https://mail.google.com/"]],
   ["gm", ["Gmail", "https://mail.google.com/"]],
   ["google", ["Google", "https://www.google.com/"]],
   ["bing", ["Bing", "https://www.bing.com/"]],
   ["edge", ["Microsoft Edge (Bing)", "https://www.bing.com/"]],
   ["spotify", ["Spotify", "https://open.spotify.com/"]],
+  ["spot ify", ["Spotify", "https://open.spotify.com/"]],
   ["spot", ["Spotify", "https://open.spotify.com/"]],
   ["wikipedia", ["Wikipedia", "https://www.wikipedia.org/"]],
+  ["wiki pedia", ["Wikipedia", "https://www.wikipedia.org/"]],
   ["wiki", ["Wikipedia", "https://www.wikipedia.org/"]],
   ["github", ["GitHub", "https://github.com/"]],
+  ["git hub", ["GitHub", "https://github.com/"]],
   ["gh", ["GitHub", "https://github.com/"]],
   ["reddit", ["Reddit", "https://www.reddit.com/"]],
+  ["red dit", ["Reddit", "https://www.reddit.com/"]],
   ["discord", ["Discord", "https://discord.com/app"]],
   ["twitch", ["Twitch", "https://www.twitch.tv/"]],
   ["netflix", ["Netflix", "https://www.netflix.com/"]],
+  ["net flix", ["Netflix", "https://www.netflix.com/"]],
   ["instagram", ["Instagram", "https://www.instagram.com/"]],
+  ["insta gram", ["Instagram", "https://www.instagram.com/"]],
+  ["insta", ["Instagram", "https://www.instagram.com/"]],
   ["ig", ["Instagram", "https://www.instagram.com/"]],
+  ["facebook", ["Facebook", "https://www.facebook.com/"]],
+  ["face book", ["Facebook", "https://www.facebook.com/"]],
+  ["fb", ["Facebook", "https://www.facebook.com/"]],
   ["twitter", ["X", "https://x.com/"]],
   ["x", ["X", "https://x.com/"]],
   ["whatsapp", ["WhatsApp Web", "https://web.whatsapp.com/"]],
+  ["whats app", ["WhatsApp Web", "https://web.whatsapp.com/"]],
   ["wa", ["WhatsApp Web", "https://web.whatsapp.com/"]],
+  ["linkedin", ["LinkedIn", "https://www.linkedin.com/"]],
+  ["link ed in", ["LinkedIn", "https://www.linkedin.com/"]],
   ["google maps", ["Google Maps", "https://maps.google.com/"]],
   ["maps", ["Google Maps", "https://maps.google.com/"]],
   ["google drive", ["Google Drive", "https://drive.google.com/"]],
@@ -40,7 +55,93 @@ export const KAI_SITES = new Map([
   ["flipkart", ["Flipkart", "https://www.flipkart.com/"]],
   ["stackoverflow", ["Stack Overflow", "https://stackoverflow.com/"]],
   ["stack overflow", ["Stack Overflow", "https://stackoverflow.com/"]],
+  ["chatgpt", ["ChatGPT", "https://chatgpt.com/"]],
+  ["chat gpt", ["ChatGPT", "https://chatgpt.com/"]],
+  ["claude", ["Claude", "https://claude.ai/"]],
+  ["gemini", ["Gemini", "https://gemini.google.com/"]],
 ]);
+
+const SITE_MATCH_KEY = {
+  YouTube: "youtube",
+  Gmail: "mail.google.com",
+  Google: "google.com",
+  Bing: "bing.com",
+  "Microsoft Edge (Bing)": "bing.com",
+  Spotify: "spotify.com",
+  Wikipedia: "wikipedia.org",
+  GitHub: "github.com",
+  Reddit: "reddit.com",
+  Discord: "discord.com",
+  Twitch: "twitch.tv",
+  Netflix: "netflix.com",
+  Instagram: "instagram.com",
+  Facebook: "facebook.com",
+  X: "x.com",
+  "WhatsApp Web": "whatsapp.com",
+  LinkedIn: "linkedin.com",
+  "Google Maps": "maps.google.com",
+  "Google Drive": "drive.google.com",
+  "Google Calendar": "calendar.google.com",
+  "Google Docs": "docs.google.com",
+  Outlook: "outlook.com",
+  Amazon: "amazon.com",
+  Flipkart: "flipkart.com",
+  "Stack Overflow": "stackoverflow.com",
+  ChatGPT: "chatgpt.com",
+  Claude: "claude.ai",
+  Gemini: "gemini.google.com",
+};
+
+const DESKTOP_APPS = new Set([
+  "notepad",
+  "calculator",
+  "vs code",
+  "vscode",
+  "visual studio code",
+  "terminal",
+  "windows terminal",
+  "explorer",
+  "file explorer",
+  "firefox",
+  "chrome",
+  "google chrome",
+  "microsoft edge",
+  "documents",
+  "downloads",
+  "pictures",
+  "desktop",
+  "music",
+]);
+
+export function lookupSite(raw) {
+  const base = String(raw || "").trim().toLowerCase().replace(/\s+/g, " ");
+  if (!base) return null;
+  for (const candidate of [
+    base,
+    base.replace(/[\s-]+/g, ""),
+    base.replace(/^the\s+|\s+(?:website|site|page|app|tab)$/gi, "").trim(),
+    base.replace(/^the\s+|\s+(?:website|site|page|app|tab)$/gi, "").trim().replace(/[\s-]+/g, ""),
+  ]) {
+    if (candidate && KAI_SITES.has(candidate)) {
+      const [label, url] = KAI_SITES.get(candidate);
+      return { label, url, match: SITE_MATCH_KEY[label] || new URL(url).hostname };
+    }
+  }
+  return null;
+}
+
+export function siteMatchesTab(siteQuery, tab) {
+  if (!siteQuery || !tab) return false;
+  const q = String(siteQuery).toLowerCase().trim();
+  const url = String(tab.url || "").toLowerCase();
+  const title = String(tab.title || "").toLowerCase();
+  const resolved = lookupSite(q);
+  const needle = resolved ? resolved.match.toLowerCase() : q;
+  if (needle === "google.com") {
+    return /^https?:\/\/(?:www\.)?google\.com(?:\/|$)/i.test(url) && !url.includes("mail.google.com");
+  }
+  return url.includes(needle) || title.includes(q) || (resolved ? title.includes(resolved.label.toLowerCase()) : false);
+}
 
 export function browserHomeUrl(engine = "Google") {
   return engine === "Edge (Bing)" ? "https://www.bing.com/" : "https://www.google.com/";
@@ -73,8 +174,8 @@ export function searchUrlFor(engine, query) {
 export function normalizeWebInput(input, engine = "Google") {
   const raw = String(input || "").trim();
   if (!raw) return browserHomeUrl(engine);
-  const site = KAI_SITES.get(raw.toLowerCase());
-  if (site) return site[1];
+  const site = lookupSite(raw);
+  if (site) return site.url;
   if (/^https?:\/\/\S+$/i.test(raw)) return raw;
   if (/^(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+(?:[a-z]{2,63}|xn--[a-z\d-]{2,59})(?:[/?#:\d]\S*)?$/i.test(raw)) {
     return "https://" + raw;
@@ -88,19 +189,29 @@ function cleanSongQuery(raw) {
     .replace(/^["'“‘]+|["'”’]+$/g, "")
     .replace(/^(?:any|some|a|an|random|the\s+best|one)\s+/i, "")
     .replace(/^(?:song|track|music|video)\s+(?:by|of|from)\s+/i, "")
-    .replace(/\s+(?:please|for me|right now|on\s+(?:yt|youtube|spotify))$/i, "")
+    .replace(/\s+(?:please|for me|right now|on\s+(?:yt|y\s*t|you\s*tube|spotify))$/i, "")
     .trim();
   return q || String(raw || "").trim();
 }
 
+function unwrapQuotes(value) {
+  let s = String(value || "").trim();
+  const pairs = { '"': '"', "'": "'", "“": "”", "‘": "’" };
+  while (s.length > 1 && pairs[s[0]] && pairs[s[0]] === s.at(-1)) {
+    s = s.slice(1, -1).trim();
+  }
+  return s;
+}
+
 function normalizeLead(text) {
-  return String(text || "")
-    .trim()
+  let s = unwrapQuotes(text);
+  s = s
     .replace(/^(?:(?:hey|okay|ok)[,\s]+)?kai(?:\s*[,!:]\s*|\s+)/i, "")
-    .replace(/^(?:please[,\s]+|(?:can|could|would|will)\s+you[,\s]+)+/i, "")
+    .replace(/^(?:please[,\s]+|(?:can|could|would|will)\s+you[,\s]+|just\s+)+/i, "")
     .replace(/[.!?]+$/, "")
-    .replace(/(?:,\s*|\s+)please$/i, "")
+    .replace(/(?:,\s*|\s+)(?:please|for me|right now|now)$/i, "")
     .trim();
+  return unwrapQuotes(s).replace(/[.!?]+$/, "").trim();
 }
 
 function explicitExternalBrowser(text) {
@@ -108,6 +219,221 @@ function explicitExternalBrowser(text) {
   if (!m) return null;
   if (/chrome/i.test(m[0])) return "chrome";
   if (/microsoft\s+edge/i.test(m[0])) return "edge";
+  return null;
+}
+
+function extractWindowTarget(cmd) {
+  let mode = ""; // "", "newTab", "newWindow"
+  let body = cmd.trim();
+  const tailWin = /\s+(?:in|into|on)\s+(?:a\s+|an\s+)?new\s+(window|tab)$/i.exec(body);
+  if (tailWin) {
+    mode = tailWin[1].toLowerCase() === "window" ? "newWindow" : "newTab";
+    body = body.slice(0, tailWin.index).trim();
+  }
+  return { mode, body };
+}
+
+function isDomain(raw) {
+  return /^(?:https?:\/\/)?(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+(?:[a-z]{2,63}|xn--[a-z\d-]{2,59})(?:[/?#:\d]\S*)?$/i.test(raw);
+}
+
+function parseSingleBrowserClause(rawClause, { browserOpen = false, defaultEngine = "Google" } = {}) {
+  const cmd = normalizeLead(rawClause);
+  if (!cmd) return null;
+  const lower = cmd.toLowerCase();
+
+  // Direct tab/window visibility commands
+  if (["close browser", "hide browser", "minimize browser"].includes(lower)) {
+    return { kind: "hide_browser", goal: "Hide built-in browser" };
+  }
+  if (["close all tabs", "close all pages", "close everything"].includes(lower)) {
+    return { kind: "close_all_tabs", goal: "Close all browser tabs" };
+  }
+  if (["close tab", "close this tab", "close current tab", "close page", "close this page", "close it"].includes(lower)) {
+    return { kind: "close_current_tab", goal: "Close current browser tab" };
+  }
+  if (["new tab", "open tab", "open a new tab", "open new tab"].includes(lower)) {
+    return {
+      kind: "browser_open",
+      url: browserHomeUrl(defaultEngine),
+      label: defaultEngine === "Edge (Bing)" ? "Bing" : "Google",
+      newTab: true,
+      goal: `Open a new tab (${defaultEngine})`,
+    };
+  }
+  if (["open browser", "show browser", "built-in browser", "in-app browser", "kai browser"].includes(lower)) {
+    return {
+      kind: "browser_open",
+      url: browserHomeUrl(defaultEngine),
+      label: defaultEngine === "Edge (Bing)" ? "Bing" : "Google",
+      newTab: false,
+      goal: `Open built-in browser (${defaultEngine})`,
+    };
+  }
+  if (["new window", "open window", "open a new window", "open new window"].includes(lower)) {
+    return {
+      kind: "new_window",
+      url: browserHomeUrl(defaultEngine),
+      label: defaultEngine === "Edge (Bing)" ? "Bing" : "Google",
+      goal: `Open a new Kai browser window (${defaultEngine})`,
+    };
+  }
+  if (["go back", "browser back", "previous page", "back"].includes(lower) && browserOpen) {
+    return { kind: "browser_go", action: "back", goal: "Go back in Kai Browser" };
+  }
+  if (["go forward", "browser forward", "next page", "forward"].includes(lower) && browserOpen) {
+    return { kind: "browser_go", action: "forward", goal: "Go forward in Kai Browser" };
+  }
+  if (["reload page", "refresh page", "reload browser", "refresh browser", "reload", "refresh"].includes(lower) && (browserOpen || /page|browser/.test(lower))) {
+    return { kind: "browser_go", action: "reload", goal: "Reload current page" };
+  }
+  if (["scroll down", "page down"].includes(lower)) {
+    return { kind: "browser_scroll", dir: "down", goal: "Scroll down" };
+  }
+  if (["scroll up", "page up"].includes(lower)) {
+    return { kind: "browser_scroll", dir: "up", goal: "Scroll up" };
+  }
+  if (["scroll to top", "go to top"].includes(lower)) {
+    return { kind: "browser_scroll", dir: "top", goal: "Scroll to top" };
+  }
+  if (["scroll to bottom", "go to bottom"].includes(lower)) {
+    return { kind: "browser_scroll", dir: "bottom", goal: "Scroll to bottom" };
+  }
+
+  // Close a specific site tab / window: "close yt", "close youtube", "close g mail", "close spotify tab"
+  const closeMatch = /^(?:close|exit|shut|quit|kill)\s+(?:the\s+)?(.+?)(?:\s+(?:tab|window|page))?$/i.exec(cmd);
+  if (closeMatch) {
+    const rawTarget = closeMatch[1].trim();
+    const cleanedTarget = rawTarget.replace(/\s+(?:tab|window|page)$/i, "").trim();
+    if (!DESKTOP_APPS.has(cleanedTarget.toLowerCase())) {
+      const site = lookupSite(cleanedTarget);
+      if (site) {
+        return {
+          kind: "close_site",
+          site: site.label,
+          match: site.match,
+          goal: `Close ${site.label}`,
+        };
+      }
+    }
+    return null;
+  }
+
+  // Targeted tab media controls: "pause yt", "mute youtube", "resume yt"
+  const targetedMedia = /^(pause|stop|mute|unmute|resume|play)\s+(?:the\s+)?(yt|y\s*t|you\s*tube|spotify|spot(?:\s*ify)?)(?:\s+(?:video|song|music|audio|tab))?$/i.exec(cmd);
+  if (targetedMedia) {
+    const verb = targetedMedia[1].toLowerCase();
+    const action = verb === "stop" ? "pause" : verb === "resume" ? "play" : verb;
+    const site = lookupSite(targetedMedia[2]);
+    if (site) {
+      return {
+        kind: "media_site",
+        action,
+        site: site.label,
+        match: site.match,
+        goal: `${action[0].toUpperCase() + action.slice(1)} ${site.label}`,
+      };
+    }
+  }
+
+  // Switch to open tab: "switch to yt", "go to youtube tab", "show gmail"
+  const switchMatch = /^(?:switch\s+to|focus|show)\s+(?:the\s+)?(.+?)(?:\s+tab)?$/i.exec(cmd);
+  if (switchMatch) {
+    const site = lookupSite(switchMatch[1]);
+    if (site) {
+      return {
+        kind: "switch_site",
+        site: site.label,
+        url: site.url,
+        match: site.match,
+        goal: `Switch to ${site.label}`,
+      };
+    }
+  }
+
+  // Check optional "in a new tab" / "in a new window" suffix
+  const { mode, body } = extractWindowTarget(cmd);
+  const newTab = mode === "newTab";
+  const newWindow = mode === "newWindow";
+
+  // YouTube play (single clause): "play blinding lights on yt"
+  const ytPlay = /^(?:play|put\s+on|listen\s+to)\s+(.+?)\s+(?:on|in|from)\s+(?:yt|y\s*t|you\s*tube)$/i.exec(body);
+  if (ytPlay) {
+    const q = cleanSongQuery(ytPlay[1]);
+    return {
+      kind: "youtube_play",
+      query: q,
+      url: searchUrlFor("youtube", q).url,
+      newTab,
+      goal: `Play "${q}" on YouTube`,
+    };
+  }
+
+  // Spotify play (single clause): "play morning jazz on spotify"
+  const spPlay = /^(?:play|put\s+on)\s+(.+?)\s+(?:on|in)\s+(?:spotify|spot\s*ify|spot)$/i.exec(body);
+  if (spPlay) {
+    const q = cleanSongQuery(spPlay[1]);
+    return {
+      kind: "spotify_play",
+      query: q,
+      url: searchUrlFor("spotify", q).url,
+      newTab,
+      goal: `Play "${q}" on Spotify`,
+    };
+  }
+
+  // Site search (single clause): "search yt for cats", "search cats on google"
+  const siteSearchLead = /^(?:search|look\s+up|find)\s+(?:(?:on|in)\s+)?(yt|y\s*t|you\s*tube|google|bing|edge|wikipedia|wiki(?:\s*pedia)?|github|git\s*hub|gh|reddit|red\s*dit|amazon|flipkart|spotify|spot(?:\s*ify)?|stackoverflow|stack\s+overflow)\s+(?:for\s+)?(.+)$/i.exec(body);
+  const siteSearchTail = /^(?:search(?:\s+for)?|look\s+up|find)\s+(.+?)\s+(?:on|in)\s+(yt|y\s*t|you\s*tube|google|bing|edge|wikipedia|wiki(?:\s*pedia)?|github|git\s*hub|gh|reddit|red\s*dit|amazon|flipkart|spotify|spot(?:\s*ify)?|stackoverflow|stack\s+overflow)$/i.exec(body);
+  if (siteSearchLead || siteSearchTail) {
+    const engineRaw = siteSearchTail ? siteSearchTail[2] : siteSearchLead[1];
+    const queryRaw = unwrapQuotes(siteSearchTail ? siteSearchTail[1] : siteSearchLead[2]);
+    if (queryRaw) {
+      const target = searchUrlFor(engineRaw, queryRaw);
+      if (newWindow) {
+        return { kind: "new_window", url: target.url, label: target.label, goal: `Search ${target.label} for "${queryRaw}" in a new window` };
+      }
+      return { kind: "browser_open", url: target.url, label: target.label, newTab, goal: `Search ${target.label} for "${queryRaw}"` };
+    }
+  }
+
+  // Generic web search: "search for weather forecast", "google cats"
+  const webSearch = /^(?:search(?:\s+the\s+web)?\s+for|google|bing|look\s+up)\s+(.+)$/i.exec(body);
+  if (webSearch) {
+    const q = unwrapQuotes(webSearch[1]);
+    if (q) {
+      const target = searchUrlFor(defaultEngine, q);
+      if (newWindow) {
+        return { kind: "new_window", url: target.url, label: target.label, goal: `Search ${target.label} for "${q}" in a new window` };
+      }
+      return { kind: "browser_open", url: target.url, label: target.label, newTab, goal: `Search ${target.label} for "${q}"` };
+    }
+  }
+
+  // Open site / URL: "open g mail in a new window", "open yt", "open github.com"
+  const openOnly = /^(?:open(?:\s+up)?|go\s+to|visit|launch|navigate\s+to|take\s+me\s+to)\s+(.+)$/i.exec(body);
+  if (openOnly) {
+    const rawTarget = openOnly[1].trim();
+    const cleaned = rawTarget.replace(/^the\s+|\s+(?:website|site|page)$/gi, "").toLowerCase().replace(/\s+/g, " ");
+    if (!newWindow && !newTab && DESKTOP_APPS.has(cleaned)) return null;
+    if (DESKTOP_APPS.has(cleaned) && !lookupSite(cleaned)) return null;
+    const site = lookupSite(rawTarget);
+    if (site) {
+      if (newWindow) {
+        return { kind: "new_window", url: site.url, label: site.label, goal: `Open ${site.label} in a new Kai browser window` };
+      }
+      return { kind: "browser_open", url: site.url, label: site.label, newTab, match: site.match, goal: newTab ? `Open ${site.label} in a new tab` : `Open ${site.label} in Kai Browser` };
+    }
+    if (isDomain(rawTarget)) {
+      const url = normalizeWebInput(rawTarget, defaultEngine);
+      const label = new URL(url).hostname;
+      if (newWindow) {
+        return { kind: "new_window", url, label, goal: `Open ${label} in a new Kai browser window` };
+      }
+      return { kind: "browser_open", url, label, newTab, goal: newTab ? `Open ${label} in a new tab` : `Open ${label} in Kai Browser` };
+    }
+  }
+
   return null;
 }
 
@@ -122,43 +448,12 @@ export function planFastTask(rawText, { browserOpen = false, defaultEngine = "Go
   // External browser requests ("open youtube on google chrome") stay handled by external browser actions
   if (explicitExternalBrowser(cmd)) return null;
 
+  // Email draft requests stay handled by KaiDraft
+  if (/\b(?:write|draft|compose|prepare|email)\b.*\b(?:e-?mail|gmail|g\s+mail)\b/i.test(cmd)) return null;
+
   const lower = cmd.toLowerCase();
 
-  // 1. Live in-app browser visibility / navigation controls
-  if (["close browser", "hide browser", "minimize browser"].includes(lower)) {
-    return { kind: "ui", action: "hideBrowser", goals: ["Hide built-in browser"] };
-  }
-  if (["open browser", "show browser", "built-in browser", "in-app browser", "kai browser"].includes(lower)) {
-    return {
-      kind: "browser_open",
-      url: browserHomeUrl(defaultEngine),
-      label: defaultEngine === "Edge (Bing)" ? "Bing" : "Google",
-      goals: ["Open built-in browser (" + defaultEngine + ")"],
-    };
-  }
-  if (["go back", "browser back", "previous page"].includes(lower)) {
-    return { kind: "browser_go", action: "back", goals: ["Go back in built-in browser"] };
-  }
-  if (["go forward", "browser forward", "next page"].includes(lower)) {
-    return { kind: "browser_go", action: "forward", goals: ["Go forward in built-in browser"] };
-  }
-  if (["reload page", "refresh page", "reload browser", "refresh browser"].includes(lower)) {
-    return { kind: "browser_go", action: "reload", goals: ["Reload current page"] };
-  }
-  if (["scroll down", "page down"].includes(lower)) {
-    return { kind: "browser_scroll", dir: "down", goals: ["Scroll down on the page"] };
-  }
-  if (["scroll up", "page up"].includes(lower)) {
-    return { kind: "browser_scroll", dir: "up", goals: ["Scroll up on the page"] };
-  }
-  if (["scroll to top", "go to top"].includes(lower)) {
-    return { kind: "browser_scroll", dir: "top", goals: ["Scroll to top of page"] };
-  }
-  if (["scroll to bottom", "go to bottom"].includes(lower)) {
-    return { kind: "browser_scroll", dir: "bottom", goals: ["Scroll to bottom of page"] };
-  }
-
-  // 2. Summarize / read current page inside built-in browser
+  // Summarize / read current page inside built-in browser
   if (browserOpen && /^(?:summarize|explain|read|what'?s on|what is on)\s+(?:this|the)\s+(?:page|site|article|tab|screen)$/i.test(lower)) {
     return {
       kind: "browser_summarize",
@@ -166,7 +461,7 @@ export function planFastTask(rawText, { browserOpen = false, defaultEngine = "Go
     };
   }
 
-  // 3. In-page media controls when browser is open
+  // Active-tab media, click, type controls when browser is open
   if (browserOpen) {
     const mediaMap = {
       "pause video": "pause",
@@ -193,12 +488,12 @@ export function planFastTask(rawText, { browserOpen = false, defaultEngine = "Go
         goals: ["Control media player (" + mediaMap[lower] + ")"],
       };
     }
-    const clickMatch = /^(?:click|press|tap|select|open)\s+(?:the\s+)?(?:button\s+|link\s+)?["'“‘]?([^"'”’]{1,80})["'”’]?$/i.exec(cmd);
-    if (clickMatch && !KAI_SITES.has(clickMatch[1].trim().toLowerCase()) && !/^(?:notepad|chrome|edge|firefox|discord|calculator|terminal|explorer|spotify|vs\s*code|documents|downloads|pictures|desktop|music|gmail)$/i.test(clickMatch[1].trim()) && /^click|press|tap|select/i.test(cmd)) {
+    const clickMatch = /^(?:click|press|tap|select)\s+(?:the\s+)?(?:button\s+|link\s+)?["'“‘]?([^"'”’]{1,80})["'”’]?$/i.exec(cmd);
+    if (clickMatch) {
       return {
         kind: "browser_click",
         text: clickMatch[1].trim(),
-        goals: ["Find \"" + clickMatch[1].trim() + "\" on page", "Click it in Kai Browser"],
+        goals: [`Find "${clickMatch[1].trim()}" on page`, "Click it in Kai Browser"],
       };
     }
     const typeMatch = /^(?:type|enter)\s+["'“‘]?([\s\S]{1,200})["'”’]?$/i.exec(cmd);
@@ -211,8 +506,12 @@ export function planFastTask(rawText, { browserOpen = false, defaultEngine = "Go
     }
   }
 
-  // 4. YouTube: "open yt and play any weeknd song" / "play weeknd on yt" / "open youtube, search X and play"
-  const ytPlay1 = /^(?:open|launch|go\s+to|visit)\s+(?:yt|you\s*tube)\s*(?:,?\s*(?:and(?:\s+then)?|then)\s+|,\s*|\s+to\s+)(?:(?:play|put\s+on|listen\s+to|find\s+and\s+play)(?:\s+(.+))?|search\s+(?:for\s+)?(.+?)\s+and\s+play(?:\s+it|\s+the\s+first\s+(?:one|song|video|result))?)$/i.exec(cmd);
+  // Check optional "in a new tab" / "in a new window" wrapper for multi-clause YouTube/Spotify/search
+  const { mode, body } = extractWindowTarget(cmd);
+  const newTab = mode === "newTab";
+
+  // YouTube compound: "open yt and play any weeknd song" / "open youtube, search lofi beats and play it"
+  const ytPlay1 = /^(?:open|launch|go\s+to|visit)\s+(?:yt|y\s*t|you\s*tube)\s*(?:,?\s*(?:and(?:\s+then)?|then)\s+|,\s*|\s+to\s+)(?:(?:play|put\s+on|listen\s+to|find\s+and\s+play)(?:\s+(.+))?|search\s+(?:for\s+)?(.+?)\s+and\s+play(?:\s+it|\s+the\s+first\s+(?:one|song|video|result))?)$/i.exec(body);
   if (ytPlay1) {
     const rawQ = (ytPlay1[1] || ytPlay1[2] || "").trim();
     if (rawQ) {
@@ -220,9 +519,10 @@ export function planFastTask(rawText, { browserOpen = false, defaultEngine = "Go
       return {
         kind: "youtube_play",
         query: q,
+        newTab,
         url: searchUrlFor("youtube", q).url,
         goals: [
-          "Open YouTube in Kai Browser",
+          newTab ? "Open YouTube in a new tab" : "Open YouTube in Kai Browser",
           `Search YouTube for "${q}"`,
           "Pick the best matching video result",
           "Start playing inside Kai",
@@ -230,106 +530,74 @@ export function planFastTask(rawText, { browserOpen = false, defaultEngine = "Go
       };
     }
   }
-  const ytPlay2 = /^(?:play|put\s+on|listen\s+to)\s+(.+?)\s+(?:on|in|from)\s+(?:yt|you\s*tube)$/i.exec(cmd);
-  if (ytPlay2) {
-    const q = cleanSongQuery(ytPlay2[1]);
-    return {
-      kind: "youtube_play",
-      query: q,
-      url: searchUrlFor("youtube", q).url,
-      goals: [
-        "Open YouTube in Kai Browser",
-        `Search YouTube for "${q}"`,
-        "Pick the best matching video result",
-        "Start playing inside Kai",
-      ],
-    };
-  }
 
-  // 5. Spotify in-app: "open spotify and play X" / "play X on spotify"
-  const spPlay1 = /^(?:open|launch|go\s+to)\s+(?:spotify|spot)\s*(?:,?\s*(?:and(?:\s+then)?|then)\s+|,\s*)(?:play|put\s+on)\s+(.+)$/i.exec(cmd);
-  const spPlay2 = /^(?:play|put\s+on)\s+(.+?)\s+(?:on|in)\s+(?:spotify|spot)$/i.exec(cmd);
-  if (spPlay1 || spPlay2) {
-    const q = cleanSongQuery((spPlay1 || spPlay2)[1]);
+  // Spotify compound: "open spotify and play X"
+  const spPlay1 = /^(?:open|launch|go\s+to)\s+(?:spotify|spot\s*ify|spot)\s*(?:,?\s*(?:and(?:\s+then)?|then)\s+|,\s*)(?:play|put\s+on)\s+(.+)$/i.exec(body);
+  if (spPlay1) {
+    const q = cleanSongQuery(spPlay1[1]);
     return {
       kind: "spotify_play",
       query: q,
+      newTab,
       url: searchUrlFor("spotify", q).url,
       goals: [
-        "Open Spotify in Kai Browser",
+        newTab ? "Open Spotify in a new tab" : "Open Spotify in Kai Browser",
         `Search Spotify for "${q}"`,
         "Start playback or show results",
       ],
     };
   }
 
-  // 6. Site + search: "open yt and search for X", "open google and search X", "search yt for X"
-  const siteSearch1 = /^(?:open|launch|go\s+to|visit)\s+(yt|you\s*tube|google|bing|edge|wikipedia|wiki|github|gh|reddit|amazon|flipkart|spotify|spot|stackoverflow|stack\s+overflow)\s*(?:,?\s*(?:and(?:\s+then)?|then)\s+|,\s*)(?:search(?:\s+for)?|look\s+up|find)\s+(.+)$/i.exec(cmd);
-  const siteSearch2 = /^(?:search|look\s+up|find)\s+(?:(?:on|in)\s+)?(yt|you\s*tube|google|bing|edge|wikipedia|wiki|github|gh|reddit|amazon|flipkart|spotify|spot|stackoverflow|stack\s+overflow)\s+(?:for\s+)?(.+)$/i.exec(cmd);
-  const siteSearch3 = /^(?:search(?:\s+for)?|look\s+up|find)\s+(.+?)\s+(?:on|in)\s+(yt|you\s*tube|google|bing|edge|wikipedia|wiki|github|gh|reddit|amazon|flipkart|spotify|spot|stackoverflow|stack\s+overflow)$/i.exec(cmd);
-  if (siteSearch1 || siteSearch2 || siteSearch3) {
-    const engineRaw = siteSearch3 ? siteSearch3[2] : (siteSearch1 || siteSearch2)[1];
-    const queryRaw = (siteSearch3 ? siteSearch3[1] : (siteSearch1 || siteSearch2)[2]).trim().replace(/^["'“‘]+|["'”’]+$/g, "");
-    // Avoid hijacking "search google for X and summarize" (let AI agent handle multi-step!)
-    if (queryRaw && !/\s+(?:and|then)\s+(?:play|open|click|summarize|tell\s+me|read|compare|find\s+out|download)\b/i.test(queryRaw)) {
-      const target = searchUrlFor(engineRaw, queryRaw);
+  // Site + search compound: "open yt and search for X"
+  const siteSearch1 = /^(?:open|launch|go\s+to|visit)\s+(yt|y\s*t|you\s*tube|google|bing|edge|wikipedia|wiki(?:\s*pedia)?|github|git\s*hub|gh|reddit|red\s*dit|amazon|flipkart|spotify|spot(?:\s*ify)?|stackoverflow|stack\s+overflow)\s*(?:,?\s*(?:and(?:\s+then)?|then)\s+|,\s*)(?:search(?:\s+for)?|look\s+up|find)\s+(.+)$/i.exec(body);
+  if (siteSearch1) {
+    const queryRaw = unwrapQuotes(siteSearch1[2]);
+    if (queryRaw && !/\s+(?:and|then)\s+(?:play|open|click|summarize|tell\s+me|read|compare|find\s+out|download|close)\b/i.test(queryRaw)) {
+      const target = searchUrlFor(siteSearch1[1], queryRaw);
+      if (mode === "newWindow") {
+        return {
+          kind: "new_window",
+          url: target.url,
+          label: target.label,
+          goals: [`Open ${target.label} search for "${queryRaw}" in a new window`],
+        };
+      }
       return {
         kind: "browser_open",
         url: target.url,
         label: target.label,
+        newTab,
         goals: [
-          `Open ${target.label} in Kai Browser`,
+          newTab ? `Open ${target.label} in a new tab` : `Open ${target.label} in Kai Browser`,
           `Search for "${queryRaw}"`,
         ],
       };
     }
   }
 
-  // 7. Generic web search: "search the web for X", "search for X"
-  const webSearch = /^(?:search(?:\s+the\s+web)?\s+for|google|bing|look\s+up)\s+(.+)$/i.exec(cmd);
-  if (webSearch) {
-    const q = webSearch[1].trim();
-    if (q && !/\s+(?:and|then)\s+(?:play|open|click|summarize|tell\s+me|read|compare)\b/i.test(q)) {
-      const target = searchUrlFor(defaultEngine, q);
-      return {
-        kind: "browser_open",
-        url: target.url,
-        label: target.label,
-        goals: [`Search ${target.label} for "${q}"`, "Display results in Kai Browser"],
-      };
-    }
+  // Single-clause check (must NOT contain another chained action after "and"/"then"/";" for simple searches)
+  const single = parseSingleBrowserClause(cmd, { browserOpen, defaultEngine });
+  if (single && !(single.kind === "browser_open" && single.url.includes("search") && /\s+(?:and|then)\s+(?:play|open|click|summarize|tell\s+me|read|compare|close)\b/i.test(cmd))) {
+    return { ...single, goals: [single.goal] };
   }
 
-  // 8. Simple open site / URL inside Kai Browser ("open yt", "open google", "open edge", "open github.com")
-  // Keep single-word desktop apps (notepad, calculator, chrome, vs code, terminal, explorer, discord, firefox) handled locally!
-  const openOnly = /^(?:open(?:\s+up)?|go\s+to|visit|launch|navigate\s+to|take\s+me\s+to)\s+(.+)$/i.exec(cmd);
-  if (openOnly) {
-    const rawTarget = openOnly[1].trim();
-    if (!/\s+(?:and|then)\s+/i.test(rawTarget)) {
-      const cleanName = rawTarget.replace(/^the\s+|\s+website$/gi, "").toLowerCase().replace(/\s+/g, " ");
-      // Do not hijack desktop app launches except google/edge/yt/etc. (spotify/discord apps still available via explicit app command? Open Spotify web in-app if "open spotify"?)
-      if (["notepad", "calculator", "vs code", "vscode", "visual studio code", "terminal", "windows terminal", "explorer", "file explorer", "firefox", "chrome", "google chrome", "microsoft edge", "documents", "downloads", "pictures", "desktop", "music"].includes(cleanName)) {
-        return null;
-      }
-      const site = KAI_SITES.get(cleanName);
-      if (site) {
-        return {
-          kind: "browser_open",
-          url: site[1],
-          label: site[0],
-          goals: [`Open ${site[0]} inside Kai Browser`],
-        };
-      }
-      if (/^(?:https?:\/\/)?(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+(?:[a-z]{2,63}|xn--[a-z\d-]{2,59})(?:[/?#:\d]\S*)?$/i.test(rawTarget)) {
-        const url = normalizeWebInput(rawTarget, defaultEngine);
-        return {
-          kind: "browser_open",
-          url,
-          label: new URL(url).hostname,
-          goals: [`Open ${new URL(url).hostname} inside Kai Browser`],
-        };
-      }
+  // Multi-step sequence chaining: "close yt and open gmail", "pause yt and open g mail", "open yt in a new tab and open gmail in a new tab"
+  const parts = cmd
+    .split(/\s*(?:;\s*|,\s*(?:and\s+|then\s+)?|\s+(?:and\s+then|and\s+also|then|and)\s+)\s*/i)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length >= 2 && parts.length <= 5) {
+    const steps = [];
+    for (const part of parts) {
+      const parsed = parseSingleBrowserClause(part, { browserOpen: true, defaultEngine });
+      if (!parsed) return null;
+      steps.push(parsed);
     }
+    return {
+      kind: "sequence",
+      steps,
+      goals: steps.map((s) => s.goal),
+    };
   }
 
   return null;
@@ -342,14 +610,14 @@ export function shouldUseAgentPlanner(rawText) {
   if (/^\/(?:do|agent)\s+\S/i.test(cmd)) return true;
   if (cmd.startsWith("/")) return false;
   // Don't intercept pure email drafts or notepad writes
-  if (/^(?:write|draft|compose|prepare|email)\b.*\b(?:e-?mail|gmail)\b/i.test(cmd)) return false;
+  if (/^(?:write|draft|compose|prepare|email)\b.*\b(?:e-?mail|gmail|g\s+mail)\b/i.test(cmd)) return false;
   if (/\bnotepad\b/i.test(cmd)) return false;
   // Screen-inspection / screen-control requests
   if (/\b(?:take\s+access\s+of\s+(?:my\s+)?screen|control\s+(?:my\s+)?screen|look\s+at\s+(?:my\s+)?screen\s+(?:and|then|to)|on\s+(?:my\s+)?screen\s+(?:and|click|open|find|press))\b/i.test(cmd)) {
     return true;
   }
-  // Multi-step browser / web / task requests ("open X and Y", "go to X, search Y, and summarize", "find ... on the web and ...")
-  if (/\b(?:open|go\s+to|visit|launch|search|find|check|look\s+up|play|watch|browse)\b[\s\S]+\b(?:and|then|after\s+that|,)\s*(?:then\s+)?(?:play|search|click|open|scroll|read|summarize|tell\s+me|find|pick|select|watch|close|pause|type|press|download|copy)\b/i.test(cmd)) {
+  // Multi-step browser / web / tab / task requests
+  if (/\b(?:open|go\s+to|visit|launch|search|find|check|look\s+up|play|watch|browse|close|switch|mute|unmute|pause|resume)\b[\s\S]+\b(?:and|then|after\s+that|,)\s*(?:then\s+)?(?:play|search|click|open|scroll|read|summarize|tell\s+me|find|pick|select|watch|close|pause|resume|mute|type|press|download|copy|switch)\b/i.test(cmd)) {
     return true;
   }
   return false;
@@ -378,18 +646,21 @@ export function parsePlannerJSON(raw) {
   return null;
 }
 
-export function buildPlanPrompt(goal, { browserOpen, browserUrl, defaultEngine }) {
+export function buildPlanPrompt(goal, { browserOpen, browserUrl, defaultEngine, tabs = [] }) {
+  const openTabs = tabs.length
+    ? tabs.map((t) => `"${t.title || t.url}" (${t.url})`).join(", ")
+    : "none";
   return [
     `Break this user task into 2-5 short concrete goals and choose mode.`,
     `User task: ${JSON.stringify(goal)}`,
-    `Context: in-app browser is ${browserOpen ? "open at " + browserUrl : "closed"}; default search engine is ${defaultEngine}.`,
-    `Prefer mode "browser" for ANY web, YouTube, music, search, reading, or site task. Use "screen" ONLY if the task requires looking at or controlling an external desktop app outside the browser. Use "chat" if it is just a question.`,
+    `Context: in-app browser is ${browserOpen ? "open at " + browserUrl : "closed"}; open tabs: ${openTabs}; default search engine is ${defaultEngine}.`,
+    `Prefer mode "browser" for ANY web, YouTube, Gmail, tab, window, music, search, reading, or site task. Use "screen" ONLY if the task requires looking at or controlling an external desktop app outside the browser. Use "chat" if it is just a question.`,
     `Return JSON ONLY with exact keys (goals MUST be an array of plain strings, NOT objects):`,
     `{"mode":"browser"|"screen"|"chat","goals":["Open Wikipedia","Search for Mars","Summarize article"],"startUrl":"https://... or empty string"}`,
   ].join("\n");
 }
 
-export function buildBrowserStepPrompt(goal, goals, page, history, defaultEngine) {
+export function buildBrowserStepPrompt(goal, goals, page, history, defaultEngine, tabs = []) {
   const els = (page.elements || [])
     .slice(0, 22)
     .map((e) => `[${e.index}] ${e.tag}${e.type ? ":" + e.type : ""} "${e.text}"`)
@@ -401,6 +672,7 @@ export function buildBrowserStepPrompt(goal, goals, page, history, defaultEngine
   return [
     `Goal: ${goal}`,
     `Checklist: ${JSON.stringify(goals)}`,
+    tabs.length ? `Open tabs: ${tabs.map((t) => `${t.title || t.url} (${t.url})`).join(" | ")}` : "",
     `Current page: ${page.url || "(blank)"} | Title: ${page.title || ""} | Media playing: ${Boolean(page.playing)}`,
     page.captcha ? "WARNING: CAPTCHA/verification detected. Use ask_user immediately." : "",
     vids ? `Videos:\n${vids}` : "",
@@ -409,6 +681,9 @@ export function buildBrowserStepPrompt(goal, goals, page, history, defaultEngine
     history.length ? `Done so far: ${history.slice(-5).join(" -> ")}` : "",
     `Choose ONE next tool as JSON ONLY:`,
     `{"tool":"navigate","url":"https://...","doneGoal":0,"note":"..."}`,
+    `{"tool":"open_tab","url":"https://...","doneGoal":0,"note":"..."}`,
+    `{"tool":"new_window","url":"https://...","doneGoal":0,"note":"..."}`,
+    `{"tool":"close_site","site":"youtube|gmail|...","doneGoal":0,"note":"..."}`,
     `{"tool":"search","engine":"google"|"bing"|"youtube"|"spotify"|"wikipedia","query":"...","doneGoal":0,"note":"..."}`,
     `{"tool":"youtube_play","query":"...","doneGoal":1,"note":"..."}`,
     `{"tool":"spotify_play","query":"...","doneGoal":1,"note":"..."}`,

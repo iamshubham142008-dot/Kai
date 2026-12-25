@@ -220,7 +220,7 @@ function createConnections({ data, safeStorage, cloud, post, confirm }) {
             'Choose the active cloud provider and model in Connections.',
           )
         }
-        const { text = '', image, history, draft, task, skipConfirm } = args
+        const { text = '', image, history, draft, task, task_mode, skipConfirm } = args
         if (
           typeof text !== 'string' ||
           (image != null && typeof image !== 'string') ||
@@ -248,7 +248,14 @@ function createConnections({ data, safeStorage, cloud, post, confirm }) {
             provider.id,
             key,
             record.model,
-            { text, image, history, draft: draft === true, task: task === true },
+            {
+              text,
+              image,
+              history,
+              draft: draft === true,
+              task: task === true,
+              ...(task === true && task_mode === 'plan' ? { task_mode: 'plan' } : {}),
+            },
             signal,
             (delta) => {
               if (!signal.aborted) post({ id, delta })
