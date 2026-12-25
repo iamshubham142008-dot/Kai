@@ -1,4 +1,4 @@
-# Kai 1.3.0 for Windows
+# Kai 1.3.1 for Windows
 
 Open Kai from the existing desktop shortcut. This upgrade uses the installed Electron and Python runtimes. Windows file properties and the original uninstaller may still show 1.0.0. Check **Settings → General → About Kai** for the app version.
 
@@ -46,6 +46,6 @@ Click the model name at the top or go to **Settings → AI models**.
 
 ## Upgrade and recovery
 
-The Windows x64 ZIP includes the application and its runtimes for a new installation. Extract it and run Install.ps1. The separate update ZIP requires a working Kai 1.0.x, 1.1.0, or 1.2.0 installation. Quit Kai through Settings → General → Quit Kai, extract the entire update and run Install-Kai.ps1 in PowerShell. Neither package includes Ollama model weights, optional voice downloads or account keys.
+The Windows x64 ZIP includes the application and its runtimes for a new installation. Extract it and run Install.ps1. The separate update ZIP requires a working Kai 1.0.x, 1.1.0, 1.2.0, or 1.3.0 installation. Quit Kai through Settings → General → Quit Kai, extract the entire update and run Install-Kai.ps1 in PowerShell. Neither package includes Ollama model weights, optional voice downloads or account keys.
 
 The updater verifies the files and keeps your previous app directory under %LOCALAPPDATA%\Programs\Kai\resources as app-backup- followed by a unique ID. To undo an update, quit Kai, rename the current app directory to a spare name and rename the matching backup to app. Keep the config folder intact.

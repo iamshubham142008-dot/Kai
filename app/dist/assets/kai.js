@@ -44480,8 +44480,8 @@ const Starfield = ht.memo(function Starfield2() {
         cx: x,
         cy: y,
         r: 0.48 + n % 6 * 0.18,
-        fill: ["#9bb4ff", "#d0c4ff", "#ffc49e"][n % 3],
-        opacity: 0.18 + n % 9 * 0.06
+        fill: ["#8cbcff", "#e2edff", "#fcd398"][n % 3],
+        opacity: 0.16 + n % 9 * 0.06
       }
     );
   }), [
@@ -44496,7 +44496,7 @@ const Starfield = ht.memo(function Starfield2() {
     {
       key: n,
       transform: "translate(" + x + " " + y + ") scale(" + a / 8 + ")",
-      fill: n % 2 ? "#e0d6ff" : "#fdc799",
+      fill: n % 2 ? "#dbeafe" : "#fde1b2",
       d: "M0 -9Q1 -1 7 0Q1 1 0 9Q-1 1 -7 0Q-1 -1 0 -9"
     }
   )));
@@ -44510,7 +44510,7 @@ const Vista = ht.memo(function Vista2() {
       preserveAspectRatio: "xMidYMid slice",
       "aria-hidden": "true"
     },
-    /* @__PURE__ */ ht.createElement("defs", null, /* @__PURE__ */ ht.createElement("linearGradient", { id: "dusk", x2: "0", y2: "1" }, /* @__PURE__ */ ht.createElement("stop", { stopColor: "#302d6b" }), /* @__PURE__ */ ht.createElement("stop", { offset: ".39", stopColor: "#7067b8" }), /* @__PURE__ */ ht.createElement("stop", { offset: ".71", stopColor: "#f5949a" }), /* @__PURE__ */ ht.createElement("stop", { offset: ".94", stopColor: "#f9bd95" })), /* @__PURE__ */ ht.createElement("radialGradient", { id: "glow" }, /* @__PURE__ */ ht.createElement("stop", { stopColor: "#ffe3af", stopOpacity: ".78" }), /* @__PURE__ */ ht.createElement("stop", { offset: "1", stopColor: "#ffa182", stopOpacity: "0" })), /* @__PURE__ */ ht.createElement("linearGradient", { id: "shore", x2: "0", y2: "1" }, /* @__PURE__ */ ht.createElement("stop", { stopColor: "#ffb19c" }), /* @__PURE__ */ ht.createElement("stop", { offset: "1", stopColor: "#665094" })), /* @__PURE__ */ ht.createElement("linearGradient", { id: "shade" }, /* @__PURE__ */ ht.createElement("stop", { stopColor: "#171842", stopOpacity: ".48" }), /* @__PURE__ */ ht.createElement("stop", { offset: "1", stopColor: "#282049", stopOpacity: "0" })), /* @__PURE__ */ ht.createElement(
+    /* @__PURE__ */ ht.createElement("defs", null, /* @__PURE__ */ ht.createElement("linearGradient", { id: "dusk", x2: "0", y2: "1" }, /* @__PURE__ */ ht.createElement("stop", { stopColor: "#08101e" }), /* @__PURE__ */ ht.createElement("stop", { offset: ".38", stopColor: "#16304e" }), /* @__PURE__ */ ht.createElement("stop", { offset: ".72", stopColor: "#46708f" }), /* @__PURE__ */ ht.createElement("stop", { offset: ".95", stopColor: "#eab27d" })), /* @__PURE__ */ ht.createElement("radialGradient", { id: "glow" }, /* @__PURE__ */ ht.createElement("stop", { stopColor: "#ffe8bd", stopOpacity: ".82" }), /* @__PURE__ */ ht.createElement("stop", { offset: "1", stopColor: "#f1a86d", stopOpacity: "0" })), /* @__PURE__ */ ht.createElement("linearGradient", { id: "shore", x2: "0", y2: "1" }, /* @__PURE__ */ ht.createElement("stop", { stopColor: "#f0b98c" }), /* @__PURE__ */ ht.createElement("stop", { offset: "1", stopColor: "#182d46" })), /* @__PURE__ */ ht.createElement("linearGradient", { id: "shade" }, /* @__PURE__ */ ht.createElement("stop", { stopColor: "#050b16", stopOpacity: ".52" }), /* @__PURE__ */ ht.createElement("stop", { offset: "1", stopColor: "#0c182a", stopOpacity: "0" })), /* @__PURE__ */ ht.createElement(
       "path",
       {
         id: "fir",
@@ -44530,26 +44530,26 @@ const Vista = ht.memo(function Vista2() {
       }
     )),
     /* @__PURE__ */ ht.createElement("circle", { cx: "257", cy: "99", r: "98", fill: "url(#glow)" }),
-    /* @__PURE__ */ ht.createElement("circle", { cx: "257", cy: "99", r: "24", fill: "#ffe5ba" }),
+    /* @__PURE__ */ ht.createElement("circle", { cx: "257", cy: "99", r: "24", fill: "#ffebd0" }),
     /* @__PURE__ */ ht.createElement(
       "path",
       {
-        fill: "#ffc4b7",
-        opacity: ".5",
+        fill: "#f7d4b6",
+        opacity: ".42",
         d: "M167 93l25-1 8-2 21 2 26 1zM270 81l26-2 14 1 30-2v3zM109 106l82-4 30 3z"
       }
     ),
     /* @__PURE__ */ ht.createElement(
       "path",
       {
-        fill: "#8771b8",
+        fill: "#284664",
         d: "M0 93l54 15 29-20 12 5 25-11 30 16 43 28 44-16 14 6 35-11 15-11 11 5 28-23v84H0z"
       }
     ),
     /* @__PURE__ */ ht.createElement(
       "path",
       {
-        fill: "#5d5099",
+        fill: "#1a314a",
         d: "M0 87l29 11 13 12 22-4 30 16 20-8 35-10 20 9 21 6 19 13 27-4 22-10 13 2 29-16 12 3 28-11v64H0z"
       }
     ),
@@ -44557,22 +44557,22 @@ const Vista = ht.memo(function Vista2() {
     /* @__PURE__ */ ht.createElement(
       "path",
       {
-        stroke: "#ffdbc4",
-        opacity: ".72",
+        stroke: "#ffe6c8",
+        opacity: ".7",
         d: "M223 136h53m-37 3h23m-35 4h56m-42 4h25m-61 4h42m-14 4h30m-49 7h58"
       }
     ),
     /* @__PURE__ */ ht.createElement(
       "path",
       {
-        fill: "#423b7c",
+        fill: "#132338",
         d: "M0 99l57 13 21 17 22 1 44-13 27 7 22 14-79 4 61 5-175 9zM340 104l-42 16-15 14-32 2 89 6z"
       }
     ),
     /* @__PURE__ */ ht.createElement(
       "path",
       {
-        fill: "#2b285a",
+        fill: "#0d1828",
         d: "M0 125l50 4 45 14 32 12 58 6 32 16L0 195zM340 119l-24 12-7 14-29 7-29 12 89-7z"
       }
     ),
@@ -44583,12 +44583,12 @@ const Vista = ht.memo(function Vista2() {
         {
           key: n,
           href: "#fir",
-          fill: "#211e49",
+          fill: "#08101c",
           transform: "translate(" + x + " " + (y - h) + ") scale(" + h / 30 + ")"
         }
       );
     }),
-    /* @__PURE__ */ ht.createElement("path", { fill: "#211e49", d: "M0 133Q93 156 166 179Q215 186 340 136v60H0z" }),
+    /* @__PURE__ */ ht.createElement("path", { fill: "#08101c", d: "M0 133Q93 156 166 179Q215 186 340 136v60H0z" }),
     /* @__PURE__ */ ht.createElement("rect", { width: "340", height: "196", fill: "url(#shade)" })
   );
 });
@@ -44617,7 +44617,7 @@ function Appearance({ config, set }) {
     /* @__PURE__ */ ht.createElement("span", null, /* @__PURE__ */ ht.createElement("i", null)),
     label
   ))), /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "Accent color"), /* @__PURE__ */ ht.createElement("div", { className: "palettes" }, Object.entries({
-    Iris: "#9386ff",
+    Iris: "#5d95ff",
     Ocean: "#48a8ed",
     Jade: "#46c59f",
     Rose: "#e581ad",
@@ -47709,7 +47709,7 @@ function d4() {
                 Dt("browserEngine", ["Brave", "Edge (Bing)"], "Brave")
               ),
               at("Temperature", Dt("unit", ["°C", "°F"])),
-              /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "About Kai", /* @__PURE__ */ ht.createElement("small", null, "Desktop companion")), /* @__PURE__ */ ht.createElement("small", null, "Version 1.3.0")),
+              /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "About Kai", /* @__PURE__ */ ht.createElement("small", null, "Desktop companion")), /* @__PURE__ */ ht.createElement("small", null, "Version 1.3.1")),
               L.jsx("h3", { children: "Application paths" }),
               L.jsx("p", {
                 children: "Override automatic detection for an installed app."

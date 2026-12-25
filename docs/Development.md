@@ -1,4 +1,4 @@
-# Kai 1.3.0 | Maintenance files
+# Kai 1.3.1 | Maintenance files
 
 This is an editable recovery of the packaged app, including the installed assets and the 1.0.2 updater changes. The original Vite project was not available. The recovered renderer retains compact names from the compiled code. No user profile, key, model weight downloads or runtime binaries are included.
 
@@ -9,6 +9,10 @@ Use Windows with Node.js and npm. In the extracted directory, run npm ci followe
 Run node --test app/tests/*.test.cjs. For Python, use the existing Kai resources/python/python.exe with -B app/tests/test_backend.py. These tests use temporary data. The browser smoke tests expect a separate copy of the installed Kai folder named runtime beside this file. Copy the rebuilt app directory into runtime/resources after building. The bundled interpreter resolves ../app/backend relative to its own location.
 
 Run smoke.cjs first with Node to create the temporary smoke-profile parent. cloud-ui.cjs uses simulated provider responses and dummy keys. sensor-ui.cjs uses canvas frames and generated audio via in-memory streams. real.ps1 starts an installed Ollama locally when needed and exercises Qwen 2.5 VL 3B. Run verify.ps1 for the full sequence on a machine with that model installed. Quit Kai before testing. The test profile is separate from your regular app. Use the shipped update archive to reinstall the verified build. If you modify it, the manifest must be regenerated for the modified files.
+
+## What changed in 1.3.1
+- Rebuilt UI/UX via `ui-ux-pro-max` into **Obsidian Optical Studio** (`app/dist/assets/kai.css`, `app/dist/index.html`, `app/electron/main.cjs`, and palette-only updates in `app/dist/assets/kai.js`): matte obsidian canvas (`#080a0f`), layered frosted glass panels with specular top hairlines, cobalt-ice default accent, refined ceramic Light mode, midnight/amber dusk `Vista` card, architectural dot-grid + rotating dashed orbital reticle around the 3D companion, glowing `6px` System Vitals meters, Arc/Brave-style split browser shell, and GPU-composited animations respecting `.still` and `prefers-reduced-motion`.
+- Updated `Install-Kai.ps1` to accept upgrading from `1.3.0`.
 
 ## What changed in 1.3.0
 - Added multi-tab built-in browser defaulting to **Brave Search** (`https://search.brave.com/`, with **Edge (Bing)** toggle) and `brave` external browser support.

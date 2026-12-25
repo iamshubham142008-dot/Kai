@@ -2,7 +2,7 @@
 
 **A Windows desktop companion for local AI, notes, reminders and voice.** Ask a question using Ollama on your PC or connect your own cloud provider. The built-in calculator, conversions, notes and timers work without an AI model.
 
-[Download update 1.3.0](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.3.0/Kai-1.3.0-Update.zip) · [Release notes (v1.3.0)](https://github.com/iamshubham142008-dot/Kai/releases/tag/v1.3.0) · [Full installer (v1.2.0)](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.2.0/Kai-1.2.0-Windows-x64.zip) · [Watch the walkthrough](media/walkthrough.mp4) · [User guide](docs/User-Guide.md)
+[Download update 1.3.1](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.3.1/Kai-1.3.1-Update.zip) · [Release notes (v1.3.1)](https://github.com/iamshubham142008-dot/Kai/releases/tag/v1.3.1) · [Full installer (v1.2.0)](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.2.0/Kai-1.2.0-Windows-x64.zip) · [Watch the walkthrough](media/walkthrough.mp4) · [User guide](docs/User-Guide.md)
 
 ![Kai in dark mode with the interactive companion, message box and quick actions](media/home.png)
 
@@ -27,7 +27,11 @@ Expand-Archive -LiteralPath $zip -DestinationPath $dir
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir 'Install.ps1')
 ```
 
-**Already using Kai 1.0.x, 1.1.0, or 1.2.0?** Quit Kai from the tray. Download the [Kai 1.3.0 update ZIP](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.3.0/Kai-1.3.0-Update.zip) (SHA-256: `dc16721d0cd432515ed984442358e9d759507e517f51419b462b16eead58be6a`), extract it and run `Install-Kai.ps1`. It keeps the previous app files for recovery. If **Settings → General → About Kai** already shows `Version 1.3.0`, you are current.
+**Already using Kai 1.0.x, 1.1.0, 1.2.0, or 1.3.0?** Quit Kai from the tray. Download the [Kai 1.3.1 update ZIP](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.3.1/Kai-1.3.1-Update.zip) (SHA-256: `d6bfd6867982572227ff219e1570bac38da2a6ceb8fc6def3192f56f26a7195f`), extract it and run `Install-Kai.ps1`. It keeps the previous app files for recovery. If **Settings → General → About Kai** already shows `Version 1.3.1`, you are current.
+
+## What’s new in Kai 1.3.1
+
+- **Obsidian Optical Studio UI/UX redesign** — deep matte obsidian canvas (`#080a0f`), layered frosted glass panels with specular top hairlines, cobalt-ice default accent, refined ceramic Light mode, midnight/amber dusk horizon card, architectural dot-grid + rotating dashed orbital reticle around the 3D companion, glowing `6px` System Vitals meters, Arc/Brave-style split browser shell, and GPU-composited animations respecting `.still` and `prefers-reduced-motion`.
 
 ## What’s new in Kai 1.3.0
 
@@ -96,4 +100,4 @@ If local chat is offline, start Ollama and check that the selected model appears
 
 [Build and test instructions](docs/Development.md) · [Third-party notices](Third-Party-Notices.md) · [Renderer licenses](Renderer-Licenses.txt)
 
-The source was recovered from the packaged Windows app. It includes the editable renderer, Electron integration, Python worker and tests. The 1.3.0 checks covered 52 JavaScript tests, 9 Python tests, live NVIDIA public model listing, and live Electron 44 `<webview>` checks across 12 websites plus Brave Search. Authenticated cloud calls with a user `nvapi-` key, physical devices, and power actions were not verified live.
+The source was recovered from the packaged Windows app. It includes the editable renderer, Electron integration, Python worker and tests. The 1.3.1 checks covered 52 JavaScript tests, 9 Python tests, and visual Electron 44 captures across Dark home, Light home, Settings/NVIDIA NIM, and split chat/browser views. Authenticated cloud calls with a user `nvapi-` key, physical devices, and power actions were not verified live.
