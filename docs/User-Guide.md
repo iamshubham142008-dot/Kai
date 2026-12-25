@@ -1,4 +1,4 @@
-# Kai 1.2.0 for Windows
+# Kai 1.3.0 for Windows
 
 Open Kai from the existing desktop shortcut. This upgrade uses the installed Electron and Python runtimes. Windows file properties and the original uninstaller may still show 1.0.0. Check **Settings → General → About Kai** for the app version.
 
@@ -24,7 +24,7 @@ Type one request at a time in Home. You can also open **Commands** to choose a s
 Click the model name at the top or go to **Settings → AI models**.
 
 - **Local** uses Ollama on this PC. Choose Qwen 2.5 VL 3B for lower memory use or 7B for a larger model. Kai preserves a saved model choice. If the connection is offline, click **Start or install** and then **Verify**. Use **Test reply** to check actual generation. The local test sends a short prompt without history, images or saved memories.
-- **Cloud** supports OpenAI, Google Gemini, Anthropic Claude, DeepSeek, xAI Grok, Mistral and Groq. Choose the provider first, paste its API key, and click **Load models / test key**. Choose an available chat model or enter its model ID, then click **Save & activate**. The provider can charge for API usage. Listing models checks account access. A model may have additional access or image restrictions. A saved key alone does not prove it works.
+- **Cloud** supports OpenAI, Google Gemini, Anthropic Claude, DeepSeek, xAI Grok, Mistral, Groq and NVIDIA NIM (`build.nvidia.com`, `nvapi-...` keys). Choose the provider first, paste its API key, and click **Load models / test key**. Choose an available chat model or enter its model ID, then click **Save & activate**. The provider can charge for API usage. Listing models checks account access. A model may have additional access or image restrictions. A saved key alone does not prove it works.
 - To switch back, select **Local → Use local**. To delete a saved key, select its provider in **Cloud → Remove key** and confirm. Removing a key from Kai does not revoke it at the provider.
 
 ## Privacy
@@ -46,6 +46,6 @@ Click the model name at the top or go to **Settings → AI models**.
 
 ## Upgrade and recovery
 
-The Windows x64 ZIP includes the application and its runtimes for a new installation. Extract it and run Install.ps1. The separate update ZIP requires a working Kai 1.0.x or 1.1.0 installation. Quit Kai through Settings → General → Quit Kai, extract the entire update and run Install-Kai.ps1 in PowerShell. Neither package includes Ollama model weights, optional voice downloads or account keys.
+The Windows x64 ZIP includes the application and its runtimes for a new installation. Extract it and run Install.ps1. The separate update ZIP requires a working Kai 1.0.x, 1.1.0, or 1.2.0 installation. Quit Kai through Settings → General → Quit Kai, extract the entire update and run Install-Kai.ps1 in PowerShell. Neither package includes Ollama model weights, optional voice downloads or account keys.
 
 The updater verifies the files and keeps your previous app directory under %LOCALAPPDATA%\Programs\Kai\resources as app-backup- followed by a unique ID. To undo an update, quit Kai, rename the current app directory to a spare name and rename the matching backup to app. Keep the config folder intact.

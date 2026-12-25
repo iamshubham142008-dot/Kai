@@ -2,7 +2,7 @@
 
 **A Windows desktop companion for local AI, notes, reminders and voice.** Ask a question using Ollama on your PC or connect your own cloud provider. The built-in calculator, conversions, notes and timers work without an AI model.
 
-[Download for Windows x64](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.2.0/Kai-1.2.0-Windows-x64.zip) · [Release notes](https://github.com/iamshubham142008-dot/Kai/releases/tag/v1.2.0) · [Watch the walkthrough](media/walkthrough.mp4) · [User guide](docs/User-Guide.md)
+[Download update 1.3.0](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.3.0/Kai-1.3.0-Update.zip) · [Release notes (v1.3.0)](https://github.com/iamshubham142008-dot/Kai/releases/tag/v1.3.0) · [Full installer (v1.2.0)](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.2.0/Kai-1.2.0-Windows-x64.zip) · [Watch the walkthrough](media/walkthrough.mp4) · [User guide](docs/User-Guide.md)
 
 ![Kai in dark mode with the interactive companion, message box and quick actions](media/home.png)
 
@@ -27,11 +27,19 @@ Expand-Archive -LiteralPath $zip -DestinationPath $dir
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir 'Install.ps1')
 ```
 
-**Already using Kai 1.0.x or 1.1.0?** Quit Kai from the tray. Download the [smaller update](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.2.0/Kai-1.2.0-Update.zip), extract it and run `Install-Kai.ps1`. It keeps the previous app files for recovery. If General already shows 1.2.0, you are current.
+**Already using Kai 1.0.x, 1.1.0, or 1.2.0?** Quit Kai from the tray. Download the [Kai 1.3.0 update ZIP](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.3.0/Kai-1.3.0-Update.zip) (SHA-256: `dc16721d0cd432515ed984442358e9d759507e517f51419b462b16eead58be6a`), extract it and run `Install-Kai.ps1`. It keeps the previous app files for recovery. If **Settings → General → About Kai** already shows `Version 1.3.0`, you are current.
+
+## What’s new in Kai 1.3.0
+
+- **Brave default built-in browser** — replaced Google as the built-in browser default with **Brave Search** (`https://search.brave.com/`), keeping **Edge (Bing)** as the toggle, and added `brave` external browser support (falls back to your Windows default browser if Brave Desktop isn't installed).
+- **Multi-tab browser & Kai windows** — tab bar (`+` / `×`), `newWindow` / `newTab` on `play` and `open` commands (so `"play ashke on new window"` leaves open tabs untouched), spaced/quoted/chained commands, and OAuth popup vs new-tab routing.
+- **Intent Router & expanded context** — bare `play` fast-path (no `"on yt"` needed), AI Intent Router (`task_mode: "route"`) for natural follow-ups like `"yes do it"`, 6-turn context window including browser/agent turns, and `plannerReqRef` UUID isolation so raw JSON never flashes in chat.
+- **Electron 44 webview & YouTube fixes** — swallowed `ERR_ABORTED (-3)` redirect errors, enabled `autoplay-policy=no-user-gesture-required` and safe media/DRM/storage permissions, aligned `Sec-CH-UA` headers, stripped YouTube `&list=RD...` radio mix params, preferred official videos, added player error retry/fallback, surfaced `siteError` to chat, and added **Clear cache & reload**.
+- **NVIDIA NIM cloud provider** — added **NVIDIA NIM** (`integrate.api.nvidia.com/v1`) with `nvapi-` key guidance, live model discovery, non-chat model filtering, vision, and JSON task mode.
 
 ## Built-in browser, task planner & speed updates
 
-- **Built-in browser** — websites, searches, YouTube, and Spotify open right inside Kai's split-view sandboxed Chromium browser (`persist:kai-browser`), with Back/Forward/Reload/Home, address & search bar, Google / Edge (Bing) default engine switcher, Expand, external-browser handoff, and Hide (audio keeps playing when hidden or switching tabs).
+- **Built-in browser** — websites, searches, YouTube, and Spotify open right inside Kai's split-view sandboxed Chromium browser (`persist:kai-browser`), with Back/Forward/Reload/Home, address & search bar, Brave / Edge (Bing) default engine switcher, Expand, external-browser handoff, and Hide (audio keeps playing when hidden or switching tabs).
 - **Goal-based task runner** — requests like `open yt and play any weeknd song` run via the 0 ms fast-path planner and show a live goal checklist card right in chat; multi-step web or screen requests (e.g. `open wikipedia and search for Mars and summarize it`, `/do ...`) use the compact JSON planner (`task: true`) with **Stop** and **`Esc`** abort controls.
 - **Optional external screen control** — **Settings → Privacy → Screen task control** (off by default) enables confirmed Windows click/type/key steps for tasks outside the built-in browser. Password fields, CAPTCHAs, and checkout/delete clicks stay protected.
 - **Faster local AI & bug fixes** — increased Ollama `keep_alive` (`10m` / `15m`), added 15 s status caching and strict JSON planning schemas for `qwen2.5vl:3b`, added a 1-click **Switch to 3B** tip on <20 GB RAM systems without NVIDIA VRAM, fixed cloud email `draft` mode, text-only model image pre-checks, hand-tracking timeout cleanup, reminder backoff, TTS cleanup/chunking, command parser bugs, and added a React Error Boundary.
@@ -54,7 +62,7 @@ Use **Commands** to see shortcuts. Browser actions ask for web access and, for a
 ollama pull qwen2.5vl:3b
 ```
 
-**Cloud AI** · In **Settings → AI models → Cloud**, choose OpenAI, Google Gemini, Anthropic Claude, DeepSeek, xAI Grok, Mistral or Groq. Enter your own API key, select **Load models / test key**, choose an available model and click **Save & activate**. Provider charges may apply. Switch back with **Local → Use local**.
+**Cloud AI** · In **Settings → AI models → Cloud**, choose OpenAI, Google Gemini, Anthropic Claude, DeepSeek, xAI Grok, Mistral, Groq or NVIDIA NIM (`build.nvidia.com`, `nvapi-...` keys). Enter your own API key, select **Load models / test key**, choose an available model and click **Save & activate**. Provider charges may apply. Switch back with **Local → Use local**.
 
 | Local reply using Qwen | Cloud configuration |
 | --- | --- |
@@ -88,4 +96,4 @@ If local chat is offline, start Ollama and check that the selected model appears
 
 [Build and test instructions](docs/Development.md) · [Third-party notices](Third-Party-Notices.md) · [Renderer licenses](Renderer-Licenses.txt)
 
-The source was recovered from the packaged Windows app. It includes the editable renderer, Electron integration, Python worker and tests. The release ZIP is the easiest way to get the matching runtime. The 1.2.0 checks covered 41 JavaScript tests, 9 Python tests and desktop workflows. Cloud calls used simulated responses. Physical devices and power actions were not fully tested.
+The source was recovered from the packaged Windows app. It includes the editable renderer, Electron integration, Python worker and tests. The 1.3.0 checks covered 52 JavaScript tests, 9 Python tests, live NVIDIA public model listing, and live Electron 44 `<webview>` checks across 12 websites plus Brave Search. Authenticated cloud calls with a user `nvapi-` key, physical devices, and power actions were not verified live.

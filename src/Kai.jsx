@@ -2431,7 +2431,7 @@ function d4() {
                     <span>
                       About Kai<small>Desktop companion</small>
                     </span>
-                    <small>Version 1.2.0</small>
+                    <small>Version 1.3.0</small>
                   </div>,
                   L.jsx("h3", { children: "Application paths" }),
                   L.jsx("p", {

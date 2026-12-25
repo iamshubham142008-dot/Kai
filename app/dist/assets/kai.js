@@ -45191,7 +45191,9 @@ class r4 {
       audio: {
         deviceId: e.mic ? { exact: e.mic } : void 0,
         echoCancellation: true,
-        noiseSuppression: true
+        noiseSuppression: true,
+        autoGainControl: true,
+        channelCount: { ideal: 1 }
       }
     });
     if (r !== this.session) {
@@ -45202,6 +45204,7 @@ class r4 {
     const l = this.record = new AudioContext({ sampleRate: 16e3 }), c = l.createMediaStreamSource(o), f = l.createScriptProcessor(2048, 1, 1);
     c.connect(f), f.connect(l.destination), Ey(l, c), this.update("Listening");
     let p = [], d = 0, m = false, x = false, _ = false, v = 0;
+    const maxFrames = 270, endFrames = 8, preRoll = 6;
     f.onaudioprocess = async (b) => {
       if (this.testing || x || this.talking || r !== this.session) {
         p = [], m = false;
@@ -45209,11 +45212,11 @@ class r4 {
       }
       const cfg = this.getConfig?.() || e;
       const E = b.inputBuffer.getChannelData(0);
-      if (Math.sqrt(E.reduce((O, T) => O + T * T, 0) / E.length) > (cfg.threshold ?? 0.016) ? (m = true, d = 0) : d++, p.push(Int16Array.from(E, (O) => X1(O, -1, 1) * 32767)), !m && p.length > 3 && p.shift(), v++, !m && !this.wake && v > 95) {
+      if (Math.sqrt(E.reduce((O, T) => O + T * T, 0) / E.length) > (cfg.threshold ?? 0.016) ? (m = true, d = 0) : d++, p.push(Int16Array.from(E, (O) => Math.round(X1(O, -1, 1) * 32767))), !m && p.length > preRoll && p.shift(), v++, !m && !this.wake && v > 95) {
         this.stopMic(), this.error(Error("No speech detected."));
         return;
       }
-      if (!m || d < 6 && p.length < 230) return;
+      if (!m || d < endFrames && p.length < maxFrames) return;
       x = true;
       const y = new Int16Array(p.length * 2048);
       p.forEach((O, T) => y.set(O, T * 2048)), p = [], m = false, d = v = 0;
@@ -47113,13 +47116,7 @@ function d4() {
         tt("Close AI settings before dictating.");
         return;
       }
-      if (remote) {
-        te(I);
-        d("Home");
-        tt("Check your transcript before sending to " + remote.name + ".");
-        return;
-      }
-      if (Q) {
+      if (Q || xe.current.sending) {
         te(I), tt("Kai is busy. Review your transcript, then press Send.");
         return;
       }
@@ -47127,20 +47124,8 @@ function d4() {
         d("Home"), te(I), tt("Check your note, then press Send.");
         return;
       }
-      const _e = lm(I)[0];
-      if ([
-        "power",
-        "end",
-        "delete memory",
-        "url",
-        "open",
-        "search",
-        "folder",
-        "toggleCam",
-        "camera",
-        "screen"
-      ].includes(_e) || !H && (wy(I) || planFastTask(I, { browserOpen, defaultEngine: browserEngineName(), tabs: tabsRef.current }) || shouldUseAgentPlanner(I)) || parseKaiAction(I) || H) {
-        te(I), d("Home"), tt("Review the transcript and press Send to continue.");
+      if (["power", "end", "delete memory"].includes(lm(I)[0])) {
+        d("Home"), te(I), tt("Review this command, then press Send to continue.");
         return;
       }
       ci(I);
@@ -47724,7 +47709,7 @@ function d4() {
                 Dt("browserEngine", ["Brave", "Edge (Bing)"], "Brave")
               ),
               at("Temperature", Dt("unit", ["°C", "°F"])),
-              /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "About Kai", /* @__PURE__ */ ht.createElement("small", null, "Desktop companion")), /* @__PURE__ */ ht.createElement("small", null, "Version 1.2.0")),
+              /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "About Kai", /* @__PURE__ */ ht.createElement("small", null, "Desktop companion")), /* @__PURE__ */ ht.createElement("small", null, "Version 1.3.0")),
               L.jsx("h3", { children: "Application paths" }),
               L.jsx("p", {
                 children: "Override automatic detection for an installed app."
@@ -47874,7 +47859,7 @@ function d4() {
           b === "Voice" && L.jsxs(L.Fragment, {
             children: [
               L.jsx("p", {
-                children: "Whisper base.en and Piper Lessac run locally. The 211 MB voice pack downloads from Hugging Face."
+                children: "Whisper small.en and Piper Lessac run locally. The 549 MB voice pack downloads from Hugging Face."
               }),
               at(
                 n.voice ? "Voice pack installed" : "Voice pack",

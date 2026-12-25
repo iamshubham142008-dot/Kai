@@ -1,4 +1,4 @@
-# Kai 1.2.0 | Maintenance files
+# Kai 1.3.0 | Maintenance files
 
 This is an editable recovery of the packaged app, including the installed assets and the 1.0.2 updater changes. The original Vite project was not available. The recovered renderer retains compact names from the compiled code. No user profile, key, model weight downloads or runtime binaries are included.
 
@@ -9,6 +9,13 @@ Use Windows with Node.js and npm. In the extracted directory, run npm ci followe
 Run node --test app/tests/*.test.cjs. For Python, use the existing Kai resources/python/python.exe with -B app/tests/test_backend.py. These tests use temporary data. The browser smoke tests expect a separate copy of the installed Kai folder named runtime beside this file. Copy the rebuilt app directory into runtime/resources after building. The bundled interpreter resolves ../app/backend relative to its own location.
 
 Run smoke.cjs first with Node to create the temporary smoke-profile parent. cloud-ui.cjs uses simulated provider responses and dummy keys. sensor-ui.cjs uses canvas frames and generated audio via in-memory streams. real.ps1 starts an installed Ollama locally when needed and exercises Qwen 2.5 VL 3B. Run verify.ps1 for the full sequence on a machine with that model installed. Quit Kai before testing. The test profile is separate from your regular app. Use the shipped update archive to reinstall the verified build. If you modify it, the manifest must be regenerated for the modified files.
+
+## What changed in 1.3.0
+- Added multi-tab built-in browser defaulting to **Brave Search** (`https://search.brave.com/`, with **Edge (Bing)** toggle) and `brave` external browser support.
+- Added Kai-owned popup windows (`newWindow`), spaced/quoted/chained commands, bare `play` fast-path, AI Intent Router (`task_mode: "route"`), 6-turn context window including browser/agent turns, and `plannerReqRef` UUID isolation.
+- Fixed Electron 44 `<webview>` loading/playback: `ERR_ABORTED (-3)` redirect handling, `autoplay-policy`, safe media/DRM/storage permissions, `Sec-CH-UA` alignment, OAuth popup vs new-tab routing, clean YouTube watch URLs (strips `list=RD`), official-video ranking, error retry/fallback, `siteError` reporting, and **Clear cache & reload**.
+- Added **NVIDIA NIM** (`integrate.api.nvidia.com/v1`) as a cloud provider with live model discovery, non-chat model filtering, vision, and JSON task mode.
+- Updated `Install-Kai.ps1` to accept upgrading from `1.2.0`.
 
 ## Browser actions in 1.2.0
 
