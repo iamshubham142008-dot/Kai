@@ -1,5 +1,5 @@
 $ErrorActionPreference='Stop'
-$targetVersion='1.1.0'
+$targetVersion='1.2.0'
 $base=[IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'Programs\Kai'))
 $resources=Join-Path $base 'resources'
 $live=Join-Path $resources 'app'

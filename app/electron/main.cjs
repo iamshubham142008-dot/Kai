@@ -250,6 +250,9 @@ function requirePermission(group) {
   if (!config[group])
     throw Error("Enable " + group + " in Privacy settings first.");
 }
+const runBrowserAction = require("./browser-actions.cjs").browserActions({
+  requirePermission, confirm, locate, launch, openExternal: url => shell.openExternal(url),
+});
 let appliedStartup;
 function applySettings() {
   window.setOpacity(Math.max(0.75, Math.min(1, Number(config.opacity) || 1)));
@@ -503,6 +506,10 @@ async function route(op, a, id) {
       }
       return false;
     }
+    case "webAction":
+    case "spotifyAction":
+    case "gmailDraft":
+      return runBrowserAction(op, a);
     case "url": {
       requirePermission("internet");
       const url = webTarget(a.url);

@@ -43976,6 +43976,450 @@ class n4 {
   }
 }
 
+const kaiWebSites = /* @__PURE__ */ new Map([
+  ["youtube", ["YouTube", "https://www.youtube.com/"]],
+  ["you tube", ["YouTube", "https://www.youtube.com/"]],
+  ["gmail", ["Gmail", "https://mail.google.com/"]],
+  ["google mail", ["Gmail", "https://mail.google.com/"]],
+  ["google", ["Google", "https://www.google.com/"]],
+  ["spotify", ["Spotify", "https://open.spotify.com/"]],
+  ["wikipedia", ["Wikipedia", "https://www.wikipedia.org/"]],
+  ["github", ["GitHub", "https://github.com/"]],
+  ["reddit", ["Reddit", "https://www.reddit.com/"]],
+  ["discord", ["Discord", "https://discord.com/"]],
+  ["twitch", ["Twitch", "https://www.twitch.tv/"]],
+  ["netflix", ["Netflix", "https://www.netflix.com/"]],
+  ["instagram", ["Instagram", "https://www.instagram.com/"]],
+  ["google maps", ["Google Maps", "https://maps.google.com/"]],
+  ["google drive", ["Google Drive", "https://drive.google.com/"]],
+  ["google calendar", ["Google Calendar", "https://calendar.google.com/"]],
+  ["google docs", ["Google Docs", "https://docs.google.com/"]],
+  ["outlook", ["Outlook", "https://outlook.com/"]]
+]);
+const kaiBrowserNames = "(?:(?:google\\s+)?chrome(?:\\s+browser)?|(?:microsoft\\s+)?edge(?:\\s+browser)?|(?:the\\s+|my\\s+)?default\\s+browser|my\\s+browser)";
+const kaiOpenBrowser = new RegExp(`^(?:open|launch)\\s+(${kaiBrowserNames})(?:,\\s*(?:then\\s+)?|\\s+(?:and(?:\\s+then)?|then)\\s+)([\\s\\S]+)$`, "i");
+const kaiBrowserSuffix = new RegExp(`\\s+(?:on|in|using|with)\\s+(${kaiBrowserNames})$`, "i");
+const kaiPoliteLead = /^(?:please[,\s]+|(?:can|could|would|will)\s+you[,\s]+)+/i;
+const kaiQuotes = /(?<![\p{L}\p{N}_])(?:"[^"]*"|“[^”]*”|'[^']*'|‘[^’]*’)/gu;
+const kaiAnotherAction = /(?:\s+(?:(?:and|then|also)(?:\s+then)?|&&?)\s+|[;\r\n]\s*|[,.!?]\s+(?:then\s+)?)(?:please\s+)?(?:open|launch|visit|go\s+to|search|look\s+up|play|email|send|draft|compose|write|run|install|download|delete|close)\b/i;
+function kaiActionBrowser(name) {
+  if (/chrome/i.test(name)) return "chrome";
+  if (/edge/i.test(name)) return "edge";
+  return "default";
+}
+function kaiCommandSurface(value) {
+  return value.trim().replace(/[.!?]+$/, "").trimEnd().replace(/(?:,\s*|\s+)please$/i, "").trimEnd();
+}
+function kaiUnquote(value) {
+  const pairs = { '"': '"', "'": "'", "“": "”", "‘": "’" };
+  return value.length > 1 && pairs[value[0]] === value.at(-1) ? value.slice(1, -1) : value;
+}
+function kaiHasAnotherAction(value) {
+  return kaiAnotherAction.test(value.replace(kaiQuotes, " "));
+}
+function kaiWebAddress(value) {
+  const address = kaiUnquote(value);
+  if (address.length > 2048 || /[\x00-\x20\\]/.test(address)) return null;
+  const target = address.match(/^(?:(https?):\/\/)?([a-z\d.-]+)(?::\d{1,5})?(?=[/?#]|$)/i);
+  if (!target) return null;
+  const domain = target[2].replace(/\.$/, "");
+  const hostShape = /^(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+(?:[a-z]{2,63}|xn--[a-z\d-]{2,59})$/i;
+  if (!hostShape.test(domain) || /\.(?:localhost|localdomain|local|internal|lan|home|onion)$/i.test(domain)) return null;
+  try {
+    const url = new URL(target[1] ? address : `https://${address}`);
+    url.hostname = domain;
+    return url.href.length <= 2048 ? { url: url.href, label: url.hostname } : null;
+  } catch {
+    return null;
+  }
+}
+const kaiDraftField = /(?:^|(?:\s*[,;]\s*|\s+)(?:and\s+)?)(?:(?<subject>(?:with\s+(?:the\s+)?)?subject(?:\s+line)?)|(?<body>saying|that\s+says|with\s+(?:the\s+)?(?:body|message)|body|message(?=\s*:))|(?<goal>about|regarding|asking|telling|requesting|inviting|reminding|thanking|explaining|to\s+(?:ask|tell|request|invite|remind|thank|explain)))(?:\s*:\s*|\s+|$)/gi;
+const kaiGmailDraftLead = new RegExp(`^(?:open|launch)\\s+(?:gmail|google\\s+mail)(?:\\s+(?:on|in|using|with)\\s+(${kaiBrowserNames}))?(?:,\\s*(?:then\\s+)?|\\s+(?:and(?:\\s+then)?|then)\\s+)([\\s\\S]+)$`, "i");
+const kaiEmailLead = new RegExp(`^(?:(?:draft|compose|write|prepare)\\s+(?:me\\s+)?(?:an?\\s+)?(e-?mail|message|draft)|(e-?mail))\\b(?:\\s+(?:in|on)\\s+(gmail)\\b)?(?:\\s+(?:on|in|using|with)\\s+(${kaiBrowserNames}))?(?:\\s+([\\s\\S]+)|[.!?]*)$`, "i");
+function kaiDraftFieldAt(value) {
+  const quoted = [...value.matchAll(kaiQuotes)];
+  return [...value.matchAll(kaiDraftField)].find(
+    (marker) => !quoted.some((quote) => marker.index >= quote.index && marker.index < quote.index + quote[0].length)
+  );
+}
+function kaiEmailRecipient(recipient) {
+  if (!recipient) return { to: "", name: "" };
+  const bracketed = recipient.match(/^([\p{L}\p{M}\p{N} .'’\-]+)<([^<>]+)>$/u);
+  const address = (bracketed?.[2] || recipient).trim();
+  if (address.length <= 254 && /^[a-z\d!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z\d!#$%&'*+/=?^_`{|}~-]+)*@(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+[a-z]{2,63}$/i.test(address)) {
+    return { to: address, name: bracketed?.[1].trim() || "" };
+  }
+  return /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} .'’\-]*$/u.test(recipient) ? { to: "", name: recipient } : null;
+}
+function kaiDraftAction(command, browser) {
+  const wrapper = command.match(kaiGmailDraftLead);
+  const core = (wrapper?.[2] || command).replace(kaiPoliteLead, "");
+  const header = core.match(kaiEmailLead);
+  if (!header) return null;
+  const [, form, direct, gmail, namedBrowser, details] = header;
+  if (form && !/^e-?mail$/i.test(form) && !gmail && !wrapper) return null;
+  for (const choice of [wrapper?.[1], namedBrowser]) {
+    if (!choice) continue;
+    const requested = kaiActionBrowser(choice);
+    if (browser && browser !== requested) return null;
+    browser = requested;
+  }
+  const remainder = (details || "").trim();
+  const first = kaiDraftFieldAt(remainder);
+  const start = remainder.slice(0, first?.index ?? remainder.length).trim();
+  const hasTo = /^to\s+/i.test(start);
+  if (start && !hasTo && !direct) return null;
+  const recipient = (hasTo ? start.replace(/^to\s+/i, "") : start).trim().replace(/[.!?]+$/, "");
+  if (kaiHasAnotherAction(recipient)) return null;
+  const parsedRecipient = kaiEmailRecipient(recipient);
+  if (!parsedRecipient) return null;
+  const { to, name } = parsedRecipient;
+  if (direct && !to && !first) return null;
+  let subject = "";
+  let body = "";
+  let instruction = "";
+  if (first) {
+    let field = first;
+    let value = remainder.slice(first.index + first[0].length).trim();
+    if (field.groups.subject) {
+      const next = kaiDraftFieldAt(value);
+      const subjectText = value.slice(0, next?.index ?? value.length).trim();
+      subject = kaiUnquote(subjectText);
+      if (!subject.trim() || kaiHasAnotherAction(subjectText)) return null;
+      if (next?.groups.subject) return null;
+      if (next) value = value.slice(next.index + next[0].length).trim();
+      field = next;
+    }
+    if (field && (!value || kaiHasAnotherAction(value))) return null;
+    if (field?.groups.body) body = kaiUnquote(value);
+    if (field?.groups.goal) {
+      const audience = name ? ` to ${name}` : "";
+      instruction = `Write an email${audience} ${field.groups.goal} ${value}`;
+    }
+  }
+  return { kind: "draft", to, subject, body, instruction, browser: browser || "default" };
+}
+function kaiSearchAction(engine, value, browser) {
+  const term = value.trim();
+  if (!term || kaiHasAnotherAction(term)) return null;
+  const query = kaiUnquote(term);
+  if (!query.trim()) return null;
+  const site = engine.toLowerCase().replace(/\s+/g, "");
+  if (site === "spotify") return browser ? null : { kind: "spotify", query, play: false };
+  const youtube = site === "youtube";
+  const url = new URL(youtube ? "https://www.youtube.com/results" : "https://www.google.com/search");
+  url.searchParams.set(youtube ? "search_query" : "q", query);
+  return url.href.length <= 2048 ? { kind: "web", url: url.href, browser: browser || "default", label: youtube ? "YouTube" : "Google" } : null;
+}
+function parseKaiAction(text) {
+  if (typeof text !== "string" || text.length > 8192 || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text)) return null;
+  let command = text.trim().replace(/^(?:(?:hey|okay|ok)[,\s]+)?kai(?:\s*[,!:]\s*|\s+)/i, "").replace(kaiPoliteLead, "");
+  let browser = "";
+  const browserLead = command.match(kaiOpenBrowser);
+  if (browserLead) {
+    browser = kaiActionBrowser(browserLead[1]);
+    command = browserLead[2].replace(kaiPoliteLead, "");
+  }
+  const draft = kaiDraftAction(command, browser);
+  if (draft) return draft;
+  command = kaiCommandSurface(command);
+  const browserTail = command.match(kaiBrowserSuffix);
+  if (browserTail) {
+    const requested = kaiActionBrowser(browserTail[1]);
+    if (browser && browser !== requested) return null;
+    browser = requested;
+    command = command.slice(0, browserTail.index).trimEnd();
+  }
+  const play = command.match(/^(?:play\s+(.+?)\s+(?:on|in)\s+spotify|(?:open|launch)\s+spotify\s+(?:and(?:\s+then)?|then)\s+play\s+(.+))$/i);
+  if (play) {
+    const term = (play[1] || play[2]).trim();
+    const query = kaiUnquote(term);
+    return !browser && query.trim() && !kaiHasAnotherAction(term) ? { kind: "spotify", query, play: true } : null;
+  }
+  const searchTail = command.match(/^(?:search(?:\s+for)?|look\s+up|find)\s+(.+?)\s+(?:on|in)\s+(google|you\s*tube|spotify)$/i);
+  if (searchTail) return kaiSearchAction(searchTail[2], searchTail[1], browser);
+  const searchLead = command.match(/^(?:(?:search|look\s+up|find)\s+(?:(?:on|in)\s+)?(google|you\s*tube|spotify)|(google|you\s*tube|spotify)\s+search(?=\s+for\b))\s+(.+)$/i);
+  if (searchLead) return kaiSearchAction(searchLead[1] || searchLead[2], searchLead[3].replace(/^for(?:\s+|$)/i, ""), browser);
+  const openSearch = command.match(/^(?:open|launch)\s+(google|you\s*tube|spotify)\s+(?:and(?:\s+then)?|then)\s+(?:search(?:\s+for)?|look\s+up)\s+(.+)$/i);
+  if (openSearch) return kaiSearchAction(openSearch[1], openSearch[2], browser);
+  const google = command.match(/^(?:search\s+(?:the\s+web\s+)?for|look\s+up)\s+(.+)$/i);
+  if (google) return kaiSearchAction("google", google[1], browser);
+  const open = command.match(/^(open(?:\s+up)?|go\s+to|visit|launch|navigate\s+to|take\s+me\s+to)\s+(.+)$/i);
+  if (!open) return null;
+  const target = open[2];
+  if (!browser && /^(?:open|launch)\b/i.test(open[1]) && /^(?:spotify|discord)$/i.test(target)) return null;
+  const name = target.replace(/^the\s+|\s+website$/gi, "").toLowerCase().replace(/\s+/g, " ");
+  const site = kaiWebSites.get(name);
+  const destination = site ? { url: site[1], label: site[0] } : kaiWebAddress(target);
+  return destination ? { kind: "web", ...destination, browser: browser || "default" } : null;
+}
+if (typeof module !== "undefined" && module.exports) module.exports = { parseKaiAction };
+function readKaiDraft(text) {
+  if (typeof text !== "string" || !text.trim()) {
+    throw Error("Kai returned an empty draft. Try again or write your message here.");
+  }
+  const reply = text.trim().replace(/\r\n?/g, "\n");
+  const unwrapped = reply.replace(/^```[^\n]*\n([\s\S]*?)\n?```$/, "$1").trim();
+  if (unwrapped.startsWith("{")) {
+    try {
+      const fields = JSON.parse(unwrapped);
+      if (typeof fields.body === "string" && fields.body.trim()) {
+        return {
+          subject: typeof fields.subject === "string" ? fields.subject.replace(/\s*\n\s*/g, " ").trim() : "",
+          body: fields.body.trim()
+        };
+      }
+    } catch {
+    }
+  }
+  const subjectHeader = /^\s*(?:#{1,6}\s+)?\*{0,2}Subject\*{0,2}\s*:\*{0,2}\s*(.*?)\s*\*{0,2}\s*$/i;
+  const bodyHeader = /^\s*(?:#{1,6}\s+)?\*{0,2}(?:Body|Message)\*{0,2}\s*:\*{0,2}[ \t]*/i;
+  const lines = unwrapped.split("\n");
+  const headerIndex = lines.slice(0, 5).findIndex((line) => subjectHeader.test(line));
+  const subject = headerIndex < 0 ? "" : lines[headerIndex].match(subjectHeader)[1];
+  const body = lines.slice(headerIndex + 1).join("\n").replace(bodyHeader, "").trim();
+  if (!body) throw Error("Kai returned a draft without a message. Try again or write it here.");
+  return { subject, body };
+}
+function KaiDraftIcon({ kind }) {
+  const paths = {
+    mail: "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z M3 7l9 6 9-6",
+    sparkle: "M12 2c0 6-3 9-9 9 6 0 9 3 9 9 0-6 3-9 9-9-6 0-9-3-9-9Z M19 17v5m-2.5-2.5h5",
+    close: "m6 6 12 12M6 18 18 6",
+    open: "M13 5h6v6m0-6-8 8m6 0v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h5"
+  };
+  return /* @__PURE__ */ ht.createElement(
+    "svg",
+    {
+      viewBox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      strokeLinecap: "round",
+      strokeLinejoin: "round",
+      "aria-hidden": "true"
+    },
+    /* @__PURE__ */ ht.createElement("path", { d: paths[kind] })
+  );
+}
+function KaiDraft({ draft, onClose, generate, openGmail, modelLabel }) {
+  const id = ht.useId();
+  const dialog = ht.useRef(null);
+  const recipient = ht.useRef(null);
+  const operation = ht.useRef("");
+  const revision = ht.useRef(0);
+  const [fields, setFields] = ht.useState(() => ({
+    to: draft.to || "",
+    subject: draft.subject || "",
+    body: draft.body || "",
+    instruction: draft.instruction || "",
+    browser: ["chrome", "edge"].includes(draft.browser) ? draft.browser : "default"
+  }));
+  const [reviewed, setReviewed] = ht.useState(false);
+  const [pending, setPending] = ht.useState("");
+  const [writeError, setWriteError] = ht.useState("");
+  const [openError, setOpenError] = ht.useState("");
+  const [status, setStatus] = ht.useState("");
+  const [suggestion, setSuggestion] = ht.useState(null);
+  const opening = pending === "open";
+  const hasMessage = Boolean(fields.subject.trim() || fields.body.trim());
+  const canWrite = Boolean(generate && (fields.instruction.trim() || hasMessage));
+  ht.useLayoutEffect(() => {
+    const modal = dialog.current;
+    modal.showModal();
+    recipient.current.focus();
+    return () => modal.close();
+  }, []);
+  function close() {
+    if (operation.current !== "open") onClose();
+  }
+  function change(key, value) {
+    if (["instruction", "subject", "body"].includes(key)) revision.current++;
+    setFields((current) => ({ ...current, [key]: value }));
+    if (["to", "subject", "body"].includes(key)) setReviewed(false);
+    if (key !== "instruction") setOpenError("");
+  }
+  function applySuggestion(next) {
+    setFields((current) => ({
+      ...current,
+      subject: next.subject || current.subject,
+      body: next.body
+    }));
+    setSuggestion(null);
+    setReviewed(false);
+    setOpenError("");
+    setStatus("Review Kai’s wording in the message fields.");
+  }
+  async function write() {
+    if (!canWrite || operation.current) return;
+    const requestRevision = revision.current;
+    operation.current = "write";
+    setPending("write");
+    setWriteError("");
+    setStatus("Kai is writing your draft…");
+    try {
+      const response = await generate([
+        "Draft an email using the user's instructions and any existing draft below.",
+        "Return only the email, with 'Subject: …' on the first line and the plain-text message after a blank line.",
+        "Keep user-provided facts accurate. Use placeholders for any missing details.",
+        JSON.stringify({
+          instructions: fields.instruction.trim(),
+          subject: fields.subject,
+          body: fields.body
+        })
+      ].join("\n"));
+      if (!dialog.current?.open) return;
+      const next = readKaiDraft(response);
+      if (!hasMessage && revision.current === requestRevision) {
+        applySuggestion(next);
+      } else {
+        setSuggestion(next);
+        setStatus("Kai’s suggestion is ready to review.");
+      }
+    } catch (error) {
+      if (!dialog.current?.open) return;
+      setWriteError(error?.message || "Kai couldn’t write a draft. Try again or edit the message here.");
+      setStatus("");
+    } finally {
+      operation.current = "";
+      if (dialog.current?.open) setPending("");
+    }
+  }
+  async function open() {
+    if (!reviewed || operation.current) return;
+    operation.current = "open";
+    setPending("open");
+    setOpenError("");
+    const { to, subject, body, browser } = fields;
+    try {
+      await openGmail({ to: to.trim(), subject, body, browser });
+      if (dialog.current?.open) onClose();
+    } catch (error) {
+      if (dialog.current?.open) {
+        setOpenError(error?.message || "Kai couldn’t open Gmail. Try again.");
+      }
+    } finally {
+      operation.current = "";
+      if (dialog.current?.open) setPending("");
+    }
+  }
+  return /* @__PURE__ */ ht.createElement(
+    "dialog",
+    {
+      className: "kai-draft",
+      ref: dialog,
+      "aria-labelledby": `${id}-title`,
+      onCancel: (event) => {
+        event.preventDefault();
+        close();
+      }
+    },
+    /* @__PURE__ */ ht.createElement("div", { className: "kai-draft__header" }, /* @__PURE__ */ ht.createElement("span", { className: "kai-draft__mark" }, /* @__PURE__ */ ht.createElement(KaiDraftIcon, { kind: "mail" })), /* @__PURE__ */ ht.createElement("div", null, /* @__PURE__ */ ht.createElement("h2", { id: `${id}-title` }, "Gmail draft"), /* @__PURE__ */ ht.createElement("p", null, "Edit your message here, then finish in Gmail.")), /* @__PURE__ */ ht.createElement(
+      "button",
+      {
+        type: "button",
+        className: "kai-draft__close",
+        "aria-label": "Close Gmail draft",
+        onClick: close,
+        disabled: opening
+      },
+      /* @__PURE__ */ ht.createElement(KaiDraftIcon, { kind: "close" })
+    )),
+    /* @__PURE__ */ ht.createElement("div", { className: "kai-draft__content" }, /* @__PURE__ */ ht.createElement("div", { className: "kai-draft__message" }, /* @__PURE__ */ ht.createElement("div", { className: "kai-draft__field" }, /* @__PURE__ */ ht.createElement("label", { htmlFor: `${id}-to` }, "To"), /* @__PURE__ */ ht.createElement(
+      "input",
+      {
+        id: `${id}-to`,
+        ref: recipient,
+        type: "text",
+        autoComplete: "off",
+        placeholder: "name@example.com",
+        value: fields.to,
+        disabled: opening,
+        onChange: (event) => change("to", event.target.value)
+      }
+    )), /* @__PURE__ */ ht.createElement("div", { className: "kai-draft__field" }, /* @__PURE__ */ ht.createElement("label", { htmlFor: `${id}-subject` }, "Subject"), /* @__PURE__ */ ht.createElement(
+      "input",
+      {
+        id: `${id}-subject`,
+        type: "text",
+        placeholder: "Add a subject",
+        value: fields.subject,
+        disabled: opening,
+        onChange: (event) => change("subject", event.target.value)
+      }
+    )), /* @__PURE__ */ ht.createElement("div", { className: "kai-draft__field" }, /* @__PURE__ */ ht.createElement("label", { htmlFor: `${id}-body` }, "Message"), /* @__PURE__ */ ht.createElement(
+      "textarea",
+      {
+        id: `${id}-body`,
+        className: "kai-draft__body",
+        rows: 7,
+        placeholder: "Write your message…",
+        value: fields.body,
+        disabled: opening,
+        onChange: (event) => change("body", event.target.value)
+      }
+    ))), /* @__PURE__ */ ht.createElement("div", { className: "kai-draft__assist" }, /* @__PURE__ */ ht.createElement("h3", null, /* @__PURE__ */ ht.createElement(KaiDraftIcon, { kind: "sparkle" }), " Writing help"), /* @__PURE__ */ ht.createElement("div", { className: "kai-draft__field" }, /* @__PURE__ */ ht.createElement("label", { htmlFor: `${id}-instruction` }, "Instructions for Kai"), /* @__PURE__ */ ht.createElement(
+      "textarea",
+      {
+        id: `${id}-instruction`,
+        rows: 3,
+        placeholder: "Describe what you want to say…",
+        value: fields.instruction,
+        disabled: opening,
+        onChange: (event) => change("instruction", event.target.value)
+      }
+    )), /* @__PURE__ */ ht.createElement(
+      "button",
+      {
+        type: "button",
+        className: "kai-draft__write",
+        onClick: write,
+        "aria-describedby": `${id}-model`,
+        disabled: !!pending || !canWrite
+      },
+      pending === "write" ? "Writing…" : "Write with Kai"
+    ), /* @__PURE__ */ ht.createElement("p", { id: `${id}-model`, className: "kai-draft__hint" }, generate ? /* @__PURE__ */ ht.createElement(ht.Fragment, null, "Kai gives ", /* @__PURE__ */ ht.createElement("strong", null, modelLabel || "the active model"), " your instructions, subject, and message.") : "Choose a model in Settings to use writing help."), /* @__PURE__ */ ht.createElement("div", { role: "status", className: "kai-draft__status" }, status), writeError && /* @__PURE__ */ ht.createElement("p", { className: "kai-draft__error", role: "alert" }, writeError), suggestion && /* @__PURE__ */ ht.createElement("div", { className: "kai-draft__suggestion" }, /* @__PURE__ */ ht.createElement("h4", null, "Kai’s suggestion"), suggestion.subject && /* @__PURE__ */ ht.createElement("strong", null, suggestion.subject), /* @__PURE__ */ ht.createElement("p", null, suggestion.body), /* @__PURE__ */ ht.createElement(
+      "button",
+      {
+        type: "button",
+        className: "kai-draft__write",
+        disabled: !!pending,
+        onClick: () => applySuggestion(suggestion)
+      },
+      "Use suggestion"
+    )))),
+    /* @__PURE__ */ ht.createElement("div", { className: "kai-draft__footer" }, /* @__PURE__ */ ht.createElement("label", { className: "kai-draft__review" }, /* @__PURE__ */ ht.createElement(
+      "input",
+      {
+        type: "checkbox",
+        checked: reviewed,
+        disabled: opening,
+        onChange: (event) => setReviewed(event.target.checked)
+      }
+    ), "I’ve reviewed the recipients, subject, and message."), /* @__PURE__ */ ht.createElement("p", { className: "kai-draft__hint", id: `${id}-history` }, "The Gmail compose link contains your draft details and may appear in browser history."), openError && /* @__PURE__ */ ht.createElement("p", { className: "kai-draft__error", role: "alert" }, openError), /* @__PURE__ */ ht.createElement("div", { className: "kai-draft__actions" }, /* @__PURE__ */ ht.createElement("div", { className: "kai-draft__browser" }, /* @__PURE__ */ ht.createElement("label", { htmlFor: `${id}-browser` }, "Browser"), /* @__PURE__ */ ht.createElement(
+      "select",
+      {
+        id: `${id}-browser`,
+        value: fields.browser,
+        disabled: opening,
+        onChange: (event) => change("browser", event.target.value)
+      },
+      /* @__PURE__ */ ht.createElement("option", { value: "default" }, "Default browser"),
+      /* @__PURE__ */ ht.createElement("option", { value: "chrome" }, "Google Chrome"),
+      /* @__PURE__ */ ht.createElement("option", { value: "edge" }, "Microsoft Edge")
+    )), /* @__PURE__ */ ht.createElement(
+      "button",
+      {
+        type: "button",
+        className: "kai-draft__open",
+        "aria-describedby": `${id}-history`,
+        disabled: !reviewed || !!pending,
+        onClick: open
+      },
+      opening ? "Opening Gmail…" : "Open Gmail",
+      /* @__PURE__ */ ht.createElement(KaiDraftIcon, { kind: "open" })
+    )))
+  );
+}
 function preferredModel(hardware) {
   return hardware?.ramGB < 20 && hardware?.vram < 6 ? "qwen2.5vl:3b" : "qwen2.5vl:7b";
 }
@@ -44853,6 +45297,10 @@ const Ay = [
   "Timer",
   "Alarm"
 ], o4 = [
+  ["YouTube in Chrome", "open youtube on google chrome"],
+  ["Open Gmail", "open gmail"],
+  ["Gmail draft", "write an email"],
+  ["Search Spotify", "search Spotify for "],
   ["Suggest a command", "/suggest "],
   ["Note", "/note "],
   ["Reminder", "/reminder 30m "],
@@ -45078,6 +45526,39 @@ function op({ value: i, onChange: e, label: n }) {
   });
 }
 function d4() {
+  const [mailDraft, setMailDraft] = ht.useState(null);
+  const draftRequest = ht.useRef(null);
+  function closeDraft() {
+    if (draftRequest.current) hnCancel(draftRequest.current);
+    setMailDraft(null);
+  }
+  async function writeMail(prompt) {
+    if (services.active === "unavailable") throw Error("Choose a model in Settings first.");
+    if (prompt.length > 6e3) throw Error("Shorten the instructions before generating a draft.");
+    const id = crypto.randomUUID();
+    draftRequest.current = id;
+    try {
+      return await vt(remote ? "cloudChat" : "chat", {
+        text: prompt,
+        history: [],
+        model: remote?.model || Je,
+        provider: services.active,
+        draft: true
+      }, id);
+    } finally {
+      if (draftRequest.current === id) draftRequest.current = null;
+    }
+  }
+  async function openBrowserAction(op2, args) {
+    const groups = ["internet"];
+    if (args.browser && args.browser !== "default") groups.push("automation");
+    for (const group of groups) {
+      if (!xe.current.cfg[group]) await ti({ [group]: true });
+      if (!xe.current.cfg[group])
+        throw Error("Permission declined. You can enable " + (group === "internet" ? "Weather and web" : "Apps and folders") + " in Settings → Privacy.");
+    }
+    return vt(op2, args);
+  }
   const [services, setServices] = ht.useState({
     active: "local",
     providers: []
@@ -45447,6 +45928,19 @@ function d4() {
         }
         return;
       }
+      const action = !Jt && !pn && parseKaiAction(_e);
+      if (action) {
+        if (action.kind === "draft") {
+          if (m) await D();
+          ze.stopMic();
+          setMailDraft(action);
+          fi({ content: "Review your draft in Kai. Only you can send it from Gmail." });
+        } else {
+          const message = await openBrowserAction(action.kind === "spotify" ? "spotifyAction" : "webAction", action);
+          fi({ content: message });
+        }
+        return;
+      }
       const Dn = !Jt && await da(_e);
       if (Dn) {
         fi({ content: Dn }), i.speak && n.voice && ze.say(Dn, i);
@@ -45527,6 +46021,7 @@ function d4() {
   function de(I) {
     const _e = xe.current;
     if (I.event === "listen") {
+      if (mailDraft) return;
       if (_ === "Settings" && b === "AI & Vision") return;
       Ve(() => ln());
       return;
@@ -45555,6 +46050,7 @@ function d4() {
   Object.assign(xe.current, {
     submit: ci,
     heard: (I) => {
+      if (mailDraft) return;
       if (_ === "Settings" && b === "AI & Vision") {
         tt("Close AI settings before dictating.");
         return;
@@ -45589,7 +46085,7 @@ function d4() {
         "toggleCam",
         "camera",
         "screen"
-      ].includes(_e) || H) {
+      ].includes(_e) || parseKaiAction(I) || H) {
         te(I), d("Home"), tt("Review the transcript and press Send to continue.");
         return;
       }
@@ -45636,6 +46132,7 @@ function d4() {
     }, 1e3), De = setInterval(() => ge(ds.level), 120), rt = setInterval(() => xe.current.verify().catch(() => {
     }), 3e4), pn = setInterval(() => xe.current.weather().catch(() => {
     }), 18e5), Qt = (Jt) => {
+      if (document.querySelector("dialog[open]")) return;
       Jt.key === "Escape" && (document.querySelector(".dialog") ? v("") : xe.current.busy && Ki()), Jt.key === "/" && !document.querySelector(".dialog") && !["TEXTAREA", "INPUT"].includes(Jt.target.tagName) && (Jt.preventDefault(), Ce(""), v("Commands"));
     };
     return window.addEventListener("keydown", Qt), () => {
@@ -46150,7 +46647,7 @@ function d4() {
                 "Use Quit Kai in the tray menu to exit."
               ),
               at("Temperature", Dt("unit", ["°C", "°F"])),
-              /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "About Kai", /* @__PURE__ */ ht.createElement("small", null, "Desktop companion")), /* @__PURE__ */ ht.createElement("small", null, "Version 1.1.0")),
+              /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "About Kai", /* @__PURE__ */ ht.createElement("small", null, "Desktop companion")), /* @__PURE__ */ ht.createElement("small", null, "Version 1.2.0")),
               L.jsx("h3", { children: "Application paths" }),
               L.jsx("p", {
                 children: "Override automatic detection for an installed app."
@@ -47062,6 +47559,19 @@ function d4() {
           ]
         })
       }),
+      mailDraft && /* @__PURE__ */ ht.createElement(
+        KaiDraft,
+        {
+          draft: mailDraft,
+          onClose: closeDraft,
+          generate: writeMail,
+          modelLabel: remote ? remote.name + " · " + remote.model : "Local · " + Je,
+          openGmail: async (fields) => {
+            await openBrowserAction("gmailDraft", fields);
+            tt("Gmail compose requested. Review and send in Gmail.");
+          }
+        }
+      ),
       N && L.jsxs("button", {
         role: "status",
         className: "toast",

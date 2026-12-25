@@ -65,7 +65,7 @@ const screenshot = (name) => page.screenshot({ path: path.join(work, `smoke-${na
     }
     console.log('PASS settings tabs')
     await button('Run checks').click()
-    await page.getByText('Connected', { exact: true }).waitFor({ timeout: 60000 })
+    await page.locator('.settings .row').filter({ has: page.getByText('IPC', { exact: true }) }).getByText('Connected', { exact: true }).waitFor({ timeout: 60000 })
     await screenshot('diagnostics')
     console.log('PASS diagnostics')
 

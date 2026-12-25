@@ -1,0 +1,40 @@
+const { _electron } = require('playwright-core'), fs=require('node:fs'),path=require('node:path'), assert=require('node:assert/strict')
+const profile=fs.mkdtempSync(path.resolve('smoke-profile/real-'))
+const local=path.join(profile,'Local'),roaming=path.join(profile,'Roaming')
+for (const dir of [local,roaming]) fs.mkdirSync(dir)
+;(async()=>{
+let app,page
+const errors=[]
+try{
+app=await _electron.launch({executablePath:path.resolve('runtime/Kai.exe'),env:{...process.env,LOCALAPPDATA:local,APPDATA:roaming,KAI_TEST_MODE:"1"}})
+page=await app.firstWindow()
+page.on('pageerror',e=>errors.push(e.message))
+page.setDefaultTimeout(12000)
+const button=name=>page.getByRole('button',{name,exact:true})
+const shot=name=>page.screenshot({path:'verify-'+name+'.png',scale:'css'})
+const input=page.getByLabel("Message Kai")
+await page.locator('.engine.online').waitFor({timeout:30000})
+assert.equal(await page.locator('.toast').count(),0)
+await page.locator('.engine').click()
+await page.locator('.connections__local select').selectOption('qwen2.5vl:3b')
+await page.getByText('Found qwen2.5vl:3b.').waitFor()
+await shot('local')
+await button('Dismiss').click()
+
+await input.fill('open Gmail and write an email to alex@example.com asking for a project update in two short sentences')
+await input.press('Enter')
+const draft = page.getByRole('dialog',{name:'Gmail draft'})
+await draft.waitFor()
+assert.equal(await draft.getByLabel('To',{exact:true}).inputValue(),'alex@example.com')
+assert.ok(!(await draft.getByLabel('Instructions for Kai').inputValue()).includes('@'))
+await button('Write with Kai').click()
+await page.waitForFunction(()=>document.querySelector('.kai-draft__body')?.value?.length > 10 || document.querySelector('.kai-draft__error'),null,{timeout:210000})
+await shot('qwen-draft')
+const body=await draft.getByPlaceholder('Write your message…').inputValue()
+assert.match(body,/project|update/i)
+assert.ok(await button('Open Gmail').isDisabled())
+console.log('PASS real Ollama draft, chars:',body.length,'review gate active, no browser handoff')
+assert.deepEqual(errors,[])
+} catch(err){console.log(err,errors);process.exitCode=1;if(page)await page.screenshot({path:'verify-failure.png',scale:'css'}).catch(()=>{})}
+finally { if(app)await app.close() }
+})()

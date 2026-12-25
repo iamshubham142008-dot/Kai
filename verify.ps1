@@ -10,6 +10,7 @@ if ($LASTEXITCODE -ne 0){throw "Node tests failed"}
 runtime/resources/python/python.exe -B app/tests/test_backend.py
 if ($LASTEXITCODE -ne 0){throw "Python tests failed"}
 Test-KaiStep 'smoke.cjs'
+Test-KaiStep 'actions-ui.cjs'
 Test-KaiStep 'cloud-ui.cjs'
 Test-KaiStep 'sensor-ui.cjs'
 ./real.ps1

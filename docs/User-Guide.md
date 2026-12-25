@@ -1,6 +1,23 @@
-# Kai 1.1.0 for Windows
+# Kai 1.2.0 for Windows
 
 Open Kai from the existing desktop shortcut. This upgrade uses the installed Electron and Python runtimes. Windows file properties and the original uninstaller may still show 1.0.0. Check **Settings → General → About Kai** for the app version.
+
+## Open sites and draft mail
+
+Type one request at a time in Home. You can also open **Commands** to choose a shortcut. With voice input, check the transcript and press Send. Kai recognizes supported commands before asking a model. A general chat reply cannot execute an action. These actions need no screenshot or camera access.
+
+| Try this | What happens |
+| --- | --- |
+| `open youtube on google chrome` | Review the destination. Kai asks Chrome to open YouTube. Edge and your default browser are supported too. |
+| `search YouTube for watercolor tutorials` | Opens YouTube search results. |
+| `open Gmail` | Opens Gmail in the browser. Sign in there if needed. |
+| `write an email to alex@example.com asking for an update` | Opens the editor. Select **Write with Kai**, check the suggested wording and edit it. |
+| `open Gmail and write an email to alex@example.com saying See you tomorrow!` | Fills the message directly. No AI call is needed. |
+| `play morning jazz on Spotify` | Opens Spotify search results. Choose the track and press Play in Spotify. Kai cannot start a particular track automatically. |
+
+**Permissions.** Approve **Weather and web** for links and **Apps and folders** when requesting a specific browser. You can turn them off in **Settings → Privacy**. If Chrome or Edge is missing, Kai asks before using the default browser. Check the destination in the confirmation before continuing.
+
+**Drafts.** You can type everything manually. The optional **Write with Kai** button sends instructions, subject and message to the model shown in the editor. Names alone do not supply an address. Check the To field, subject and message, mark the review box, then select **Open Gmail**. Confirm the handoff, check the signed-in Google account, and send from Gmail yourself. The compose link includes the draft and can remain in your browser history. Avoid sensitive details. For a long message, copy it and paste it into Gmail. Closing the editor discards unsaved edits. Kai does not read your inbox or send email.
 
 ## Choose an AI model
 
@@ -29,6 +46,6 @@ Click the model name at the top or go to **Settings → AI models**.
 
 ## Upgrade and recovery
 
-The supplied update archive requires a working Kai 1.0.x Windows installation. It excludes personal data, credentials, Ollama model weights, voice assets and the original Electron and Python runtimes. Quit Kai from its tray before reinstalling or restoring. Extract the complete archive first and run Install-Kai.ps1 using PowerShell. The installer checks the target and preserves the previous app directory alongside the new one. It does not change your personal data folder.
+The Windows x64 ZIP includes the application and its runtimes for a new installation. Extract it and run Install.ps1. The separate update ZIP requires a working Kai 1.0.x or 1.1.0 installation. Quit Kai through Settings → General → Quit Kai, extract the entire update and run Install-Kai.ps1 in PowerShell. Neither package includes Ollama model weights, optional voice downloads or account keys.
 
-To roll back, use the separate backup archive made from your original installation. Extract it and run Restore-Kai.ps1 with Kai closed. That script preserves the upgraded app directory and restores the old app and guide. Config and memories remain in place. The earlier release cannot use cloud credentials. Remove them before rollback if you no longer want them saved.
+The updater verifies the files and keeps your previous app directory under %LOCALAPPDATA%\Programs\Kai\resources as app-backup- followed by a unique ID. To undo an update, quit Kai, rename the current app directory to a spare name and rename the matching backup to app. Keep the config folder intact.

@@ -616,6 +616,10 @@ const Ay = [
     "Alarm",
   ],
   o4 = [
+    ["YouTube in Chrome", "open youtube on google chrome"],
+    ["Open Gmail", "open gmail"],
+    ["Gmail draft", "write an email"],
+    ["Search Spotify", "search Spotify for "],
     ["Suggest a command", "/suggest "],
     ["Note", "/note "],
     ["Reminder", "/reminder 30m "],
@@ -911,6 +915,36 @@ function op({ value: i, onChange: e, label: n }) {
   });
 }
 function d4() {
+  const [mailDraft, setMailDraft] = ht.useState(null);
+  const draftRequest = ht.useRef(null);
+  function closeDraft() {
+    if (draftRequest.current) hnCancel(draftRequest.current);
+    setMailDraft(null);
+  }
+  async function writeMail(prompt) {
+    if (services.active === "unavailable") throw Error("Choose a model in Settings first.");
+    if (prompt.length > 6000) throw Error("Shorten the instructions before generating a draft.");
+    const id = crypto.randomUUID();
+    draftRequest.current = id;
+    try {
+      return await vt(remote ? "cloudChat" : "chat", {
+        text: prompt, history: [], model: remote?.model || Je,
+        provider: services.active, draft: true,
+      }, id);
+    } finally {
+      if (draftRequest.current === id) draftRequest.current = null;
+    }
+  }
+  async function openBrowserAction(op, args) {
+    const groups = ["internet"];
+    if (args.browser && args.browser !== "default") groups.push("automation");
+    for (const group of groups) {
+      if (!xe.current.cfg[group]) await ti({ [group]: true });
+      if (!xe.current.cfg[group])
+        throw Error("Permission declined. You can enable " + (group === "internet" ? "Weather and web" : "Apps and folders") + " in Settings → Privacy.");
+    }
+    return vt(op, args);
+  }
   const [services, setServices] = ht.useState({
     active: "local",
     providers: [],
@@ -1491,6 +1525,19 @@ function d4() {
         }
         return;
       }
+      const action = !Jt && !pn && parseKaiAction(_e);
+      if (action) {
+        if (action.kind === "draft") {
+          if (m) await D();
+          ze.stopMic();
+          setMailDraft(action);
+          fi({ content: "Review your draft in Kai. Only you can send it from Gmail." });
+        } else {
+          const message = await openBrowserAction(action.kind === "spotify" ? "spotifyAction" : "webAction", action);
+          fi({content: message});
+        }
+        return;
+      }
       const Dn = !Jt && (await da(_e));
       if (Dn) {
         (fi({ content: Dn }), i.speak && n.voice && ze.say(Dn, i));
@@ -1599,6 +1646,7 @@ function d4() {
   function de(I) {
     const _e = xe.current;
     if (I.event === "listen") {
+      if (mailDraft) return;
       if (_ === "Settings" && b === "AI & Vision") return;
       Ve(() => ln());
       return;
@@ -1635,6 +1683,7 @@ function d4() {
   (Object.assign(xe.current, {
     submit: ci,
     heard: (I) => {
+      if (mailDraft) return;
       if (_ === "Settings" && b === "AI & Vision") {
         tt("Close AI settings before dictating.");
         return;
@@ -1671,6 +1720,7 @@ function d4() {
           "camera",
           "screen",
         ].includes(_e) ||
+        parseKaiAction(I) ||
         H
       ) {
         (te(I),
@@ -1734,6 +1784,7 @@ function d4() {
         rt = setInterval(() => xe.current.verify().catch(() => {}), 3e4),
         pn = setInterval(() => xe.current.weather().catch(() => {}), 18e5),
         Qt = (Jt) => {
+          if (document.querySelector("dialog[open]")) return;
           (Jt.key === "Escape" &&
             (document.querySelector(".dialog")
               ? v("")
@@ -2380,7 +2431,7 @@ function d4() {
                     <span>
                       About Kai<small>Desktop companion</small>
                     </span>
-                    <small>Version 1.1.0</small>
+                    <small>Version 1.2.0</small>
                   </div>,
                   L.jsx("h3", { children: "Application paths" }),
                   L.jsx("p", {
@@ -3465,6 +3516,14 @@ function d4() {
             ],
           }),
         }),
+      mailDraft && (
+        <KaiDraft draft={mailDraft} onClose={closeDraft} generate={writeMail}
+          modelLabel={remote ? remote.name + " · " + remote.model : "Local · " + Je}
+          openGmail={async (fields) => {
+            await openBrowserAction("gmailDraft", fields);
+            tt("Gmail compose requested. Review and send in Gmail.");
+          }} />
+      ),
       N &&
         L.jsxs("button", {
           role: "status",
