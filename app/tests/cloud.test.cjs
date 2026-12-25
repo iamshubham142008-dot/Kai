@@ -48,6 +48,12 @@ const endpoint = {
     '/openai/v1/chat/completions',
     'Authorization',
   ],
+  nvidia: [
+    'https://integrate.api.nvidia.com',
+    '/v1/models',
+    '/v1/chat/completions',
+    'Authorization',
+  ],
 }
 
 function events(values) {
@@ -350,6 +356,24 @@ for (const { id, model } of providers) {
     },
   )
 }
+
+test('nvidia task mode sends json_object response_format with nvapi bearer key', async (t) => {
+  const nvKey = 'nvapi-test-placeholder-only'
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () =>
+    events(answerEvents('nvidia', '{"route":"actions","steps":[]}', '')),
+  )
+  const out = await chat(
+    'nvidia',
+    nvKey,
+    'nvidia/nemotron-3.5-super-vl-120b-a12b',
+    { text: 'Return JSON only.', task: true, task_mode: 'route' },
+  )
+  assert.equal(out, '{"route":"actions","steps":[]}')
+  const [url, req] = fetchMock.mock.calls[0].arguments
+  assert.equal(url, 'https://integrate.api.nvidia.com/v1/chat/completions')
+  assert.equal(req.headers.Authorization, 'Bearer ' + nvKey)
+  assert.deepEqual(JSON.parse(req.body).response_format, { type: 'json_object' })
+})
 
 test('Gemini and Anthropic pagination keep server cursors in bounded query parameters', async (t) => {
   const fetchMock = t.mock.method(globalThis, 'fetch', async (url) => {

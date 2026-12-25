@@ -254,7 +254,9 @@ function createConnections({ data, safeStorage, cloud, post, confirm }) {
               history,
               draft: draft === true,
               task: task === true,
-              ...(task === true && task_mode === 'plan' ? { task_mode: 'plan' } : {}),
+              ...(task === true && (task_mode === 'plan' || task_mode === 'route')
+                ? { task_mode }
+                : {}),
             },
             signal,
             (delta) => {

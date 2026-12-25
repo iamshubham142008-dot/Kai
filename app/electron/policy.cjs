@@ -1,4 +1,5 @@
 const apps = {
+  brave: ['brave.exe', 'BraveSoftware/Brave-Browser/Application/brave.exe'],
   chrome: ['chrome.exe', 'Google/Chrome/Application/chrome.exe'],
   edge: ['msedge.exe', 'Microsoft/Edge/Application/msedge.exe'],
   firefox: ['firefox.exe', 'Mozilla Firefox/firefox.exe'],
@@ -10,7 +11,45 @@ const apps = {
   explorer: ['explorer.exe', 'explorer.exe'],
   discord: ['Discord.exe', 'Microsoft/WindowsApps/Discord.exe'],
 }
-function webTarget(input) {
+function isPrivateHost(rawHost) {
+  const host = String(rawHost || '')
+    .replace(/^\[|\]$/g, '')
+    .toLowerCase()
+    .replace(/\.$/, '')
+  if (!host) return true
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  )
+    return true
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) {
+    const parts = host.split('.').map(Number)
+    if (parts.some((n) => n > 255)) return true
+    const [a, b] = parts
+    return (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && (b === 0 || b === 168)) ||
+      (a === 198 && (b === 18 || b === 19 || b === 51)) ||
+      (a === 203 && b === 0) ||
+      a >= 224
+    )
+  }
+  if (host.includes(':')) {
+    if (host === '::' || host === '::1') return true
+    if (host.startsWith('::ffff:')) return true
+    if (/^f[cd][0-9a-f]{0,2}:/.test(host)) return true
+    if (/^fe[89ab][0-9a-f]{0,2}:/.test(host)) return true
+  }
+  return false
+}
+function webTarget(input, { allowLocal = false } = {}) {
   if (
     typeof input !== 'string' ||
     input.length > 2048 ||
@@ -24,6 +63,8 @@ function webTarget(input) {
     url.password
   )
     throw Error('Use a plain HTTP or HTTPS link.')
+  if (!allowLocal && isPrivateHost(url.hostname))
+    throw Error('Use a public internet address.')
   return url.href
 }
 function appName(value) {

@@ -235,6 +235,31 @@ async def stream(op, p, store, hardware, emit, actual=None):
                     "required": ["mode", "goals", "startUrl"],
                     "additionalProperties": False,
                 }
+            elif p.get("task_mode") == "route":
+                payload["format"] = {
+                    "type": "object",
+                    "properties": {
+                        "route": {"type": "string", "enum": ["chat", "actions", "agent"]},
+                        "steps": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "tool": {"type": "string"},
+                                    "query": {"type": "string"},
+                                    "url": {"type": "string"},
+                                    "site": {"type": "string"},
+                                    "action": {"type": "string"},
+                                    "text": {"type": "string"},
+                                    "newTab": {"type": "boolean"},
+                                },
+                                "required": ["tool"],
+                            },
+                        },
+                    },
+                    "required": ["route", "steps"],
+                    "additionalProperties": False,
+                }
             else:
                 payload["format"] = "json"
         elif suggesting:
@@ -265,9 +290,9 @@ Kai's built-in browser and task runner execute supported requests before calling
                     system += "\nSaved reference notes: " + json.dumps(memory)
         messages = [dict(role="system", content=system)]
         if not suggesting and not tasking:
-            for m in p.get("history", [])[-6:]:
+            for m in p.get("history", [])[-12:]:
                 if m["role"] in ("user", "assistant"):
-                    messages.append(dict(role=m["role"], content=m["content"][:600]))
+                    messages.append(dict(role=m["role"], content=m["content"][:1000]))
         msg = dict(role="user", content=p["text"][:6000])
         if p.get("image"):
             max_dim, quality = (1120, 72) if (tasking or p.get("fast_image")) else (1344, 86)

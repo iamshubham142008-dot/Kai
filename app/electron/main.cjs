@@ -23,9 +23,64 @@ const { openNotepad } = require("./notepad.cjs");
 const { apps, webTarget, appName } = require("./policy.cjs");
 const { createInAppBrowser } = require("./inapp-browser.cjs");
 const inAppBrowser = createInAppBrowser();
+const AUTH_POPUP_HOSTS = /^(?:accounts\.google\.com|login\.microsoftonline\.com|login\.live\.com|appleid\.apple\.com|accounts\.spotify\.com|auth\.openai\.com|github\.com)$/i;
+function cleanBrowserUA(rawUA) {
+  return String(rawUA || "")
+    .replace(/\s*Electron\/[^\s]+/gi, "")
+    .replace(/\s*kai-companion\/[^\s]+/gi, "")
+    .replace(/\s*Kai\/[^\s]+/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+function isAuthPopupUrl(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== "https:") return false;
+    if (AUTH_POPUP_HOSTS.test(u.hostname)) {
+      return u.hostname !== "github.com" || /^\/login/i.test(u.pathname);
+    }
+    return /(?:^|\.)(?:auth0\.com|okta\.com)$/i.test(u.hostname) || /^oauth\./i.test(u.hostname);
+  } catch {
+    return false;
+  }
+}
+async function safeLoadURL(wc, url) {
+  try {
+    await wc.loadURL(url);
+  } catch (err) {
+    if (!/ERR_ABORTED|\(-3\)/i.test(String(err?.message || ""))) throw err;
+  }
+}
 let taskScreenActive = false;
 let taskControlActive = false;
 const browserWindows = new Map();
+function popupChildOptions() {
+  return {
+    width: 1024,
+    height: 720,
+    autoHideMenuBar: true,
+    backgroundColor: "#10111d",
+    webPreferences: {
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      partition: "persist:kai-browser",
+    },
+  };
+}
+function matchesBrowserSite(needle, url, title) {
+  const n = String(needle || "").toLowerCase().trim();
+  if (!n) return true;
+  let host = "";
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {}
+  if (n === "google.com")
+    return (host === "google.com" || host === "www.google.com") && !url.includes("mail.google.com");
+  if (/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(n))
+    return host === n || host.endsWith("." + n);
+  return host.includes(n) || url.includes(n) || title.includes(n);
+}
 const root = path.resolve(__dirname, ".."),
   home = path.join(process.env.LOCALAPPDATA || app.getPath("appData"), "Kai");
 const data = path.join(home, "config"),
@@ -406,6 +461,12 @@ async function route(op, a, id) {
   switch (op) {
     case "inapp":
       requirePermission("internet");
+      if (a?.op === "clearCache") {
+        const ses = session.fromPartition("persist:kai-browser");
+        await ses.clearCache();
+        await ses.clearStorageData({ storages: ["serviceworkers", "shadercache", "cachestorage"] });
+        return { ok: true };
+      }
       return inAppBrowser.handle(a);
     case "browserWindow": {
       requirePermission("internet");
@@ -428,13 +489,16 @@ async function route(op, a, id) {
           },
         });
         const popWc = pop.webContents;
+        inAppBrowser.setWebview(popWc);
         browserWindows.set(pop.id, pop);
         pop.on("closed", () => browserWindows.delete(pop.id));
         popWc.setWindowOpenHandler(({ url: nextUrl }) => {
           try {
-            popWc.loadURL(webTarget(nextUrl));
-          } catch {}
-          return { action: "deny" };
+            webTarget(nextUrl);
+          } catch {
+            return { action: "deny" };
+          }
+          return { action: "allow", overrideBrowserWindowOptions: popupChildOptions() };
         });
         popWc.on("will-navigate", (ev, nextUrl) => {
           if (nextUrl === "about:blank") return;
@@ -444,8 +508,14 @@ async function route(op, a, id) {
             ev.preventDefault();
           }
         });
-        await pop.loadURL(url);
-        return { ok: true, id: pop.id, url: popWc.getURL(), title: popWc.getTitle() };
+        try {
+          await safeLoadURL(popWc, url);
+        } catch (err) {
+          browserWindows.delete(pop.id);
+          if (!pop.isDestroyed()) pop.destroy();
+          throw err;
+        }
+        return { ok: true, id: pop.id, wcId: popWc.id, url: popWc.getURL(), title: popWc.getTitle() };
       }
       if (a?.op === "close") {
         const needle = String(a.match || "").trim().toLowerCase();
@@ -457,7 +527,7 @@ async function route(op, a, id) {
           }
           const u = (pop.webContents.getURL() || "").toLowerCase();
           const t = (pop.webContents.getTitle() || "").toLowerCase();
-          if (!needle || u.includes(needle) || t.includes(needle)) {
+          if (!needle || matchesBrowserSite(needle, u, t)) {
             pop.close();
             browserWindows.delete(wid);
             closed++;
@@ -673,7 +743,7 @@ async function route(op, a, id) {
       return runBrowserAction(op, a);
     case "url": {
       requirePermission("internet");
-      const url = webTarget(a.url);
+      const url = webTarget(a.url, { allowLocal: true });
       await confirm("Open this website in your browser?", url);
       await shell.openExternal(url);
       return "Browser request sent.";
@@ -752,6 +822,7 @@ function show() {
   window.focus();
 }
 app.setPath("userData", path.join(home, "browser"));
+app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on("second-instance", show);
@@ -763,28 +834,59 @@ else {
       fs.mkdirSync(logs, { recursive: true });
       boot();
       const browserSession = session.fromPartition("persist:kai-browser");
-      const rawUA = browserSession.getUserAgent();
+      const chromeFull = process.versions.chrome || "152.0.0.0";
+      const chromeMajor = chromeFull.split(".")[0];
       browserSession.setUserAgent(
-        rawUA
-          .replace(/\s*Electron\/[^\s]+/i, "")
-          .replace(/\s*kai-companion\/[^\s]+/i, "")
-          .replace(/\s*Kai\/[^\s]+/i, ""),
+        cleanBrowserUA(browserSession.getUserAgent()),
+        "en-US,en;q=0.9",
       );
+      browserSession.webRequest.onBeforeSendHeaders((details, cb) => {
+        const headers = { ...details.requestHeaders };
+        for (const k of Object.keys(headers)) {
+          const lk = k.toLowerCase();
+          if (lk === "user-agent") headers[k] = cleanBrowserUA(headers[k]);
+          else if (lk === "sec-ch-ua") {
+            headers[k] = `"Brave";v="${chromeMajor}", "Not:A-Brand";v="99", "Chromium";v="${chromeMajor}"`;
+          } else if (lk === "sec-ch-ua-full-version-list") {
+            headers[k] = `"Brave";v="${chromeFull}", "Not:A-Brand";v="99.0.0.0", "Chromium";v="${chromeFull}"`;
+          }
+        }
+        cb({ requestHeaders: headers });
+      });
+      const allowedBrowserPermissions = new Set([
+        "fullscreen",
+        "mediaKeySystem",
+        "clipboard-sanitized-write",
+        "pointerLock",
+        "storage-access",
+        "top-level-storage-access",
+        "speaker-selection",
+      ]);
       browserSession.setPermissionRequestHandler(
         (_sender, permission, cb) => {
-          cb(permission === "fullscreen");
+          cb(allowedBrowserPermissions.has(permission));
         },
       );
       browserSession.setPermissionCheckHandler(
-        (_sender, permission) => permission === "fullscreen",
+        (_sender, permission) => allowedBrowserPermissions.has(permission),
       );
       app.on("web-contents-created", (_event, contents) => {
         if (contents.getType() !== "webview") return;
         inAppBrowser.setWebview(contents);
+        contents.on("render-process-gone", () => {
+          post({
+            event: "browserError",
+            wcId: contents.id,
+            message: "This page stopped responding. Reload or clear browser cache.",
+          });
+        });
         contents.setWindowOpenHandler(({ url }) => {
           try {
             const safe = webTarget(url);
-            contents.loadURL(safe);
+            if (isAuthPopupUrl(safe)) {
+              return { action: "allow", overrideBrowserWindowOptions: popupChildOptions() };
+            }
+            post({ event: "browserNewTab", url: safe });
           } catch {}
           return { action: "deny" };
         });

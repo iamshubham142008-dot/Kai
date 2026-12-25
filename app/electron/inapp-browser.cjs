@@ -31,9 +31,10 @@ function createInAppBrowser() {
   }
 
   function getWebview(wcId) {
-    if (wcId !== undefined && wcId !== null) {
+    if (wcId !== undefined && wcId !== null && wcId !== "") {
       const target = views.get(Number(wcId));
       if (target && !target.isDestroyed()) return target;
+      throw Error("That Kai browser tab is no longer available.");
     }
     if (activeId !== null) {
       const current = views.get(activeId);
@@ -55,6 +56,28 @@ function createInAppBrowser() {
 
   function wait(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  async function safeLoadURL(wc, url) {
+    try {
+      await wc.loadURL(url);
+    } catch (err) {
+      if (!/ERR_ABORTED|\(-3\)/i.test(String(err?.message || ""))) throw err;
+    }
+  }
+
+  function normalizeYouTubeWatchUrl(rawHref) {
+    const safe = webTarget(rawHref);
+    try {
+      const u = new URL(safe);
+      if (u.hostname.includes("youtube.com") && u.pathname === "/watch") {
+        const vid = u.searchParams.get("v");
+        if (vid && /^[A-Za-z0-9_-]{6,20}$/.test(vid)) {
+          return "https://www.youtube.com/watch?v=" + encodeURIComponent(vid);
+        }
+      }
+    } catch {}
+    return safe;
   }
 
   async function waitForLoad(wc, timeoutMs = 8000) {
@@ -128,6 +151,14 @@ function createInAppBrowser() {
         }
         const bodyText = clean(document.body?.innerText || "", 2600);
         const mediaEl = document.querySelector("video, audio");
+        const ytErrEl = document.querySelector(".ytp-error-content-wrap-reason, .ytp-error");
+        let siteError = ytErrEl ? clean(ytErrEl.innerText || "", 220) : "";
+        if (!siteError && mediaEl?.error) {
+          siteError = clean(mediaEl.error.message || ("Media playback error code " + mediaEl.error.code), 200);
+        }
+        if (!siteError && /something went wrong\.?\s*refresh or try again|this video is unavailable|an error occurred\.?\s*please try again/i.test(bodyText.slice(0, 1800))) {
+          siteError = clean((bodyText.match(/(?:something went wrong[^.]{0,80}\.|this video is unavailable[^.]{0,60}|an error occurred[^.]{0,80})/i) || [""])[0], 220);
+        }
         const captcha = /verify you are human|i'm not a robot|unusual traffic|recaptcha|hcaptcha|cloudflare/i.test(
           document.title + " " + bodyText.slice(0, 800)
         ) || Boolean(document.querySelector("iframe[src*='recaptcha'], iframe[src*='hcaptcha'], iframe[src*='turnstile']"));
@@ -138,6 +169,7 @@ function createInAppBrowser() {
           elements,
           videos,
           captcha,
+          siteError,
           hasMedia: Boolean(mediaEl),
           playing: Boolean(mediaEl && !mediaEl.paused && !mediaEl.ended)
         };
@@ -158,12 +190,12 @@ function createInAppBrowser() {
         }
       } catch {}
       if (currentQuery !== q.toLowerCase()) {
-        await wc.loadURL(expectedSearch);
+        await safeLoadURL(wc, expectedSearch);
         await waitForLoad(wc, 9000);
       }
     }
-    const deadline = Date.now() + 7000;
-    let picked = null;
+    const deadline = Date.now() + 7500;
+    let candidates = [];
     const words = q
       .toLowerCase()
       .split(/\s+/)
@@ -181,72 +213,149 @@ function createInAppBrowser() {
           const fallback = links.length ? links : Array.from(document.querySelectorAll("a[href*='/watch?v=']"));
           const seen = new Set();
           const items = [];
+          let rank = 0;
           for (const a of fallback) {
-            const href = a.href || "";
-            if (!href.includes("/watch?v=") || href.includes("/shorts/") || seen.has(href)) continue;
+            const rawHref = a.href || "";
+            if (!rawHref.includes("/watch?v=") || rawHref.includes("/shorts/")) continue;
+            let vid = "";
+            try { vid = new URL(rawHref).searchParams.get("v") || ""; } catch {}
+            const key = vid || rawHref;
+            if (seen.has(key)) continue;
             const title = String(a.getAttribute("title") || a.innerText || "").replace(/\\s+/g, " ").trim();
             if (!title || title.length < 3) continue;
-            seen.add(href);
+            seen.add(key);
             const lower = title.toLowerCase();
-            let score = 0;
-            for (const w of words) if (lower.includes(w)) score += 3;
-            if (/official|audio|music video|lyric/i.test(lower)) score += 1;
-            items.push({ title, href, score });
+            const renderer = a.closest("ytd-video-renderer");
+            const channelText = String(renderer?.querySelector("ytd-channel-name, #channel-name")?.innerText || "").replace(/\\s+/g, " ").trim();
+            const verified = Boolean(renderer?.querySelector("ytd-badge-supported-renderer .badge-style-type-verified, ytd-badge-supported-renderer .badge-style-type-verified-artist"));
+            let score = Math.max(0, 4 - rank * 0.5);
+            for (const w of words) if (lower.includes(w) || channelText.toLowerCase().includes(w)) score += 3;
+            if (verified) score += 2.5;
+            if (/music video|official audio|official video/i.test(lower)) score += 0.8;
+            if (/@[a-z0-9_.]+/i.test(title) || (title.match(/#/g) || []).length >= 1) score -= 2.5;
+            items.push({ title, href: rawHref, score });
+            rank++;
             if (items.length >= 12) break;
           }
           if (!items.length) return null;
           items.sort((a, b) => b.score - a.score);
-          return { pick: items[0], count: items.length };
+          return { pick: items[0], candidates: items.slice(0, 3), count: items.length };
         })(${JSON.stringify(words)})`,
         false,
       );
       if (result?.captcha) {
         return { ok: false, captcha: true, url: wc.getURL(), reason: "YouTube asked for verification. Complete it in the browser panel." };
       }
+      if (result?.candidates?.length) {
+        candidates = result.candidates;
+        break;
+      }
       if (result?.pick) {
-        picked = result.pick;
+        candidates = [result.pick];
         break;
       }
       await wait(250);
     }
-    if (!picked) {
+    if (!candidates.length) {
       return { ok: false, url: wc.getURL(), reason: "No YouTube video results loaded yet." };
     }
-    const targetUrl = webTarget(picked.href);
-    await wc.loadURL(targetUrl);
-    await waitForLoad(wc, 9000);
-    let playing = false;
-    const playDeadline = Date.now() + 4500;
-    while (Date.now() < playDeadline) {
-      if (wc.isDestroyed()) break;
-      const state = await safeExec(
-        wc,
-        `(() => {
-          const skip = document.querySelector(".ytp-skip-ad-button, .ytp-ad-skip-button");
-          if (skip) skip.click();
-          const v = document.querySelector("video");
-          if (!v) return { found: false, playing: false };
-          v.muted = false;
-          if (v.paused) {
-            const p = v.play();
-            if (p && typeof p.catch === "function") p.catch(() => {});
+
+    let lastError = "";
+    let lastTitle = candidates[0].title;
+    let lastUrl = normalizeYouTubeWatchUrl(candidates[0].href);
+
+    for (const picked of candidates) {
+      if (wc.isDestroyed()) throw Error("Built-in browser closed.");
+      const targetUrl = normalizeYouTubeWatchUrl(picked.href);
+      lastTitle = picked.title;
+      lastUrl = targetUrl;
+
+      let playedOk = false;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await safeLoadURL(wc, targetUrl);
+        await waitForLoad(wc, 9000);
+        const playDeadline = Date.now() + 5500;
+        let sawError = "";
+        let playSince = 0;
+        let playAttempted = false;
+        while (Date.now() < playDeadline) {
+          if (wc.isDestroyed()) break;
+          const state = await safeExec(
+            wc,
+            `((shouldTryPlay) => {
+              const clean = (s) => String(s || "").replace(/\\s+/g, " ").trim();
+              const skip = document.querySelector(".ytp-skip-ad-button, .ytp-ad-skip-button");
+              if (skip) skip.click();
+              const errEl = document.querySelector(".ytp-error-content-wrap-reason, .ytp-error");
+              const errText = errEl ? clean(errEl.innerText) : "";
+              const bodyErr = !errText ? clean(((document.body?.innerText || "").slice(0, 1400).match(/something went wrong\\.?\s*refresh or try again(?: later)?|this video is unavailable|playback error/i) || [""])[0]) : "";
+              const v = document.querySelector("video");
+              if (errText || bodyErr || v?.error) {
+                return { found: Boolean(v), playing: false, error: errText || bodyErr || v?.error?.message || "YouTube player error." };
+              }
+              if (!v) return { found: false, playing: false, error: "" };
+              v.muted = false;
+              if (v.paused && shouldTryPlay) {
+                const p = v.play();
+                if (p && typeof p.catch === "function") {
+                  p.catch(() => {
+                    const bigBtn = document.querySelector(".ytp-large-play-button");
+                    if (bigBtn) bigBtn.click();
+                  });
+                }
+              }
+              const ready = !v.paused && !v.ended && (v.readyState === undefined || v.readyState >= 2);
+              return { found: true, playing: ready, error: "", title: document.title };
+            })(${JSON.stringify(!playAttempted)})`,
+            true,
+          );
+          playAttempted = true;
+          if (state?.error) {
+            sawError = state.error;
+            break;
           }
-          const btn = document.querySelector(".ytp-play-button");
-          return { found: true, playing: !v.paused && !v.ended, hasPlayBtn: Boolean(btn), title: document.title };
-        })()`,
-        true,
-      );
-      if (state?.playing) {
-        playing = true;
+          if (state?.playing) {
+            if (!playSince) playSince = Date.now();
+            // Confirm playback stays healthy briefly instead of reporting success right before a player error
+            if (state.title === undefined || Date.now() - playSince >= 1100) {
+              playedOk = true;
+              break;
+            }
+          } else {
+            playSince = 0;
+            playAttempted = false;
+          }
+          await wait(300);
+        }
+        if (playedOk) {
+          return {
+            ok: true,
+            title: picked.title,
+            url: wc.getURL() || targetUrl,
+            playing: true,
+          };
+        }
+        if (sawError) {
+          lastError = sawError;
+          if (attempt === 0) continue; // reload once before trying next video
+        } else {
+          // Video loaded cleanly with no error but autoplay stayed paused
+          return {
+            ok: true,
+            title: picked.title,
+            url: wc.getURL() || targetUrl,
+            playing: false,
+          };
+        }
         break;
       }
-      await wait(300);
     }
     return {
-      ok: true,
-      title: picked.title,
-      url: wc.getURL() || targetUrl,
-      playing,
+      ok: false,
+      error: lastError || "YouTube player returned an error.",
+      reason: lastError || "YouTube player returned an error.",
+      title: lastTitle,
+      url: wc.getURL() || lastUrl,
     };
   }
 
@@ -254,7 +363,7 @@ function createInAppBrowser() {
     const q = String(query || "").trim();
     if (q) {
       const url = "https://open.spotify.com/search/" + encodeURIComponent(q);
-      await wc.loadURL(url);
+      await safeLoadURL(wc, url);
       await waitForLoad(wc, 9000);
     }
     const deadline = Date.now() + 5000;
@@ -360,6 +469,30 @@ function createInAppBrowser() {
         if ((el.type || "").toLowerCase() === "password") {
           return { ok: false, blocked: "password", reason: "Enter passwords directly in the browser panel." };
         }
+        const auto = String(el.getAttribute("autocomplete") || "").toLowerCase();
+        const fieldName = clean(
+          [el.name || "", el.id || "", el.getAttribute("aria-label") || "", el.placeholder || ""].join(" ")
+        );
+        if (/cc-(?:number|exp|csc|name)|one-time-code/i.test(auto) || /card.?number|credit.?card|cc.?num|cvv|cvc|security.?code|expir|exp.?date|one.?time.?code/.test(fieldName)) {
+          return { ok: false, sensitive: true, label: "payment or verification field", reason: "Paused before filling a sensitive field. Complete it directly in Kai Browser." };
+        }
+        if (submit) {
+          const form = el.closest("form");
+          const submitBtn = form ? form.querySelector("button[type='submit'], button:not([type]), input[type='submit'], [role='button']") : null;
+          const buttons = form ? Array.from(form.querySelectorAll("button, input[type='submit']")) : [];
+          const context = clean([
+            form ? (form.getAttribute("action") || "") + " " + (form.id || "") + " " + (form.className || "") : "",
+            submitBtn ? (submitBtn.innerText || submitBtn.value || submitBtn.getAttribute("aria-label") || "") : "",
+            ...buttons.map((b) => b.innerText || b.value || b.getAttribute("aria-label") || ""),
+            el.getAttribute("aria-label") || "",
+            el.placeholder || "",
+            el.name || ""
+          ].join(" "));
+          if (${SENSITIVE_ACTION.toString()}.test(context)) {
+            const label = clean(submitBtn ? (submitBtn.innerText || submitBtn.value || submitBtn.getAttribute("aria-label") || "") : "") || "this form";
+            return { ok: false, sensitive: true, label, reason: "Paused before submitting \\u201c" + label + "\\u201d. Complete that step directly in Kai Browser." };
+          }
+        }
         el.focus();
         const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
         const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
@@ -459,7 +592,7 @@ function createInAppBrowser() {
         }
         if (args.action === "navigate") {
           const url = webTarget(args.url);
-          await wc.loadURL(url);
+          await safeLoadURL(wc, url);
           await waitForLoad(wc, 8000);
           return { ok: true, url: wc.getURL(), title: wc.getTitle() };
         }

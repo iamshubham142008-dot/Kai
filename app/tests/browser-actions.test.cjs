@@ -8,6 +8,12 @@ function fixture(overrides = {}) {
   const run = browserActions({...services, locate: async key => key + ".exe", ...overrides});
   return {run,calls};
 }
+test("requested Brave receives exactly one validated URL after approval", async () => {
+  const {run,calls} = fixture();
+  await run("webAction",{url:"https://search.brave.com/",browser:"brave"});
+  assert.deepEqual(calls.map(c=>c[0]), ["requirePermission","requirePermission","confirm","launch"]);
+  assert.deepEqual(calls.at(-1),["launch","brave.exe",["https://search.brave.com/"]]);
+});
 test("requested Chrome receives exactly one validated URL after approval", async () => {
   const {run,calls} = fixture();
   await run("webAction",{url:"https://www.youtube.com",browser:"chrome"});

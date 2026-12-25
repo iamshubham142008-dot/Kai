@@ -63,6 +63,20 @@ const SERVICES = [
     protocol: 'completions',
     textOnly: ['openai/gpt-oss-20b', 'openai/gpt-oss-120b'],
   },
+  {
+    id: 'nvidia',
+    name: 'NVIDIA NIM',
+    models: [
+      'nvidia/nemotron-3.5-super-vl-120b-a12b',
+      'nvidia/nemotron-3.5-lightning-30b-a3b',
+      'qwen/qwen4-35b-a3b',
+      'google/gemma-3-12b-it',
+    ],
+    origin: 'https://integrate.api.nvidia.com',
+    listPath: '/v1/models',
+    chatPath: '/v1/chat/completions',
+    protocol: 'completions',
+  },
 ]
 
 const providers = Object.freeze(
@@ -96,7 +110,7 @@ const maxImageLength = 3_900_000
 const modelIdPattern = /^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,199}$/
 const geminiIdPattern = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,199}$/
 const nonChatModel =
-  /(?:^|[-/:])(?:embed(?:ding)?s?|tts|stt|transcrib(?:e|er|ing)|transcription|whisper|moderation|moderations|ocr|realtime|audio|guard|live|imagen|image|video|veo|lyria|speech|native-audio|robotics)(?:$|[-/:])/i
+  /(?:^|[-/:])(?:embed(?:ding|qa)?s?|tts|stt|transcrib(?:e|er|ing)|transcription|whisper|moderation|moderations|ocr|realtime|audio|guard|live|imagen|image|video|veo|lyria|speech|native-audio|robotics|nvclip|nemoguard|safety-guard|gliner\d*|detector)(?:$|[-/:])/i
 
 class CloudError extends Error {}
 
@@ -126,7 +140,9 @@ function statusError(service, status) {
   if (status === 401 || status === 403) {
     return new CloudError(
       service.name +
-        ' denied access. Check the API key and account permissions.',
+        (service.id === 'nvidia'
+          ? ' denied access. Check your nvapi- API key and build.nvidia.com permissions.'
+          : ' denied access. Check the API key and account permissions.'),
     )
   }
   if (status === 402)
@@ -393,7 +409,33 @@ function chatRequest(service, model, args) {
                         required: ['mode', 'goals', 'startUrl'],
                       },
                     }
-                  : {}),
+                  : args?.task_mode === 'route'
+                    ? {
+                        responseSchema: {
+                          type: 'OBJECT',
+                          properties: {
+                            route: { type: 'STRING', enum: ['chat', 'actions', 'agent'] },
+                            steps: {
+                              type: 'ARRAY',
+                              items: {
+                                type: 'OBJECT',
+                                properties: {
+                                  tool: { type: 'STRING' },
+                                  query: { type: 'STRING' },
+                                  url: { type: 'STRING' },
+                                  site: { type: 'STRING' },
+                                  action: { type: 'STRING' },
+                                  text: { type: 'STRING' },
+                                  newTab: { type: 'BOOLEAN' },
+                                },
+                                required: ['tool'],
+                              },
+                            },
+                          },
+                          required: ['route', 'steps'],
+                        },
+                      }
+                    : {}),
               }
             : {}),
           ...(service.models.includes(model)
@@ -417,6 +459,8 @@ function chatRequest(service, model, args) {
         { type: 'text', text: question },
       ]
     }
+    const messages = [...convHistory, user]
+    if (isTask) messages.push({ role: 'assistant', content: '{' })
     return {
       path: service.chatPath,
       payload: {
@@ -424,7 +468,7 @@ function chatRequest(service, model, args) {
         stream: true,
         max_tokens: outLimit,
         system: systemPrompt,
-        messages: [...convHistory, user],
+        messages,
       },
     }
   }
@@ -467,6 +511,7 @@ function chatRequest(service, model, args) {
       stream: true,
       [service.id === 'groq' ? 'max_completion_tokens' : 'max_tokens']: outLimit,
       ...(service.id === 'deepseek' ? { thinking: { type: 'disabled' } } : {}),
+      ...(isTask ? { response_format: { type: 'json_object' } } : {}),
       messages: [system, ...convHistory, user],
     },
   }
@@ -581,6 +626,7 @@ async function chat(
   ) {
     throw new CloudError('Choose a valid cloud model in Settings.')
   }
+  const prefill = service.protocol === 'anthropic' && args?.task === true
   const { path, payload } = chatRequest(service, model, args)
   return withinDeadline(service, signal, 120000, async (requestSignal) => {
     const response = await fetchOfficial(
@@ -632,7 +678,7 @@ async function chat(
           : 'No answer received from ' + service.name + '.',
       )
     }
-    return answer
+    return prefill ? '{' + answer : answer
   })
 }
 

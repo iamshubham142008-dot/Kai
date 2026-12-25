@@ -19,8 +19,8 @@ function browserActions({ requirePermission, confirm, locate, launch, openExtern
     requirePermission("internet");
     const spotify = op === "spotifyAction", gmail = op === "gmailDraft";
     const browser = spotify ? "default" : args.browser || "default";
-    if (!["chrome", "edge", "default"].includes(browser))
-      throw Error("Choose Chrome, Edge or your default browser.");
+    if (!["brave", "chrome", "edge", "default"].includes(browser))
+      throw Error("Choose Brave, Chrome, Edge or your default browser.");
     if (browser !== "default") requirePermission("automation");
     let url;
     if (gmail) url = composeLink(args);
@@ -31,8 +31,8 @@ function browserActions({ requirePermission, confirm, locate, launch, openExtern
       url = "https://open.spotify.com/search/" + encodeURIComponent(query.trim());
     } else if (op === "webAction") url = args.url;
     else throw Error("Unknown browser action.");
-    url = webTarget(url);
-    let target = {chrome:"Google Chrome",edge:"Microsoft Edge",default:"your default browser"}[browser];
+    url = webTarget(url, { allowLocal: true });
+    let target = {brave:"Brave Browser",chrome:"Google Chrome",edge:"Microsoft Edge",default:"your default browser"}[browser];
     let executable;
     if (browser !== "default") {
       try { executable = await locate(browser); }

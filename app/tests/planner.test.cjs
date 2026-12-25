@@ -154,3 +154,144 @@ test('multi-tab inapp-browser tracks tabs by wcId, reloads stale query, blocks f
   const pw = await inapp.handle({ op: 'type_text', text: 'secret', wcId: 20 })
   assert.equal(pw.blocked, 'password')
 })
+
+test('bare play fast-path and intent router handle screenshot follow-ups and avoid plain Q&A', async () => {
+  const { planFastTask, shouldUseIntentRouter, buildRoutePrompt, parseRouterResult } = await loadPlanner()
+
+  // Exact screenshot case: "play any karan aujhla song" with YouTube open (no "on yt" needed!)
+  const ka = planFastTask('play any karan aujhla song', {
+    browserOpen: true,
+    tabs: [{ url: 'https://www.youtube.com/', title: 'YouTube' }],
+  })
+  assert.equal(ka.kind, 'youtube_play')
+  assert.equal(ka.query, 'karan aujhla song')
+
+  // If Spotify is open and YouTube is not, bare play targets Spotify
+  const sp = planFastTask('play softly', {
+    browserOpen: true,
+    tabs: [{ url: 'https://open.spotify.com/', title: 'Spotify' }],
+  })
+  assert.equal(sp.kind, 'spotify_play')
+  assert.equal(sp.query, 'softly')
+
+  // Bare "play" / "play music" stay untouched for system media controls
+  assert.equal(planFastTask('play'), null)
+  assert.equal(planFastTask('play music'), null)
+
+  // Exact screenshot case: "yes do it" routes through Intent Router when conversation history exists
+  assert.equal(shouldUseIntentRouter('yes do it', { hasHistory: true }), true)
+  assert.equal(shouldUseIntentRouter('yes do it', { hasHistory: false }), false)
+  assert.equal(shouldUseIntentRouter('play it', { hasHistory: true }), true)
+  assert.equal(shouldUseIntentRouter('ditch yt and pull up my mail', { hasHistory: false }), true)
+  assert.equal(shouldUseIntentRouter('what is quantum computing', { hasHistory: true }), false)
+
+  const prompt = buildRoutePrompt('yes do it', {
+    history: [
+      { role: 'user', content: 'suggest a Punjabi song' },
+      { role: 'assistant', content: 'I can\'t play audio here, but you can find "Kangana Tera Ni" in your music app.' },
+    ],
+    tabs: [{ title: 'YouTube', url: 'https://www.youtube.com/' }],
+  })
+  assert.match(prompt, /Kangana Tera Ni/)
+  assert.match(prompt, /youtube\.com/)
+
+  const parsed = parseRouterResult('{"route":"actions","steps":[{"tool":"youtube_play","query":"Kangana Tera Ni","newTab":false}]}')
+  assert.equal(parsed.route, 'actions')
+  assert.equal(parsed.steps[0].kind, 'youtube_play')
+  assert.equal(parsed.steps[0].query, 'Kangana Tera Ni')
+
+  // Rejects unsafe non-http URLs from router
+  const bad = parseRouterResult('{"route":"actions","steps":[{"tool":"browser_open","url":"file:///C:/Windows"}]}')
+  assert.equal(bad.route, 'chat')
+})
+
+test('handles new window/tab on play, ERR_ABORTED redirects, clean YT URLs, and player error fallback', async () => {
+  const { planFastTask } = await loadPlanner()
+  const winPlay = planFastTask('play ashke on new window', {
+    browserOpen: true,
+    tabs: [{ url: 'https://chatgpt.com/', title: 'ChatGPT' }],
+  })
+  assert.equal(winPlay.kind, 'youtube_play')
+  assert.equal(winPlay.newWindow, true)
+  assert.equal(winPlay.query, 'ashke')
+
+  const tabPlay = planFastTask('play ashke in a new tab', {
+    browserOpen: true,
+    tabs: [{ url: 'https://chatgpt.com/', title: 'ChatGPT' }],
+  })
+  assert.equal(tabPlay.kind, 'youtube_play')
+  assert.equal(tabPlay.newTab, true)
+  assert.equal(tabPlay.newWindow, false)
+
+  // Simulate ERR_ABORTED (-3) on themeRefresh redirect + first candidate player error -> falls back to second candidate
+  const inapp = createInAppBrowser()
+  let curUrl = 'https://chatgpt.com/'
+  const loaded = []
+  let failVideoCalls = 0
+  const wc = {
+    id: 42,
+    isDestroyed: () => false,
+    isLoadingMainFrame: () => false,
+    getURL: () => curUrl,
+    getTitle: () => 'YouTube',
+    loadURL: async (u) => {
+      loaded.push(u)
+      curUrl = u
+      if (u.includes('results?search_query=ashke')) {
+        throw Error("ERR_ABORTED (-3) loading '" + u + "&themeRefresh=1'")
+      }
+    },
+    once: () => {},
+    removeListener: () => {},
+    executeJavaScript: async (script) => {
+      if (script.includes('siteError')) {
+        return { url: curUrl, title: 'YouTube', siteError: 'Something went wrong. Refresh or try again later.', playing: false }
+      }
+      if (script.includes('ytd-video-renderer a#video-title, a#video-title-link')) {
+        return {
+          candidates: [
+            { title: 'Broken Mix', href: 'https://www.youtube.com/watch?v=8LcIjpYhva8&list=RD8LcIjpYhva8&start_radio=1', score: 5 },
+            { title: 'Ashke (Music Video) Karan Aujla', href: 'https://www.youtube.com/watch?v=Pd1yGW_g2T8&list=RD123', score: 4 },
+          ],
+        }
+      }
+      if (script.includes('.ytp-error-content-wrap-reason')) {
+        if (curUrl.includes('8LcIjpYhva8')) {
+          failVideoCalls++
+          return { found: true, playing: false, error: 'Something went wrong. Refresh or try again later.' }
+        }
+        return { found: true, playing: true, error: '' }
+      }
+      return { ok: true }
+    },
+  }
+  inapp.setWebview(wc)
+  const res = await inapp.handle({ op: 'youtube_play', query: 'ashke', wcId: 42 })
+  assert.equal(res.ok, true)
+  assert.equal(res.playing, true)
+  assert.equal(res.title, 'Ashke (Music Video) Karan Aujla')
+  assert.equal(res.url, 'https://www.youtube.com/watch?v=Pd1yGW_g2T8')
+  assert.equal(failVideoCalls, 2) // tried first video + 1 clean reload, then fell back
+  assert.ok(loaded.includes('https://www.youtube.com/watch?v=8LcIjpYhva8'))
+  assert.ok(loaded.includes('https://www.youtube.com/watch?v=Pd1yGW_g2T8'))
+  assert.ok(loaded.every((u) => !u.includes('list=RD')))
+
+  // Verify read_page exposes siteError
+  const page = await inapp.handle({ op: 'read_page', wcId: 42 })
+  assert.match(page.siteError, /Something went wrong/)
+})
+
+test('defaults built-in browser to Brave Search and keeps Edge (Bing) toggle', async () => {
+  const { browserHomeUrl, searchUrlFor, planFastTask } = await loadPlanner()
+  assert.equal(browserHomeUrl(), 'https://search.brave.com/')
+  assert.equal(browserHomeUrl('Brave'), 'https://search.brave.com/')
+  assert.equal(browserHomeUrl('Edge (Bing)'), 'https://www.bing.com/')
+  assert.deepEqual(searchUrlFor('Brave', 'kai ai'), {
+    label: 'Brave',
+    url: 'https://search.brave.com/search?q=kai%20ai',
+  })
+  assert.equal(planFastTask('open browser').url, 'https://search.brave.com/')
+  assert.equal(planFastTask('search for weather forecast').label, 'Brave')
+  assert.equal(planFastTask('search for weather forecast').url, 'https://search.brave.com/search?q=weather%20forecast')
+  assert.equal(planFastTask('open youtube on brave'), null)
+})
