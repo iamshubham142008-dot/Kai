@@ -1,0 +1,30 @@
+{
+  "name": "kai-companion",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "test": "node --test tests/*.test.cjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/dm-sans": "5.2.8",
+    "@fontsource-variable/jetbrains-mono": "5.2.8",
+    "@fontsource-variable/outfit": "5.2.8",
+    "lucide-react": "0.562.0",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "react-markdown": "10.1.0",
+    "three": "0.181.2"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "@types/react": "19.2.7",
+    "@types/react-dom": "19.2.3",
+    "@types/three": "0.181.0",
+    "prettier": "^3.6.2",
+    "resedit": "2.0.3",
+    "typescript": "5.9.3",
+    "vite": "7.3.1"
+  }
+}

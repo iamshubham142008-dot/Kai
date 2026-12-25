@@ -1,0 +1,16 @@
+# Kai 1.1.0 | Maintenance files
+
+This is an editable recovery of the packaged app, including the installed assets and the 1.0.2 updater changes. The original Vite project was not available. The recovered renderer retains compact names from the compiled code. No user profile, key, model weight downloads or runtime binaries are included.
+
+## Build
+Use Windows with Node.js and npm. In the extracted directory, run npm ci followed by node build.cjs. The build combines the supplied renderer runtime, JSX modules and CSS into app/dist/assets. The renderer uses the existing React, icon and Three.js runtime in src/runtime.js. Its aliases include ht for React, L for JSX functions and vt for the preload request bridge. New components are in src/Widgets.jsx and src/Connections.jsx. Electron handles providers, encrypted storage and Windows actions in app/electron. Python handles local AI, devices and storage in app/backend/kai.
+
+## Tests
+Run node --test app/tests/*.test.cjs. For Python, use the existing Kai resources/python/python.exe with -B app/tests/test_backend.py. These tests use temporary data. The browser smoke tests expect a separate copy of the installed Kai folder named runtime beside this file. Copy the rebuilt app directory into runtime/resources after building. The bundled interpreter resolves ../app/backend relative to its own location.
+
+Run smoke.cjs first with Node to create the temporary smoke-profile parent. cloud-ui.cjs uses simulated provider responses and dummy keys. sensor-ui.cjs uses canvas frames and generated audio via in-memory streams. real.ps1 starts an installed Ollama locally when needed and exercises Qwen 2.5 VL 3B. Run verify.ps1 for the full sequence on a machine with that model installed. Quit Kai before testing. The test profile is separate from your regular app. Use the shipped update archive to reinstall the verified build. If you modify it, the manifest must be regenerated for the modified files.
+
+## Verification on this PC
+All 28 Node tests and 9 Python tests passed. Desktop checks covered fresh startup, arithmetic, conversion, Memory, notes, timer creation, settings, diagnostics, backend restart, colors, compact mode, window sizes, reload persistence, cloud key save/delete, provider switching, response streaming, context separation, stop, retry and synthetic sensor release. The bundled local 3B model answered through the app. Open-Meteo returned city and forecast data for a public test city. A Piper to Whisper round trip used the installed voice pack.
+
+Cloud services were simulated. No real credentials were used. Physical camera, microphone, speaker playback, live gesture recognition, power operations, closing other applications and all possible device combinations remain unverified. No guarantee of zero defects is implied.

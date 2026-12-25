@@ -1,0 +1,17 @@
+node_modules/
+runtime/
+smoke-profile*/
+*.log
+*.key
+*.sqlite*
+.env*
+connections.json
+*.tmp
+*.zip
+__pycache__/
+*.pyc
+localout.txt
+localerr.txt
+node-results.txt
+/smoke-*.png
+/verify-*.png

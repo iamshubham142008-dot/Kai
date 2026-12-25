@@ -1,0 +1,12 @@
+# Third-party software and services
+
+Kai is assembled from the versions in package-lock.json, requirements-win.lock and installer/build.py. Retain upstream notices with the binary. This is a private build for evaluation. Before public distribution, review the complete license terms, attribution, model permissions and source-distribution obligations for your distribution channel.
+
+- Electron 44.0.0 (MIT) and Chromium components ship their LICENSE and LICENSES.chromium.html. The renderer license inventory is Renderer-Licenses.txt in the installation directory. This includes React, Three.js, react-markdown, Lucide and transitive dependencies. Outfit, DM Sans and JetBrains Mono are bundled via Fontsource under the SIL Open Font License.
+- CPython 3.12.10 uses the Python Software Foundation license. See resources/python/LICENSE.txt. Windows wheels, native libraries and their available metadata, licenses and notices are in resources/python/Lib/site-packages. See the lock for pinned upstream distributions on https://pypi.org/project/ and their corresponding source links. The Microsoft C/C++ runtime is provided via msvc-runtime.
+- OpenCV and MediaPipe use Apache 2.0. MediaPipe Hand Landmarker float16 version 1 is downloaded from https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task and included for local gesture processing. See https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker .
+- Piper 1.3.0 is GPL-3.0-or-later and uses eSpeak NG. Source and build instructions are at https://github.com/OHF-Voice/piper1-gpl/tree/v1.3.0 and https://github.com/espeak-ng/espeak-ng . The packaged runtime includes the upstream COPYING text. See also PyAV and its FFmpeg libraries at https://github.com/PyAV-Org/PyAV and https://ffmpeg.org/legal.html .
+- Faster-Whisper, CTranslate2 and ONNX Runtime are MIT-licensed. Optional voice downloads come from https://huggingface.co/Systran/faster-whisper-base.en and https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/lessac/medium . Review model cards before redistribution.
+- Ollama is installed separately. Model weights follow their own terms at https://ollama.com/library/qwen2.5vl . They are excluded from the installer.
+- Weather data by Open-Meteo (https://open-meteo.com/), geocoding by GeoNames (https://www.geonames.org/), CC BY 4.0. Temperatures may be converted to Fahrenheit and condition codes are summarized. Review service limits before commercial use.
+- Installer built with NSIS, https://nsis.sourceforge.io/License .
