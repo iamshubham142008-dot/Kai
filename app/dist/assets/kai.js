@@ -1,3 +1,15 @@
+import {
+  browserHomeUrl,
+  searchUrlFor,
+  normalizeWebInput,
+  planFastTask,
+  shouldUseAgentPlanner,
+  stripAgentPrefix,
+  parsePlannerJSON,
+  buildPlanPrompt,
+  buildBrowserStepPrompt,
+  buildScreenStepPrompt,
+} from "./kai-planner.js";
 (function () {
   const e = document.createElement("link").relList;
   if (e && e.supports && e.supports("modulepreload")) return;
@@ -44033,7 +44045,7 @@ function kaiWebAddress(value) {
     return null;
   }
 }
-const kaiDraftField = /(?:^|(?:\s*[,;]\s*|\s+)(?:and\s+)?)(?:(?<subject>(?:with\s+(?:the\s+)?)?subject(?:\s+line)?)|(?<body>saying|that\s+says|with\s+(?:the\s+)?(?:body|message)|body|message(?=\s*:))|(?<goal>about|regarding|asking|telling|requesting|inviting|reminding|thanking|explaining|to\s+(?:ask|tell|request|invite|remind|thank|explain)))(?:\s*:\s*|\s+|$)/gi;
+const kaiDraftField = /(?:^|(?:\s*[,;]\s*|\s+)(?:and\s+)?)(?:(?<subject>(?:with\s+(?:the\s+)?)?subject(?:\s+line)?)|(?<body>saying|that\s+says|with\s+(?:the\s+)?(?:body|message)|body|(?<=\band\s+|[,;]\s*)message|message(?=\s*:))|(?<goal>about|regarding|asking|telling|requesting|inviting|reminding|thanking|explaining|to\s+(?:ask|tell|request|invite|remind|thank|explain)))(?:\s*:\s*|\s+|$)/gi;
 const kaiGmailDraftLead = new RegExp(`^(?:open|launch)\\s+(?:gmail|google\\s+mail)(?:\\s+(?:on|in|using|with)\\s+(${kaiBrowserNames}))?(?:,\\s*(?:then\\s+)?|\\s+(?:and(?:\\s+then)?|then)\\s+)([\\s\\S]+)$`, "i");
 const kaiEmailLead = new RegExp(`^(?:(?:draft|compose|write|prepare)\\s+(?:me\\s+)?(?:an?\\s+)?(e-?mail|message|draft)|(e-?mail))\\b(?:\\s+(?:in|on)\\s+(gmail)\\b)?(?:\\s+(?:on|in|using|with)\\s+(${kaiBrowserNames}))?(?:\\s+([\\s\\S]+)|[.!?]*)$`, "i");
 function kaiDraftFieldAt(value) {
@@ -44090,7 +44102,7 @@ function kaiDraftAction(command, browser) {
       if (next) value = value.slice(next.index + next[0].length).trim();
       field = next;
     }
-    if (field && (!value || kaiHasAnotherAction(value))) return null;
+    if (field && (!value || (!field.groups.body && kaiHasAnotherAction(value)))) return null;
     if (field?.groups.body) body = kaiUnquote(value);
     if (field?.groups.goal) {
       const audience = name ? ` to ${name}` : "";
@@ -44105,7 +44117,12 @@ function kaiSearchAction(engine, value, browser) {
   const query = kaiUnquote(term);
   if (!query.trim()) return null;
   const site = engine.toLowerCase().replace(/\s+/g, "");
-  if (site === "spotify") return browser ? null : { kind: "spotify", query, play: false };
+  if (site === "spotify") {
+    if (!browser) return { kind: "spotify", query, play: false };
+    if (/^\.{1,2}$/.test(query.trim())) return null;
+    const url = new URL("https://open.spotify.com/search/" + encodeURIComponent(query.trim()));
+    return url.href.length <= 2048 ? { kind: "web", url: url.href, browser, label: "Spotify" } : null;
+  }
   const youtube = site === "youtube";
   const url = new URL(youtube ? "https://www.youtube.com/results" : "https://www.google.com/search");
   url.searchParams.set(youtube ? "search_query" : "q", query);
@@ -44172,11 +44189,14 @@ function readKaiDraft(text) {
     } catch {
     }
   }
-  const subjectHeader = /^\s*(?:#{1,6}\s+)?\*{0,2}Subject\*{0,2}\s*:\*{0,2}\s*(.*?)\s*\*{0,2}\s*$/i;
+  const subjectHeader = /^\s*(?:#{1,6}\s+)?(\*{0,2})Subject\*{0,2}\s*:\*{0,2}\s*(.*?)\s*$/i;
   const bodyHeader = /^\s*(?:#{1,6}\s+)?\*{0,2}(?:Body|Message)\*{0,2}\s*:\*{0,2}[ \t]*/i;
   const lines = unwrapped.split("\n");
-  const headerIndex = lines.slice(0, 5).findIndex((line) => subjectHeader.test(line));
-  const subject = headerIndex < 0 ? "" : lines[headerIndex].match(subjectHeader)[1];
+  const headerIndex = lines.slice(0, 10).findIndex((line) => subjectHeader.test(line));
+  const match = headerIndex < 0 ? null : lines[headerIndex].match(subjectHeader);
+  let subject = match ? match[2].trim() : "";
+  if (match && match[1] === "**" && subject.endsWith("**")) subject = subject.slice(0, -2).trim();
+  else if (/^\*\*[^*]+\*\*$/.test(subject)) subject = subject.slice(2, -2).trim();
   const body = lines.slice(headerIndex + 1).join("\n").replace(bodyHeader, "").trim();
   if (!body) throw Error("Kai returned a draft without a message. Try again or write it here.");
   return { subject, body };
@@ -44840,7 +44860,7 @@ function Connections({ state, onUpdate, busy, local, notify }) {
               "The key worked, but no chat models were listed. Enter the model ID manually."
             );
           setModels(result);
-          if (!result.includes(model)) setModel("");
+          if (!model.trim()) setModel(result[0] || "");
         },
         "Models loaded."
       )
@@ -45080,16 +45100,18 @@ function Ey(i, e) {
   });
 }
 class r4 {
-  constructor(e, n, r) {
-    this.update = e, this.heard = n, this.error = r;
+  constructor(e, n, r, getConfig) {
+    this.update = e, this.heard = n, this.error = r, this.getConfig = getConfig;
   }
   update;
   heard;
   error;
+  getConfig;
   input;
   record;
   output;
   source;
+  wakeTimer = null;
   session = 0;
   playId = 0;
   queue = Promise.resolve();
@@ -45097,29 +45119,62 @@ class r4 {
   wake = false;
   testing = false;
   stopMic() {
-    this.session++, this.wake = false, this.testing = false, this.input?.getTracks().forEach((e) => e.stop()), this.input = void 0, this.record?.close(), this.record = void 0, vt("device", { name: "microphone", on: false }).catch(() => {
+    clearTimeout(this.wakeTimer), this.wakeTimer = null, this.session++, this.wake = false, this.testing = false, this.input?.getTracks().forEach((e) => e.stop()), this.input = void 0, this.record?.close().catch(() => {
+    }), this.record = void 0, vt("device", { name: "microphone", on: false }).catch(() => {
     }), this.update("Resting");
   }
   stopSpeech() {
-    this.playId++, this.source?.stop(), this.source = void 0, this.output?.close(), this.output = void 0, this.talking = false, this.queue = Promise.resolve();
+    this.playId++;
+    try {
+      this.source?.stop();
+    } catch {
+    }
+    this.source = void 0, this.output?.close().catch(() => {
+    }), this.output = void 0, this.talking = false, this.queue = Promise.resolve();
+  }
+  cleanSpeech(e) {
+    return e.replace(/```[\s\S]*?```/g, " ").replace(/\[([^\]]+)\]\((?:https?:\/\/|mailto:)[^)]+\)/g, "$1").replace(/https?:\/\/\S+/g, "").replace(/[*_`#|<>]+/g, "").replace(/\s+/g, " ").trim();
+  }
+  splitSpeech(e, limit = 700) {
+    const parts = [];
+    let rest = this.cleanSpeech(e);
+    while (rest.length > limit) {
+      let cut = rest.lastIndexOf(". ", limit);
+      if (cut < 200) cut = rest.lastIndexOf(" ", limit);
+      if (cut < 100) cut = limit;
+      parts.push(rest.slice(0, cut + 1).trim());
+      rest = rest.slice(cut + 1).trim();
+    }
+    if (rest) parts.push(rest);
+    return parts;
   }
   say(e, n) {
+    const chunks = this.splitSpeech(e);
+    if (!chunks.length) return;
     const r = this.playId;
     this.queue = this.queue.then(async () => {
-      if (r !== this.playId || !e.trim()) return;
-      const o = await vt("tts", {
-        text: e.replace(/[*_`#]/g, ""),
-        speed: n.speed || 1
-      });
-      if (r !== this.playId) return;
-      const l = this.output = new AudioContext(), c = await l.decodeAudioData(
-        Uint8Array.from(atob(o), (d) => d.charCodeAt(0)).buffer
-      );
-      if (r !== this.playId) return;
-      const f = this.source = l.createBufferSource(), p = l.createGain();
-      p.gain.value = n.loudness ?? 0.8, f.buffer = c, f.connect(p), p.connect(l.destination), Ey(l, p), this.talking = true, this.update("Speaking"), await new Promise((d) => {
-        f.onended = () => d(), f.start();
-      }), r === this.playId && (this.source = void 0, this.output = void 0, await l.close(), this.talking = false, this.update(this.wake ? "Listening" : "Resting"));
+      for (const chunk of chunks) {
+        if (r !== this.playId) return;
+        const o = await vt("tts", {
+          text: chunk,
+          speed: n.speed || 1
+        });
+        if (r !== this.playId) return;
+        const l = this.output = new AudioContext(), c = await l.decodeAudioData(
+          Uint8Array.from(atob(o), (d) => d.charCodeAt(0)).buffer
+        );
+        if (r !== this.playId) {
+          l.close().catch(() => {
+          });
+          return;
+        }
+        const f = this.source = l.createBufferSource(), p = l.createGain();
+        p.gain.value = n.loudness ?? 0.8, f.buffer = c, f.connect(p), p.connect(l.destination), Ey(l, p), this.talking = true, this.update("Speaking"), await new Promise((d) => {
+          f.onended = () => d(), f.start();
+        }), r === this.playId && (this.source = void 0, this.output = void 0, await l.close().catch(() => {
+        }));
+      }
+      r === this.playId && (this.talking = false, this.update(this.wake ? "Listening" : "Resting"));
     }).catch((o) => {
       r === this.playId && (this.stopSpeech(), this.error(o));
     });
@@ -45148,8 +45203,9 @@ class r4 {
         p = [], m = false;
         return;
       }
+      const cfg = this.getConfig?.() || e;
       const E = b.inputBuffer.getChannelData(0);
-      if (Math.sqrt(E.reduce((O, T) => O + T * T, 0) / E.length) > (e.threshold ?? 0.016) ? (m = true, d = 0) : d++, p.push(Int16Array.from(E, (O) => X1(O, -1, 1) * 32767)), !m && p.length > 3 && p.shift(), v++, !m && !this.wake && v > 95) {
+      if (Math.sqrt(E.reduce((O, T) => O + T * T, 0) / E.length) > (cfg.threshold ?? 0.016) ? (m = true, d = 0) : d++, p.push(Int16Array.from(E, (O) => X1(O, -1, 1) * 32767)), !m && p.length > 3 && p.shift(), v++, !m && !this.wake && v > 95) {
         this.stopMic(), this.error(Error("No speech detected."));
         return;
       }
@@ -45161,16 +45217,19 @@ class r4 {
         let O = await vt("stt", { data: a4(new Uint8Array(y.buffer)) });
         if (r !== this.session) return;
         if (this.wake && !_) {
-          const T = (e.wakeWord || "Kai").trim().toLowerCase(), z = O.trim().toLowerCase().replace(/^hey[ ,]+/, "");
-          if (!z.startsWith(T) || /[a-z]/.test(z.charAt(T.length))) return;
+          const liveCfg = this.getConfig?.() || e;
+          const T = (liveCfg.wakeWord || "Kai").trim().toLowerCase(), z = O.trim().toLowerCase().replace(/^hey[ ,]+/, "");
+          if (!T || !z.startsWith(T) || /[a-z]/.test(z.charAt(T.length))) return;
           O = z.slice(T.length).replace(/^[ ,.!?]+/, "");
           const G = l.createOscillator(), w = l.createGain();
           if (G.frequency.value = 740, w.gain.value = 0.05, G.connect(w), w.connect(l.destination), G.start(), G.stop(l.currentTime + 0.12), !O) {
-            _ = true, setTimeout(() => _ = false, 8e3);
+            clearTimeout(this.wakeTimer), _ = true, this.wakeTimer = setTimeout(() => {
+              _ = false, this.wakeTimer = null;
+            }, 8e3);
             return;
           }
         }
-        _ = false, this.wake || this.stopMic(), O.trim() && this.heard(O.trim());
+        clearTimeout(this.wakeTimer), this.wakeTimer = null, _ = false, this.wake || this.stopMic(), O.trim() && this.heard(O.trim());
       } catch (O) {
         r === this.session && (this.stopMic(), this.error(O));
       } finally {
@@ -45283,7 +45342,7 @@ class s4 {
         const d = n[9][0] - this.origin[0];
         Math.abs(d) > 0.22 && r > this.cooldown && (this.action(d > 0 ? "left" : "right"), this.cooldown = r + 1300, this.origin = void 0);
       } else this.origin = void 0;
-      this.count === 4 && r > this.cooldown && ["Thumbs up", "Victory", "Fist"].includes(p) && (this.action(p), this.cooldown = r + 1600, c && (this.active = false));
+      this.count >= 4 && r > this.cooldown && ["Thumbs up", "Victory", "Fist"].includes(p) && (this.action(p), this.cooldown = r + 1600, c && (this.active = false));
     }
   }
 }
@@ -45297,6 +45356,10 @@ const Ay = [
   "Timer",
   "Alarm"
 ], o4 = [
+  ["Built-in browser", "open browser"],
+  ["Play song on YouTube", "open yt and play "],
+  ["Multi-step task", "/do "],
+  ["Summarize this page", "summarize this page"],
   ["YouTube in Chrome", "open youtube on google chrome"],
   ["Open Gmail", "open gmail"],
   ["Gmail draft", "write an email"],
@@ -45318,11 +45381,11 @@ const Ay = [
   ["Previous track", "previous"]
 ], rp = ["Home", "Memory", "Activity"];
 function lm(i) {
-  const e = i.trim().replace(/^kai[ ,]+/i, "").replace(/^\//, ""), n = e.toLowerCase().replace(/[?!.]+$/, "").trim(), r = {
+  const e = i.trim().replace(/^kai[ ,]+/i, "").replace(/^\//, ""), n = e.toLowerCase().replace(/[’‘]/g, "'").replace(/[?!.]+$/, "").trim(), r = {
     "what time is it": "time",
     "what's the time": "time",
     "current time": "time",
-    "today’s date": "date",
+    "today's date": "date",
     "what's the date": "date",
     "battery percentage": "battery",
     "how is my laptop doing": "vitals",
@@ -45378,7 +45441,7 @@ function lm(i) {
       "windows terminal": "terminal",
       "microsoft edge": "edge"
     }, c = Object.hasOwn(l, o[2]) ? l[o[2]] : o[2];
-    if (o[1] === "close" && (["documents", "downloads", "pictures", "desktop", "music"].includes(c) || /^https?:/.test(c)))
+    if (o[1] === "close" && (["documents", "downloads", "pictures", "desktop", "music", "explorer"].includes(c) || /^https?:/.test(c)))
       return ["unsupportedClose"];
     if (["documents", "downloads", "pictures", "desktop", "music"].includes(c))
       return ["folder", c];
@@ -45413,16 +45476,23 @@ function lm(i) {
         Date.now() + l
       ];
   }
-  return /^([\d\s.+*/%()-]+|-?\d+[.\d]*\s*\w+ (?:to|in) \w+)$/i.test(e) ? ["math", e] : [];
+  const mText = e.replace(/[?!]+$/, "").trim(), unitMatch = /^(-?\d+(?:\.\d+)?)\s*(km|mi|kg|lb|cm|in|c|f)\s+(?:to|in)\s+(km|mi|kg|lb|cm|in|c|f)$/i.exec(mText);
+  if (unitMatch) {
+    const validUnits = /* @__PURE__ */ new Set(["km:mi", "mi:km", "kg:lb", "lb:kg", "cm:in", "in:cm", "c:f", "f:c"]);
+    return validUnits.has(unitMatch[2].toLowerCase() + ":" + unitMatch[3].toLowerCase()) ? ["math", mText] : [];
+  }
+  return /\d/.test(mText) && /[+*/%-]/.test(mText.replace(/^[-+]+/, "")) && /^[\d\s.+*/%()eE-]+$/.test(mText) ? ["math", mText] : [];
 }
 function l4(i) {
   if (!(i.length > 500))
     try {
-      const e = JSON.parse(i.trim().replace(/^```(?:json)?\s*|\s*```$/g, ""));
+      const e = JSON.parse(i.trim().replace(/^```(?:json)?\s*|\s*```$/gi, ""));
       if (!e || Object.keys(e).length !== 1 || typeof e.action != "string")
         return;
       const [n] = lm(e.action);
-      if (n && !["power", "end", "delete memory", "url", "toggleCam"].includes(n))
+      if (n && !["power", "end", "delete memory", "url", "toggleCam", "unsupportedClose"].includes(n))
+        return e.action;
+      if (wy(e.action) || parseKaiAction(e.action))
         return e.action;
     } catch {
     }
@@ -45460,16 +45530,18 @@ function wy(i) {
       ""
     );
   } else {
-    const f = /^((?:write|type|create|make|take|save|jot down)\b[\s\S]*?)\s+(?:in|into|using|with|on)\s+(?:windows\s+)?note[ -]?pad[.!?]*$/i.exec(
+    const f = /^((?:write|type|create|make|take|save|jot down)\b[\s\S]*?)\s+(?:in|into|using|with|on)\s+(?:windows\s+)?note[ -]?pad(?:\s+(?:saying|that says|with the text|as follows|:)\s*([\s\S]+)|[.!?]*)$/i.exec(
       e
     );
     if (!f) return;
-    r = f[1];
+    r = f[2] !== void 0 ? f[1] + " saying " + f[2] : f[1];
   }
   const o = /^(?:write(?: down)?|type|create|make|take|save|jot down|right)\b\s*([\s\S]*)$/i.exec(
     r
   );
   if (!o) return { kind: "unsupported" };
+  if (/^me\s+(?:a|an)\s+(?!note\b|text\b|message\b)/i.test(o[1].trim()) || /^(?:(?:a|an|the|my|some)\s+)?(?:new\s+)?(?:note|text|message)\s+(?:about|regarding|for|on)\b/i.test(o[1].trim()))
+    return { kind: "unsupported" };
   let l = o[1].replace(
     /^(?:me\s+)?(?:(?:a|an|and|the|this|my|some)\s+)?(?:new\s+)?(?:note|text|message)\b\s*/i,
     ""
@@ -45478,7 +45550,7 @@ function wy(i) {
     ""
   ).replace(/^[:,]\s*/, "").trim();
   /^(?:for me|please)?[.!?]*$/i.test(l) && (l = "");
-  const c = /^(?:"([\s\S]*)"|“([\s\S]*)”|'([\s\S]*)')[.!?]?$/.exec(l);
+  const c = /^(?:"([^"]*)"|“([^”]*)”|'([^']*)')[.!?]?$/.exec(l);
   return c && (l = c[1] ?? c[2] ?? c[3]), { kind: "write", text: l };
 }
 const f4 = "data:image/svg+xml,%3csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20128%20128'%20width='128'%20height='128'%3e%3ccircle%20cx='64'%20cy='64'%20r='52'%20fill='%237393FA'/%3e%3cellipse%20cx='64'%20cy='66'%20rx='62'%20ry='21'%20fill='none'%20stroke='%23486CE0'%20stroke-width='5'%20transform='rotate(-20%2064%2066)'/%3e%3cpath%20d='M14%2073%20A51%2051%200%200%201%20109%2040%20L92%2056%2060%2072%2029%2081Z'%20fill='%237393FA'/%3e%3crect%20x='44'%20y='45'%20rx='6'%20width='11'%20height='23'%20fill='white'/%3e%3crect%20x='73'%20y='45'%20rx='6'%20width='11'%20height='23'%20fill='white'/%3e%3ccircle%20cx='108'%20cy='24'%20r='12'%20fill='%23ffb18e'/%3e%3c/svg%3e", h4 = [
@@ -45525,7 +45597,662 @@ function op({ value: i, onChange: e, label: n }) {
     children: L.jsx("span", {})
   });
 }
+function TaskGoals({ goals, statusText, running, onStop }) {
+  if (!Array.isArray(goals) || !goals.length) return null;
+  const doneCount = goals.filter((g) => g.status === "done").length;
+  return /* @__PURE__ */ ht.createElement(
+    "div",
+    { className: "kai-goals" + (running ? " is-running" : "") },
+    /* @__PURE__ */ ht.createElement(
+      "div",
+      { className: "kai-goals__head" },
+      /* @__PURE__ */ ht.createElement("span", { className: "kai-goals__dot", "aria-hidden": "true" }),
+      /* @__PURE__ */ ht.createElement("strong", null, running ? "Working on task" : "Task plan"),
+      /* @__PURE__ */ ht.createElement("small", null, statusText || `${doneCount}/${goals.length} done`),
+      running && /* @__PURE__ */ ht.createElement("button", { type: "button", className: "kai-goals__stop", onClick: onStop }, "Stop")
+    ),
+    /* @__PURE__ */ ht.createElement(
+      "ol",
+      { className: "kai-goals__list" },
+      goals.map((g, idx) =>
+        /* @__PURE__ */ ht.createElement(
+          "li",
+          { key: idx, className: "is-" + (g.status || "pending") },
+          /* @__PURE__ */ ht.createElement("span", { className: "kai-goals__mark", "aria-hidden": "true" }, g.status === "done" ? "✓" : g.status === "error" ? "!" : g.status === "active" ? "•" : idx + 1),
+          /* @__PURE__ */ ht.createElement(
+            "div",
+            null,
+            /* @__PURE__ */ ht.createElement("span", null, g.text),
+            g.detail && /* @__PURE__ */ ht.createElement("small", null, g.detail)
+          )
+        )
+      )
+    )
+  );
+}
+function KaiBrowserIcon({ kind }) {
+  const paths = {
+    back: "m15 18-6-6 6-6",
+    forward: "m9 18 6-6-6-6",
+    reload: "M20 11a8 8 0 1 0 2 5M20 4v7h-7",
+    stop: "m6 6 12 12M6 18 18 6",
+    home: "m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
+    expand: "M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7",
+    external: "M14 5h5v5m0-5-8 8M18 13v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5",
+    close: "m6 6 12 12M6 18 18 6"
+  };
+  return /* @__PURE__ */ ht.createElement(
+    "svg",
+    { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
+    /* @__PURE__ */ ht.createElement("path", { d: paths[kind] })
+  );
+}
+function KaiBrowser({
+  open,
+  initialSrc,
+  engine,
+  expanded,
+  taskNote,
+  onToggleExpand,
+  onClose,
+  onOpenExternal,
+  onReady,
+  onUrlChange,
+  onSwitchEngine,
+  onStopTask,
+  webviewRef
+}) {
+  const [address, setAddress] = ht.useState(initialSrc || browserHomeUrl(engine));
+  const [title, setTitle] = ht.useState("Kai Browser");
+  const [loading, setLoading] = ht.useState(false);
+  const [canBack, setCanBack] = ht.useState(false);
+  const [canForward, setCanForward] = ht.useState(false);
+  const [editing, setEditing] = ht.useState(false);
+  const [failed, setFailed] = ht.useState("");
+  const editingRef = ht.useRef(false);
+  editingRef.current = editing;
+  const syncNav = (wv) => {
+    try {
+      const nextUrl = wv.getURL();
+      if (nextUrl) {
+        if (!editingRef.current) setAddress(nextUrl);
+        onUrlChange(nextUrl);
+      }
+      setCanBack(Boolean(wv.canGoBack?.()));
+      setCanForward(Boolean(wv.canGoForward?.()));
+    } catch {}
+  };
+  ht.useEffect(() => {
+    const wv = webviewRef.current;
+    if (!wv) return;
+    const onDom = () => {
+      setFailed("");
+      syncNav(wv);
+      onReady();
+    };
+    const onNav = () => {
+      setFailed("");
+      syncNav(wv);
+    };
+    const onStart = () => {
+      setLoading(true);
+      setFailed("");
+    };
+    const onStop = () => {
+      setLoading(false);
+      syncNav(wv);
+    };
+    const onTitle = (ev) => {
+      if (ev.title) setTitle(ev.title);
+    };
+    const onFail = (ev) => {
+      if (ev.isMainFrame && ev.errorCode !== -3) {
+        setFailed(ev.errorDescription || "Could not load page.");
+      }
+    };
+    wv.addEventListener("dom-ready", onDom);
+    wv.addEventListener("did-navigate", onNav);
+    wv.addEventListener("did-navigate-in-page", onNav);
+    wv.addEventListener("did-start-loading", onStart);
+    wv.addEventListener("did-stop-loading", onStop);
+    wv.addEventListener("page-title-updated", onTitle);
+    wv.addEventListener("did-fail-load", onFail);
+    return () => {
+      wv.removeEventListener("dom-ready", onDom);
+      wv.removeEventListener("did-navigate", onNav);
+      wv.removeEventListener("did-navigate-in-page", onNav);
+      wv.removeEventListener("did-start-loading", onStart);
+      wv.removeEventListener("did-stop-loading", onStop);
+      wv.removeEventListener("page-title-updated", onTitle);
+      wv.removeEventListener("did-fail-load", onFail);
+    };
+  }, []);
+  const navigate = (raw) => {
+    const target = normalizeWebInput(raw, engine);
+    setAddress(target);
+    setEditing(false);
+    setFailed("");
+    const wv = webviewRef.current;
+    if (wv) {
+      try {
+        wv.loadURL(target);
+      } catch {}
+    }
+  };
+  return /* @__PURE__ */ ht.createElement(
+    "aside",
+    { className: "kai-browser" + (expanded ? " is-expanded" : ""), hidden: !open, "aria-label": "Kai built-in browser" },
+    /* @__PURE__ */ ht.createElement(
+      "div",
+      { className: "kai-browser__bar" },
+      /* @__PURE__ */ ht.createElement("button", { type: "button", className: "icon", title: "Back", "aria-label": "Back", disabled: !canBack, onClick: () => webviewRef.current?.goBack?.() }, /* @__PURE__ */ ht.createElement(KaiBrowserIcon, { kind: "back" })),
+      /* @__PURE__ */ ht.createElement("button", { type: "button", className: "icon", title: "Forward", "aria-label": "Forward", disabled: !canForward, onClick: () => webviewRef.current?.goForward?.() }, /* @__PURE__ */ ht.createElement(KaiBrowserIcon, { kind: "forward" })),
+      /* @__PURE__ */ ht.createElement("button", { type: "button", className: "icon", title: loading ? "Stop" : "Reload", "aria-label": loading ? "Stop" : "Reload", onClick: () => loading ? webviewRef.current?.stop?.() : webviewRef.current?.reload?.() }, /* @__PURE__ */ ht.createElement(KaiBrowserIcon, { kind: loading ? "stop" : "reload" })),
+      /* @__PURE__ */ ht.createElement("button", { type: "button", className: "icon", title: "Home (" + engine + ")", "aria-label": "Browser home", onClick: () => navigate(browserHomeUrl(engine)) }, /* @__PURE__ */ ht.createElement(KaiBrowserIcon, { kind: "home" })),
+      /* @__PURE__ */ ht.createElement(
+        "form",
+        {
+          className: "kai-browser__url",
+          onSubmit: (ev) => {
+            ev.preventDefault();
+            navigate(address);
+          }
+        },
+        /* @__PURE__ */ ht.createElement("input", {
+          type: "text",
+          value: address,
+          "aria-label": "Address or search",
+          placeholder: "Search with " + engine + " or enter URL",
+          onFocus: (ev) => {
+            setEditing(true);
+            ev.target.select();
+          },
+          onBlur: () => setEditing(false),
+          onChange: (ev) => setAddress(ev.target.value)
+        })
+      ),
+      /* @__PURE__ */ ht.createElement(
+        "button",
+        {
+          type: "button",
+          className: "kai-browser__engine",
+          title: "Switch default browser engine (Google / Edge Bing)",
+          onClick: onSwitchEngine
+        },
+        engine === "Edge (Bing)" ? "Edge" : "Google"
+      ),
+      /* @__PURE__ */ ht.createElement("button", { type: "button", className: "icon", title: expanded ? "Split view" : "Expand browser", "aria-label": expanded ? "Split view" : "Expand browser", onClick: onToggleExpand }, /* @__PURE__ */ ht.createElement(KaiBrowserIcon, { kind: "expand" })),
+      /* @__PURE__ */ ht.createElement("button", { type: "button", className: "icon", title: "Open current page externally", "aria-label": "Open in external browser", onClick: () => onOpenExternal(address) }, /* @__PURE__ */ ht.createElement(KaiBrowserIcon, { kind: "external" })),
+      /* @__PURE__ */ ht.createElement("button", { type: "button", className: "icon", title: "Hide browser", "aria-label": "Hide browser", onClick: onClose }, /* @__PURE__ */ ht.createElement(KaiBrowserIcon, { kind: "close" }))
+    ),
+    taskNote && /* @__PURE__ */ ht.createElement(
+      "div",
+      { className: "kai-browser__agent" },
+      /* @__PURE__ */ ht.createElement("span", { className: "kai-goals__dot" }),
+      /* @__PURE__ */ ht.createElement("span", null, taskNote),
+      /* @__PURE__ */ ht.createElement("button", { type: "button", onClick: onStopTask }, "Stop")
+    ),
+    failed && /* @__PURE__ */ ht.createElement(
+      "div",
+      { className: "kai-browser__error" },
+      /* @__PURE__ */ ht.createElement("span", null, failed),
+      /* @__PURE__ */ ht.createElement("button", { type: "button", onClick: () => onOpenExternal(address) }, "Open externally")
+    ),
+    /* @__PURE__ */ ht.createElement("div", { className: "kai-browser__view", title }, /* @__PURE__ */ ht.createElement("webview", {
+      ref: webviewRef,
+      src: initialSrc || browserHomeUrl(engine),
+      partition: "persist:kai-browser",
+      allowpopups: "true"
+    }))
+  );
+}
 function d4() {
+  const [browserMounted, setBrowserMounted] = ht.useState(false);
+  const [browserOpen, setBrowserOpen] = ht.useState(false);
+  const [browserExpanded, setBrowserExpanded] = ht.useState(false);
+  const [browserTaskNote, setBrowserTaskNote] = ht.useState("");
+  const [browserInitSrc, setBrowserInitSrc] = ht.useState("https://www.google.com/");
+  const webviewRef = ht.useRef(null);
+  const browserReadyRef = ht.useRef(false);
+  const browserUrlRef = ht.useRef("");
+  const browserWaitersRef = ht.useRef([]);
+  const taskAbortRef = ht.useRef({ aborted: false });
+  const browserEngineName = () => xe.current.cfg?.browserEngine || "Google";
+  function handleBrowserReady() {
+    browserReadyRef.current = true;
+    const waiters = browserWaitersRef.current;
+    browserWaitersRef.current = [];
+    for (const resolve of waiters) resolve();
+  }
+  async function ensureInternetPermission() {
+    if (!xe.current.cfg.internet) await ti({ internet: true });
+    if (!xe.current.cfg.internet)
+      throw Error("Permission declined. Enable Weather and web in Settings → Privacy.");
+  }
+  async function ensureInAppBrowser(url) {
+    await ensureInternetPermission();
+    const target = url || browserUrlRef.current || browserHomeUrl(browserEngineName());
+    if (m) await D();
+    d("Home");
+    v("");
+    if (!browserMounted) {
+      setBrowserInitSrc(target);
+      browserUrlRef.current = target;
+      setBrowserMounted(true);
+      setBrowserOpen(true);
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          browserWaitersRef.current = browserWaitersRef.current.filter((w) => w !== done);
+          reject(Error("Built-in browser took too long to start."));
+        }, 8000);
+        const done = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        if (browserReadyRef.current) done();
+        else browserWaitersRef.current.push(done);
+      });
+      return;
+    }
+    setBrowserOpen(true);
+    if (url) {
+      await vt("inapp", { op: "go", action: "navigate", url: target });
+      browserUrlRef.current = target;
+    }
+  }
+  async function callPlanner(prompt, image, id, taskMode = "") {
+    if (services.active === "unavailable")
+      throw Error("Choose an AI connection in Settings first.");
+    if (image && remote && (!remote.vision || remote.textOnly?.includes(remote.model)))
+      throw Error("Choose an image-capable model in AI settings for screen tasks.");
+    return vt(
+      remote ? "cloudChat" : "chat",
+      {
+        text: prompt,
+        image: image || void 0,
+        history: [],
+        model: remote?.model || Je,
+        provider: services.active,
+        task: true,
+        task_mode: taskMode,
+        fast_image: Boolean(image),
+        skipConfirm: Boolean(image)
+      },
+      id
+    );
+  }
+  async function runFastTask(plan, fi, taskId) {
+    const abort = taskAbortRef.current = { aborted: false };
+    const goals = (plan.goals || []).map((text, idx) => ({ text, status: idx === 0 ? "active" : "pending" }));
+    const sync = (extra = {}) => fi({ goals: goals.map((g) => ({ ...g })), goalRunning: !abort.aborted && goals.some((g) => g.status === "active" || g.status === "pending"), ...extra });
+    const mark = (idx, status, detail) => {
+      if (goals[idx]) {
+        goals[idx].status = status;
+        if (detail !== void 0) goals[idx].detail = detail;
+      }
+    };
+    const t0 = performance.now();
+    const elapsed = () => ((performance.now() - t0) / 1e3).toFixed(1) + "s";
+    try {
+      sync({ content: "" });
+      if (plan.kind === "ui" && plan.action === "hideBrowser") {
+        setBrowserOpen(false);
+        mark(0, "done", elapsed());
+        sync({ goalRunning: false, content: "Built-in browser hidden. Audio keeps playing until paused." });
+        return true;
+      }
+      if (plan.kind === "browser_open") {
+        setBrowserTaskNote("Opening " + plan.label + "…");
+        await ensureInAppBrowser(plan.url);
+        goals.forEach((_, idx) => mark(idx, "done"));
+        mark(goals.length - 1, "done", elapsed());
+        sync({ goalRunning: false, content: `Opened ${plan.label} inside Kai Browser.` });
+        return true;
+      }
+      if (plan.kind === "browser_go") {
+        await ensureInAppBrowser();
+        await vt("inapp", { op: "go", action: plan.action });
+        mark(0, "done", elapsed());
+        sync({ goalRunning: false, content: "Done (" + plan.action + ")." });
+        return true;
+      }
+      if (plan.kind === "browser_scroll") {
+        await ensureInAppBrowser();
+        await vt("inapp", { op: "scroll", dir: plan.dir });
+        mark(0, "done", elapsed());
+        sync({ goalRunning: false, content: "Scrolled " + plan.dir + "." });
+        return true;
+      }
+      if (plan.kind === "browser_media") {
+        await ensureInAppBrowser();
+        const res = await vt("inapp", { op: "media", action: plan.action });
+        mark(0, res?.ok ? "done" : "error", res?.reason || elapsed());
+        sync({ goalRunning: false, content: res?.ok ? `Media: ${plan.action}.` : res?.reason || "No media player found." });
+        return true;
+      }
+      if (plan.kind === "browser_click") {
+        await ensureInAppBrowser();
+        mark(0, "done");
+        mark(1, "active");
+        sync();
+        const res = await vt("inapp", { op: "click_text", text: plan.text });
+        if (res?.sensitive) {
+          mark(1, "error", "Confirmation required");
+          sync({ goalRunning: false, content: `Paused before clicking “${res.label}”. Click it directly in Kai Browser if you want to proceed.` });
+          return true;
+        }
+        mark(1, res?.ok ? "done" : "error", res?.label || res?.reason);
+        sync({ goalRunning: false, content: res?.ok ? `Clicked “${res.label}”.` : res?.reason || "Could not find that item." });
+        return true;
+      }
+      if (plan.kind === "browser_type") {
+        await ensureInAppBrowser();
+        mark(0, "done");
+        mark(1, "active");
+        sync();
+        const res = await vt("inapp", { op: "type_text", text: plan.text, submit: true });
+        if (res?.blocked === "password") {
+          mark(1, "error", "Password field protected");
+          sync({ goalRunning: false, content: res.reason });
+          return true;
+        }
+        mark(1, res?.ok ? "done" : "error", res?.label || res?.reason);
+        sync({ goalRunning: false, content: res?.ok ? `Entered text into ${res.label}.` : res?.reason || "No text box found." });
+        return true;
+      }
+      if (plan.kind === "browser_summarize") {
+        setBrowserTaskNote("Reading current page…");
+        await ensureInAppBrowser();
+        const page = await vt("inapp", { op: "read_page" });
+        if (abort.aborted) throw Error("Stopped");
+        if (page.captcha) {
+          mark(0, "error", "Verification required");
+          sync({ goalRunning: false, content: "This page is showing a verification check. Complete it in Kai Browser and try again." });
+          return true;
+        }
+        mark(0, "done", page.title || page.url);
+        mark(1, "active");
+        sync();
+        setBrowserTaskNote("Summarizing page…");
+        const reply = await vt(
+          remote ? "cloudChat" : "chat",
+          {
+            text: `Summarize this web page concisely in 4-6 bullet points.\nTitle: ${page.title}\nURL: ${page.url}\nContent:\n${page.text.slice(0, 3500)}`,
+            history: [],
+            model: remote?.model || Je,
+            provider: services.active
+          },
+          taskId
+        );
+        mark(1, "done", elapsed());
+        sync({ goalRunning: false, content: reply, source: remote?.name || "Local", engine });
+        return true;
+      }
+      if (plan.kind === "youtube_play") {
+        setBrowserTaskNote(`Searching YouTube for “${plan.query}”…`);
+        await ensureInAppBrowser(plan.url);
+        if (abort.aborted) throw Error("Stopped");
+        mark(0, "done");
+        mark(1, "done", plan.query);
+        mark(2, "active");
+        sync();
+        setBrowserTaskNote("Picking best matching video…");
+        const res = await vt("inapp", { op: "youtube_play", query: plan.query });
+        if (abort.aborted) throw Error("Stopped");
+        if (res?.captcha) {
+          mark(2, "error", "Verification required");
+          sync({ goalRunning: false, content: res.reason });
+          return true;
+        }
+        if (!res?.ok) {
+          mark(2, "error", res?.reason || "No results");
+          sync({ goalRunning: false, content: res?.reason || "Opened YouTube search results. Pick a video in Kai Browser." });
+          return true;
+        }
+        mark(2, "done", res.title);
+        mark(3, "done", res.playing ? "Playing · " + elapsed() : "Ready · " + elapsed());
+        sync({
+          goalRunning: false,
+          content: res.playing
+            ? `Now playing **${res.title}** inside Kai Browser.`
+            : `Opened **${res.title}** inside Kai Browser. Press Play if autoplay was paused.`
+        });
+        return true;
+      }
+      if (plan.kind === "spotify_play") {
+        setBrowserTaskNote(`Searching Spotify for “${plan.query}”…`);
+        await ensureInAppBrowser(plan.url);
+        if (abort.aborted) throw Error("Stopped");
+        mark(0, "done");
+        mark(1, "done", plan.query);
+        mark(2, "active");
+        sync();
+        const res = await vt("inapp", { op: "spotify_play", query: plan.query });
+        mark(2, "done", res?.clicked ? "Started" : "Ready · " + elapsed());
+        sync({
+          goalRunning: false,
+          content: res?.clicked
+            ? `Started **${res.title || plan.query}** in Spotify inside Kai Browser.`
+            : res?.reason || "Opened Spotify search results inside Kai Browser."
+        });
+        return true;
+      }
+      return false;
+    } finally {
+      setBrowserTaskNote("");
+    }
+  }
+  async function runAgentTask(rawGoal, fi, taskId) {
+    const goal = stripAgentPrefix(rawGoal);
+    const abort = taskAbortRef.current = { aborted: false };
+    let goals = [{ text: "Understand task and break into goals", status: "active" }];
+    const sync = (extra = {}) => fi({ goals: goals.map((g) => ({ ...g })), goalRunning: !abort.aborted, ...extra });
+    const history = [];
+    const t0 = performance.now();
+    const elapsed = () => ((performance.now() - t0) / 1e3).toFixed(1) + "s";
+    let screenTaskStarted = false;
+    try {
+      sync({ content: "" });
+      const planRaw = await callPlanner(
+        buildPlanPrompt(goal, {
+          browserOpen,
+          browserUrl: browserUrlRef.current,
+          defaultEngine: browserEngineName()
+        }),
+        null,
+        taskId,
+        "plan"
+      );
+      if (abort.aborted) throw Error("Stopped");
+      const plan = parsePlannerJSON(planRaw);
+      if (!plan || plan.mode === "chat") return false;
+      const goalList = Array.isArray(plan.goals)
+        ? plan.goals.slice(0, 5).map((t) =>
+            typeof t === "string"
+              ? t
+              : t?.text || t?.goal || t?.step || t?.action || t?.description || t?.query || JSON.stringify(t)
+          ).map((s) => String(s).trim().slice(0, 110)).filter(Boolean)
+        : [];
+      const plannedGoals = goalList.length ? goalList : ["Analyze request", "Execute steps", "Verify result"];
+      goals = plannedGoals.map((text, idx) => ({ text, status: idx === 0 ? "active" : "pending" }));
+      sync();
+      const markDone = (idx, detail) => {
+        if (typeof idx === "number" && goals[idx]) {
+          goals[idx].status = "done";
+          if (detail) goals[idx].detail = detail;
+        }
+        const nextPending = goals.findIndex((g) => g.status === "pending");
+        if (nextPending >= 0 && !goals.some((g) => g.status === "active")) goals[nextPending].status = "active";
+      };
+
+      if (plan.mode === "browser" || (!plan.mode && xe.current.cfg.inAppBrowser !== false)) {
+        const startUrl = typeof plan.startUrl === "string" && /^https?:\/\//i.test(plan.startUrl) ? plan.startUrl : "";
+        setBrowserTaskNote("Starting task in Kai Browser…");
+        await ensureInAppBrowser(startUrl || void 0);
+        if (startUrl) history.push("Opened " + startUrl);
+        for (let step = 0; step < 8; step++) {
+          if (abort.aborted) throw Error("Stopped");
+          const page = await vt("inapp", { op: "read_page" });
+          if (page.captcha) {
+            sync({ goalRunning: false, content: "Verification / CAPTCHA detected. Complete it in Kai Browser, then ask Kai to continue." });
+            return true;
+          }
+          setBrowserTaskNote(`Step ${step + 1}: planning…`);
+          const stepRaw = await callPlanner(
+            buildBrowserStepPrompt(goal, plannedGoals, page, history, browserEngineName()),
+            null,
+            taskId
+          );
+          if (abort.aborted) throw Error("Stopped");
+          const act = parsePlannerJSON(stepRaw);
+          if (!act || !act.tool) {
+            sync({ goalRunning: false, content: "Stopped: planner returned an unexpected step." });
+            return true;
+          }
+          if (act.tool === "done") {
+            goals.forEach((g) => {
+              if (g.status !== "error") g.status = "done";
+            });
+            sync({ goalRunning: false, content: (act.summary || "Task finished.") + ` (${elapsed()})` });
+            return true;
+          }
+          if (act.tool === "ask_user") {
+            sync({ goalRunning: false, content: act.summary || "Your input is needed in Kai Browser." });
+            return true;
+          }
+          setBrowserTaskNote(act.note || `Step ${step + 1}: ${act.tool}…`);
+          let res;
+          if (act.tool === "navigate" && act.url) {
+            res = await vt("inapp", { op: "go", action: "navigate", url: act.url });
+            history.push("navigate " + act.url);
+          } else if (act.tool === "search" && act.query) {
+            const target = searchUrlFor(act.engine || browserEngineName(), act.query);
+            res = await vt("inapp", { op: "go", action: "navigate", url: target.url });
+            history.push(`search ${target.label} "${act.query}"`);
+          } else if (act.tool === "youtube_play") {
+            res = await vt("inapp", { op: "youtube_play", query: act.query || goal });
+            history.push("youtube_play " + (res?.title || act.query));
+            if (res?.ok && !res?.captcha) {
+              goals.forEach((g) => { g.status = "done"; });
+              sync({
+                goalRunning: false,
+                content: res.playing ? `Now playing **${res.title}** inside Kai Browser. (${elapsed()})` : `Opened **${res.title}** inside Kai Browser. Press Play if paused.`
+              });
+              return true;
+            }
+          } else if (act.tool === "spotify_play") {
+            res = await vt("inapp", { op: "spotify_play", query: act.query || goal });
+            history.push("spotify_play " + act.query);
+            goals.forEach((g) => { g.status = "done"; });
+            sync({ goalRunning: false, content: res?.clicked ? `Started **${res.title || act.query}** in Spotify.` : res?.reason || "Opened Spotify search results." });
+            return true;
+          } else if (act.tool === "click_index") {
+            res = await vt("inapp", { op: "click_index", index: Number(act.index) });
+            history.push("click #" + act.index);
+          } else if (act.tool === "click_text") {
+            res = await vt("inapp", { op: "click_text", text: String(act.text || "") });
+            history.push("click " + act.text);
+          } else if (act.tool === "type_text") {
+            res = await vt("inapp", { op: "type_text", text: String(act.text || ""), target: String(act.target || ""), submit: act.submit !== false });
+            history.push("type " + act.text);
+          } else if (act.tool === "media") {
+            res = await vt("inapp", { op: "media", action: String(act.action || "toggle") });
+            history.push("media " + act.action);
+          } else if (act.tool === "scroll") {
+            res = await vt("inapp", { op: "scroll", dir: String(act.dir || "down") });
+            history.push("scroll " + act.dir);
+          } else {
+            history.push("skipped " + act.tool);
+          }
+          if (res?.sensitive) {
+            sync({ goalRunning: false, content: `Paused before clicking “${res.label}”. Complete that step directly in Kai Browser.` });
+            return true;
+          }
+          if (res?.blocked === "password") {
+            sync({ goalRunning: false, content: res.reason });
+            return true;
+          }
+          if (res?.captcha) {
+            sync({ goalRunning: false, content: res.reason });
+            return true;
+          }
+          markDone(act.doneGoal, res?.title || res?.label || act.note || "");
+          sync();
+        }
+        sync({ goalRunning: false, content: "Reached the 8-step limit. Review the current page in Kai Browser and continue if needed." });
+        return true;
+      }
+
+      // Screen mode (explicit external screen inspection / optional control)
+      if (!xe.current.cfg.screen) await ti({ screen: true });
+      if (!xe.current.cfg.screen) {
+        sync({ goalRunning: false, content: "Enable Screen capture in Settings → Privacy to inspect your screen." });
+        return true;
+      }
+      const allowControl = Boolean(xe.current.cfg.desktopControl);
+      await vt("taskStart", { screen: true, control: allowControl, goal });
+      screenTaskStarted = true;
+      for (let step = 0; step < 6; step++) {
+        if (abort.aborted) throw Error("Stopped");
+        const shot = await vt("screenTask");
+        const stepRaw = await callPlanner(
+          buildScreenStepPrompt(goal, plannedGoals, history),
+          shot,
+          taskId
+        );
+        if (abort.aborted) throw Error("Stopped");
+        const act = parsePlannerJSON(stepRaw);
+        if (!act || !act.tool) {
+          sync({ goalRunning: false, content: "Stopped: planner returned an unexpected screen step." });
+          return true;
+        }
+        if (act.tool === "done") {
+          goals.forEach((g) => { if (g.status !== "error") g.status = "done"; });
+          sync({ goalRunning: false, content: (act.summary || "Screen task finished.") + ` (${elapsed()})` });
+          return true;
+        }
+        if (act.tool === "ask_user") {
+          sync({ goalRunning: false, content: act.summary || "Your input is needed on screen." });
+          return true;
+        }
+        if (act.tool === "open_app" && act.name) {
+          await vt("open", { name: act.name });
+          history.push("open_app " + act.name);
+        } else if (act.tool === "open_url" && act.url) {
+          if (xe.current.cfg.inAppBrowser !== false) await ensureInAppBrowser(act.url);
+          else await openBrowserAction("webAction", { url: act.url, browser: "default" });
+          history.push("open_url " + act.url);
+        } else if (act.tool === "media") {
+          await Qi(act.action || "play");
+          history.push("media " + act.action);
+        } else if (["click_xy", "double_click_xy", "type_text", "press_key", "scroll"].includes(act.tool)) {
+          if (!allowControl) {
+            sync({ goalRunning: false, content: "To let Kai click or type on external windows, enable **Screen task control** in Settings → Privacy (press Esc anytime to abort)." });
+            return true;
+          }
+          const payload = act.tool === "click_xy"
+            ? { action: "click", x: act.x, y: act.y }
+            : act.tool === "double_click_xy"
+              ? { action: "double_click", x: act.x, y: act.y }
+              : act.tool === "type_text"
+                ? { action: "type", text: String(act.text || "") }
+                : act.tool === "press_key"
+                  ? { action: "key", key: String(act.key || "") }
+                  : { action: "scroll", direction: String(act.dir || "down") };
+          await vt("desktop", payload);
+          history.push(act.tool);
+          await new Promise((r) => setTimeout(r, 450));
+        }
+        markDone(act.doneGoal, act.note || "");
+        sync();
+      }
+      sync({ goalRunning: false, content: "Reached the 6-step screen limit. Review what is on screen and continue if needed." });
+      return true;
+    } finally {
+      setBrowserTaskNote("");
+      if (screenTaskStarted) await vt("taskEnd").catch(() => {});
+    }
+  }
   const [mailDraft, setMailDraft] = ht.useState(null);
   const draftRequest = ht.useRef(null);
   function closeDraft() {
@@ -45567,6 +46294,8 @@ function d4() {
   const [loaded, setLoaded] = ht.useState(false);
   const saveQueue = ht.useRef(Promise.resolve());
   const scrollLocked = ht.useRef(false);
+  const weatherGen = ht.useRef(0);
+  const pollTick = ht.useRef(0);
   const [systemDark, setSystemDark] = ht.useState(
     () => matchMedia("(prefers-color-scheme: dark)").matches
   );
@@ -45584,7 +46313,7 @@ function d4() {
     }
     setServices(next);
   }
-  const [i, e] = ht.useState({}), [n, r] = ht.useState({}), [o, l] = ht.useState({}), [c, f] = ht.useState({}), [p, d] = ht.useState("Home"), [m, x] = ht.useState(false), [_, v] = ht.useState(""), [b, E] = ht.useState("General"), [M, y] = ht.useState([]), [O, T] = ht.useState([]), [z, G] = ht.useState({}), [w, B] = ht.useState("All"), [$, U] = ht.useState(""), [C, k] = ht.useState("Resting"), [Y, te] = ht.useState(""), [pe, oe] = ht.useState([]), [H, J] = ht.useState(""), [Q, me] = ht.useState(""), [N, F] = ht.useState(""), [re, P] = ht.useState(""), [Ee, Be] = ht.useState(false), [ae, ge] = ht.useState(0), [Pe, je] = ht.useState({}), [Ke, xt] = ht.useState([]), [It, pt] = ht.useState(false), [Et, q] = ht.useState(null), [lt, yt] = ht.useState(null), [kt, Ye] = ht.useState({}), [Ut, nt] = ht.useState(/* @__PURE__ */ new Date()), [et, V] = ht.useState(), [A, le] = ht.useState([]), [be, j] = ht.useState(""), [W, Ce] = ht.useState(""), Se = ht.useRef(null), qe = ht.useRef(null), ke = ht.useRef(null), xe = ht.useRef({}), we = ht.useRef(null), Qe = ht.useRef(/* @__PURE__ */ new Set()), [ze] = ht.useState(() => new r4(k, (I) => xe.current.heard(I), Ht)), [Oe] = ht.useState(() => new s4(P, (I) => xe.current.gesture(I), Ht)), Je = i.model || preferredModel(n.hardware), displayModel = remote?.model || o.resolved || Je, engine = services.active + "/" + displayModel, Z = i.unit || "°C", Ue = (I) => Math.round(Z === "°F" ? I * 1.8 + 32 : I) + "°", Re = et?.data?.current, Ne = Ut.getHours(), Le = Ne < 12 ? "Good morning" : Ne < 18 ? "Good afternoon" : "Good evening", Te = Ne < 6 || Ne >= 20 ? RA : Ne < 12 ? $A : Ne >= 18 ? tw : S_, Ze = Re?.weather_code === 0 ? S_ : Re?.weather_code < 3 ? QT : Re?.weather_code > 49 ? ZT : $T;
+  const [i, e] = ht.useState({}), [n, r] = ht.useState({}), [o, l] = ht.useState({}), [c, f] = ht.useState({}), [p, d] = ht.useState("Home"), [m, x] = ht.useState(false), [_, v] = ht.useState(""), [b, E] = ht.useState("General"), [M, y] = ht.useState([]), [O, T] = ht.useState([]), [z, G] = ht.useState({}), [w, B] = ht.useState("All"), [$, U] = ht.useState(""), [C, k] = ht.useState("Resting"), [Y, te] = ht.useState(""), [pe, oe] = ht.useState([]), [H, J] = ht.useState(""), [Q, me] = ht.useState(""), [N, F] = ht.useState(""), [re, P] = ht.useState(""), [Ee, Be] = ht.useState(false), [ae, ge] = ht.useState(0), [Pe, je] = ht.useState({}), [Ke, xt] = ht.useState([]), [It, pt] = ht.useState(false), [Et, q] = ht.useState(null), [lt, yt] = ht.useState(null), [kt, Ye] = ht.useState({}), [Ut, nt] = ht.useState(/* @__PURE__ */ new Date()), [et, V] = ht.useState(), [A, le] = ht.useState([]), [be, j] = ht.useState(""), [W, Ce] = ht.useState(""), Se = ht.useRef(null), qe = ht.useRef(null), ke = ht.useRef(null), xe = ht.useRef({}), we = ht.useRef(null), Qe = ht.useRef(/* @__PURE__ */ new Map()), [ze] = ht.useState(() => new r4(k, (I) => xe.current.heard(I), Ht, () => xe.current.cfg)), [Oe] = ht.useState(() => new s4(P, (I) => xe.current.gesture(I), Ht)), Je = i.model || preferredModel(n.hardware), displayModel = remote?.model || o.resolved || Je, engine = services.active + "/" + displayModel, Z = i.unit || "°C", Ue = (I) => Math.round(Z === "°F" ? I * 1.8 + 32 : I) + "°", Re = et?.data?.current, Ne = Ut.getHours(), Le = Ne < 12 ? "Good morning" : Ne < 18 ? "Good afternoon" : "Good evening", Te = Ne < 6 || Ne >= 20 ? RA : Ne < 12 ? $A : Ne >= 18 ? tw : S_, Ze = Re?.weather_code === 0 ? S_ : Re?.weather_code < 3 ? QT : Re?.weather_code > 49 ? ZT : $T;
   function tt(I) {
     F(I), clearTimeout(we.current), we.current = setTimeout(() => F(""), 5e3);
   }
@@ -45654,8 +46383,8 @@ function d4() {
     setLoaded(true);
     r(I), e(I.config), V(I.forecast), await ca(), await verifyInitial(I, providers), await fa();
   }
-  async function fa() {
-    if (f(await vt("stats")), navigator.platform.startsWith("Win"))
+  async function fa({ media = true } = {}) {
+    if (f(await vt("stats")), media && navigator.platform.startsWith("Win"))
       try {
         je(await vt("media", { action: "get" }));
       } catch {
@@ -45689,6 +46418,9 @@ function d4() {
   }
   const hnCancel = (id) => Ve(() => vt("cancel", {}, id));
   function Ki() {
+    taskAbortRef.current.aborted = true;
+    setBrowserTaskNote("");
+    vt("taskEnd").catch(() => {});
     xe.current.cancelled = xe.current.busy;
     xe.current.busy && hnCancel(xe.current.busy), ze.stopSpeech(), ze.stopMic(), k("Resting");
   }
@@ -45816,7 +46548,9 @@ function d4() {
 `) || "No matching memories.";
       case "delete memory": {
         const Qt = O.filter((Jt) => Jt.text === De);
-        return Qt.length === 1 ? kr(Qt[0].id) : (d("Memory"), U(De), "Choose the item to delete.");
+        if (Qt.length === 1) return kr(Qt[0].id);
+        if (m) await D();
+        return d("Memory"), U(De), "Choose the item to delete.";
       }
       case "apps":
         return n.apps?.join(", ");
@@ -45877,16 +46611,17 @@ function d4() {
       tt("Command suggestions use local AI. Choose Local in AI settings.");
       return;
     }
-    if (H && remote && !remote.vision) {
+    if (H && remote && (!remote.vision || remote.textOnly?.includes(remote.model))) {
       tt("Choose an image-capable model in AI settings first.");
       return;
     }
     scrollLocked.current = false;
     xe.current.sending = true;
+    let modelCall = false;
     const rt = H ? void 0 : It ? { kind: "write", text: I.trim() } : wy(_e), pn = u4(_e, !!H), Qt = pn ? [] : c4(pe.filter((turn) => turn.engine === engine)), Jt = H;
     d("Home"), v(""), te(""), J(""), me(De), ze.stopSpeech(), oe((Dn) => [
       ...Dn.slice(-49),
-      { role: "user", content: _e, image: Jt },
+      { role: "user", content: _e, image: Jt, localKey: De + "-u" },
       { role: "assistant", content: "", id: De, started: Date.now() }
     ]);
     const fi = (Dn) => oe((ii) => ii.map((Nn) => Nn.id === De ? { ...Nn, ...Dn } : Nn));
@@ -45928,6 +46663,22 @@ function d4() {
         }
         return;
       }
+      if (!Jt && !pn && i.inAppBrowser !== false) {
+        const fastPlan = planFastTask(_e, {
+          browserOpen,
+          defaultEngine: browserEngineName()
+        });
+        if (fastPlan) {
+          modelCall = fastPlan.kind === "browser_summarize";
+          const handled = await runFastTask(fastPlan, fi, De);
+          if (handled) return;
+        }
+        if (shouldUseAgentPlanner(_e)) {
+          modelCall = true;
+          const handled = await runAgentTask(_e, fi, De);
+          if (handled) return;
+        }
+      }
       const action = !Jt && !pn && parseKaiAction(_e);
       if (action) {
         if (action.kind === "draft") {
@@ -45960,6 +46711,7 @@ function d4() {
       }
       k(Jt ? "Looking" : "Thinking");
       if (xe.current.cancelled === De) throw Error("Stopped");
+      modelCall = true;
       const ii = await vt(
         remote ? "cloudChat" : "chat",
         {
@@ -45986,13 +46738,13 @@ function d4() {
         engine,
         source: remote?.name || "Local",
         question: Jt ? void 0 : _e
-      }), i.speak && n.voice && xe.current.stream.buf && ze.say(xe.current.stream.buf, i);
+      }), xe.current.cfg.speak && n.voice && !xe.current.stream.json && xe.current.stream.buf && ze.say(xe.current.stream.buf, xe.current.cfg);
     } catch (Dn) {
       const ii = Dn.message.includes("Stopped") || Dn.message.includes("Cancelled");
       fi({
         content: ii ? "Stopped." : Dn.message.replace(/^.*?Error: /, ""),
         error: true,
-        setup: !ii && (Boolean(remote) || /ollama|qwen|model list/i.test(Dn.message))
+        setup: !ii && (modelCall && Boolean(remote) || /ollama|qwen|model list/i.test(Dn.message))
       }), rt?.kind === "write" && rt.text ? (pt(true), te(rt.text), fi({
         content: ii ? "Nothing was saved. Edit your text or cancel the note." : "Could not save the note. " + Dn.message.replace(/^.*?Error: /, ""),
         error: true
@@ -46016,7 +46768,7 @@ function d4() {
   }
   function ee(I) {
     if (_ && I !== "Fist") return;
-    I === "Thumbs up" && !ze.input && Ve(() => ln()), I === "Fist" && Ki(), I === "Victory" && Ve(() => Qi("play")), (I === "left" || I === "right") && Ii(rp[(rp.indexOf(p) + (I === "left" ? 1 : 2)) % 3]);
+    I === "Thumbs up" && !ze.input && Ve(() => ln()), I === "Fist" && Ki(), I === "Victory" && Ve(() => Qi("play")), (I === "left" || I === "right") && Ii(rp[(rp.indexOf(p) + (I === "right" ? 1 : 2)) % 3]);
   }
   function de(I) {
     const _e = xe.current;
@@ -46028,6 +46780,11 @@ function d4() {
     }
     if (I.event === "hide") {
       ze.stopMic(), Oe.stop();
+      return;
+    }
+    if (I.event === "stopTask") {
+      Ki();
+      tt("Task stopped.");
       return;
     }
     if (I.event === "offline") {
@@ -46069,10 +46826,6 @@ function d4() {
         d("Home"), te(I), tt("Check your note, then press Send.");
         return;
       }
-      if (!H && wy(I)) {
-        ci(I);
-        return;
-      }
       const _e = lm(I)[0];
       if ([
         "power",
@@ -46085,7 +46838,7 @@ function d4() {
         "toggleCam",
         "camera",
         "screen"
-      ].includes(_e) || parseKaiAction(I) || H) {
+      ].includes(_e) || !H && (wy(I) || planFastTask(I, { browserOpen, defaultEngine: browserEngineName() }) || shouldUseAgentPlanner(I)) || parseKaiAction(I) || H) {
         te(I), d("Home"), tt("Review the transcript and press Send to continue.");
         return;
       }
@@ -46103,37 +46856,40 @@ function d4() {
     } : ei,
     rows: O,
     weather: async () => {
-      et && i.internet && V({
-        place: et.place,
-        data: await vt("weather", { location: et.place })
-      });
+      if (!et || !i.internet) return;
+      const gen = weatherGen.current;
+      const place = et.place;
+      const data = await vt("weather", { location: place });
+      if (weatherGen.current === gen) V({ place, data });
     }
   }), ht.useEffect(() => {
     const I = window.kai.listen((Jt) => xe.current.streamEvent(Jt));
     Ve(li);
     const _e = setInterval(() => {
       nt(/* @__PURE__ */ new Date());
-      if (!xe.current.pollBusy && !document.hidden) {
+      pollTick.current++;
+      if (!xe.current.pollBusy && !document.hidden && pollTick.current % 2 === 0) {
         xe.current.pollBusy = true;
-        xe.current.poll().catch(() => {
+        xe.current.poll({ media: pollTick.current % 6 === 0 }).catch(() => {
         }).finally(() => {
           xe.current.pollBusy = false;
         });
       }
-      for (const Jt of xe.current.rows)
-        Jt.due && !Jt.done && Jt.due <= Date.now() && !Qe.current.has(Jt.id) && (Qe.current.add(Jt.id), tt(Jt.text), hn("notify", { text: Jt.text }), Ve(async () => {
-          try {
-            await ha({ ...Jt, done: true });
-            await Mi("Reminder due");
-          } finally {
-            setTimeout(() => Qe.current.delete(Jt.id), 3e3);
-          }
-        }));
+      const now = Date.now();
+      for (const Jt of xe.current.rows) {
+        if (!Jt.due || Jt.done || Jt.due > now) continue;
+        const retryAt = Qe.current.get(Jt.id);
+        if (retryAt && now < retryAt) continue;
+        Qe.current.set(Jt.id, now + 3e4), tt(Jt.text), hn("notify", { text: Jt.text }), Ve(async () => {
+          await ha({ ...Jt, done: true });
+          await Mi("Reminder due");
+        });
+      }
     }, 1e3), De = setInterval(() => ge(ds.level), 120), rt = setInterval(() => xe.current.verify().catch(() => {
     }), 3e4), pn = setInterval(() => xe.current.weather().catch(() => {
     }), 18e5), Qt = (Jt) => {
       if (document.querySelector("dialog[open]")) return;
-      Jt.key === "Escape" && (document.querySelector(".dialog") ? v("") : xe.current.busy && Ki()), Jt.key === "/" && !document.querySelector(".dialog") && !["TEXTAREA", "INPUT"].includes(Jt.target.tagName) && (Jt.preventDefault(), Ce(""), v("Commands"));
+      Jt.key === "Escape" && (document.querySelector(".dialog") ? v("") : xe.current.busy && Ki()), Jt.key === "/" && !Jt.ctrlKey && !Jt.metaKey && !Jt.altKey && !Jt.target.isContentEditable && !document.querySelector(".dialog") && !["TEXTAREA", "INPUT", "SELECT"].includes(Jt.target.tagName) && (Jt.preventDefault(), Ce(""), v("Commands"));
     };
     return window.addEventListener("keydown", Qt), () => {
       I(), [_e, De, rt, pn].forEach(clearInterval), window.removeEventListener("keydown", Qt);
@@ -46203,7 +46959,7 @@ function d4() {
     children: [
       re && !Ee ? L.jsx("canvas", {
         ref: (I) => {
-          I && (Oe.canvas = I);
+          Oe.canvas = I || null;
         }
       }) : L.jsxs("button", {
         onClick: () => re ? Be(false) : Ve(() => un()),
@@ -46366,6 +47122,11 @@ function d4() {
                   onClick: () => ft("General"),
                   children: "Notepad didn’t open? Choose its EXE"
                 }),
+                I.goals && /* @__PURE__ */ ht.createElement(TaskGoals, {
+                  goals: I.goals,
+                  running: Boolean(I.goalRunning),
+                  onStop: Ki
+                }),
                 I.setup && L.jsxs("button", {
                   className: "soft",
                   onClick: () => ft("AI & Vision"),
@@ -46375,6 +47136,12 @@ function d4() {
                   className: "soft",
                   onClick: () => Ve(async () => {
                     await vt("approve", { text: I.proposal });
+                    const noteCmd = wy(I.proposal), webCmd = !noteCmd && parseKaiAction(I.proposal);
+                    if (noteCmd || webCmd) {
+                      oe((rt) => rt.map((pn) => pn === I ? { ...pn, content: "Running approved command…", proposal: null } : pn));
+                      await ci(I.proposal);
+                      return;
+                    }
                     const De = await da(I.proposal);
                     oe(
                       (rt) => rt.map(
@@ -46390,7 +47157,7 @@ function d4() {
                 })
               ]
             },
-            _e
+            I.id || I.localKey || _e
           )
         )
       }),
@@ -46622,7 +47389,6 @@ function d4() {
       }),
       L.jsxs("div", {
         className: "contents",
-        key: b,
         children: [
           b === "General" && L.jsxs(L.Fragment, {
             children: [
@@ -46646,6 +47412,16 @@ function d4() {
                 "Minimize and close to tray",
                 "Use Quit Kai in the tray menu to exit."
               ),
+              St(
+                "inAppBrowser",
+                "Open web links inside Kai",
+                "Keep YouTube, searches, and sites inside Kai’s built-in browser panel.",
+                true
+              ),
+              at(
+                "Default built-in browser",
+                Dt("browserEngine", ["Google", "Edge (Bing)"], "Google")
+              ),
               at("Temperature", Dt("unit", ["°C", "°F"])),
               /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "About Kai", /* @__PURE__ */ ht.createElement("small", null, "Desktop companion")), /* @__PURE__ */ ht.createElement("small", null, "Version 1.2.0")),
               L.jsx("h3", { children: "Application paths" }),
@@ -46662,7 +47438,7 @@ function d4() {
                         className: "soft",
                         onClick: () => Ve(async () => {
                           const _e = await vt("choose", { name: I });
-                          e({ ...i, paths: _e });
+                          e((prev) => ({ ...prev, paths: _e }));
                         }),
                         children: "Choose EXE"
                       }),
@@ -46679,15 +47455,18 @@ function d4() {
               })
             ]
           }),
-          b === "AI & Vision" && /* @__PURE__ */ ht.createElement(
-            Connections,
-            {
-              key: services.unavailable ? "recovery" : "ready",
-              state: services,
-              onUpdate: updateServices,
-              busy: !!Q || !!Et?.id,
-              notify: tt,
-              local: L.jsxs(L.Fragment, {
+          /* @__PURE__ */ ht.createElement(
+            "div",
+            { hidden: b !== "AI & Vision" },
+            /* @__PURE__ */ ht.createElement(
+              Connections,
+              {
+                key: services.unavailable ? "recovery" : "ready",
+                state: services,
+                onUpdate: updateServices,
+                busy: !!Q || !!Et?.id,
+                notify: tt,
+                local: L.jsxs(L.Fragment, {
                 children: [
                   L.jsx("p", { children: o.detail || "Checking Ollama…" }),
                   !o.installed && o.alternative && L.jsxs("button", {
@@ -46727,9 +47506,17 @@ function d4() {
                       Kn.vram ? " · " + Kn.vram + " GB VRAM" : ""
                     ]
                   }),
-                  Kn?.ramGB < 20 && L.jsx("p", {
+                  Kn?.ramGB < 20 && L.jsxs("p", {
                     className: "warning",
-                    children: "The 3B model uses less memory. Try it if replies are slow."
+                    children: [
+                      "The 3B model uses less memory and responds much faster on CPU.",
+                      !Kn?.vram && Je === "qwen2.5vl:7b" && L.jsx("button", {
+                        className: "soft",
+                        style: { marginLeft: 10 },
+                        onClick: () => ti({ model: "qwen2.5vl:3b" }),
+                        children: "Switch to 3B"
+                      })
+                    ]
                   }),
                   at(
                     "1. Ollama",
@@ -46781,6 +47568,7 @@ function d4() {
                 ]
               })
             }
+          )
           ),
           b === "Voice" && L.jsxs(L.Fragment, {
             children: [
@@ -46932,7 +47720,12 @@ function d4() {
               St(
                 "internet",
                 "Weather and web",
-                "Open-Meteo receives city queries and coordinates. Links open in your browser after approval."
+                "Open-Meteo receives city queries and coordinates. Links open inside Kai Browser or externally."
+              ),
+              St(
+                "desktopControl",
+                "Screen task control",
+                "Optional: lets Kai click and type on external windows during a confirmed task. Press Esc anytime to abort."
               ),
               /* @__PURE__ */ ht.createElement("p", null, "Cloud AI is managed separately in AI models. Selecting a cloud provider sends it the messages you submit and recent replies for that model."),
               L.jsx("p", {
@@ -47047,7 +47840,7 @@ function d4() {
           _e
         )
       ),
-      et && L.jsxs(L.Fragment, {
+      et && Re && L.jsxs(L.Fragment, {
         children: [
           L.jsx("h3", { children: et.place.name }),
           L.jsxs("p", {
@@ -47076,7 +47869,7 @@ function d4() {
               L.jsx("button", {
                 className: "soft",
                 onClick: () => Ve(async () => {
-                  await vt("clearWeather"), V(null);
+                  weatherGen.current++, await vt("clearWeather"), V(null);
                 }),
                 children: "Forget city"
               })
@@ -47084,8 +47877,10 @@ function d4() {
           }),
           L.jsx("div", {
             className: "hours",
-            children: et.data.hourly.time.map(
-              (I, _e) => I >= Re.time ? L.jsxs(
+            children: (et.data.hourly?.time || []).map(
+              (I, _e) => I >= Re.time ? { time: I, idx: _e } : null
+            ).filter(Boolean).slice(0, 24).map(
+              ({ time: I, idx: _e }) => L.jsxs(
                 "span",
                 {
                   children: [
@@ -47096,7 +47891,7 @@ function d4() {
                   ]
                 },
                 I
-              ) : null
+              )
             )
           }),
           et.data.daily.time.map(
@@ -47265,7 +48060,28 @@ function d4() {
       }),
       L.jsx("button", { className: "primary", children: "Save memory" })
     ]
-  }), En = /* @__PURE__ */ ht.createElement("div", { className: "workspace" + (i.sidebar === false ? " solo" : "") }, At, !m && i.sidebar !== false && /* @__PURE__ */ ht.createElement("aside", { className: "companion" }, /* @__PURE__ */ ht.createElement(
+  }), En = /* @__PURE__ */ ht.createElement("div", { className: "workspace" + (browserOpen && !m ? " has-browser" + (browserExpanded ? " browser-expanded" : "") : i.sidebar === false ? " solo" : "") }, At, browserMounted && !m && /* @__PURE__ */ ht.createElement(KaiBrowser, {
+    open: browserOpen,
+    initialSrc: browserInitSrc,
+    engine: i.browserEngine || "Google",
+    expanded: browserExpanded,
+    taskNote: browserTaskNote,
+    webviewRef,
+    onReady: handleBrowserReady,
+    onUrlChange: (u) => { browserUrlRef.current = u; },
+    onToggleExpand: () => setBrowserExpanded((x2) => !x2),
+    onClose: () => setBrowserOpen(false),
+    onStopTask: Ki,
+    onSwitchEngine: () => {
+      const next = (i.browserEngine || "Google") === "Google" ? "Edge (Bing)" : "Google";
+      ti({ browserEngine: next });
+      tt("Default browser set to " + next);
+    },
+    onOpenExternal: (u) => Ve(() => openBrowserAction("webAction", {
+      url: normalizeWebInput(u, i.browserEngine || "Google"),
+      browser: (i.browserEngine || "Google") === "Edge (Bing)" ? "edge" : "chrome"
+    }))
+  }), !m && !browserOpen && i.sidebar !== false && /* @__PURE__ */ ht.createElement("aside", { className: "companion" }, /* @__PURE__ */ ht.createElement(
     Today,
     {
       date: Ut,
@@ -47285,7 +48101,7 @@ function d4() {
     },
     /* @__PURE__ */ ht.createElement(Glyph, { kind: "bell" }),
     " Reminder"
-  ), /* @__PURE__ */ ht.createElement("button", { onClick: () => dn("Appearance") }, /* @__PURE__ */ ht.createElement(Glyph, { kind: "paint" }), " Customize")), re && (_ !== "Settings" || b !== "Camera") && ut()), /* @__PURE__ */ ht.createElement("section", { className: "health panel" }, /* @__PURE__ */ ht.createElement("h3", null, "System vitals", /* @__PURE__ */ ht.createElement(
+  ), /* @__PURE__ */ ht.createElement("button", { onClick: () => Ve(() => ensureInAppBrowser()) }, /* @__PURE__ */ ht.createElement(Glyph, { kind: "cloud" }), " Browser"), /* @__PURE__ */ ht.createElement("button", { onClick: () => dn("Appearance") }, /* @__PURE__ */ ht.createElement(Glyph, { kind: "paint" }), " Customize")), re && (_ !== "Settings" || b !== "Camera") && ut()), /* @__PURE__ */ ht.createElement("section", { className: "health panel" }, /* @__PURE__ */ ht.createElement("h3", null, "System vitals", /* @__PURE__ */ ht.createElement(
     "button",
     {
       "aria-label": "Open diagnostics",
@@ -47392,6 +48208,14 @@ function d4() {
               }),
               !m && L.jsxs(L.Fragment, {
                 children: [
+                  L.jsx("button", {
+                    type: "button",
+                    className: "icon" + (browserOpen ? " active" : ""),
+                    title: browserOpen ? "Hide built-in browser" : "Open built-in browser",
+                    "aria-label": browserOpen ? "Hide built-in browser" : "Open built-in browser",
+                    onClick: () => browserOpen ? setBrowserOpen(false) : Ve(() => ensureInAppBrowser()),
+                    children: /* @__PURE__ */ ht.createElement(Glyph, { kind: "local" })
+                  }),
                   L.jsx(_n, {
                     icon: Md,
                     title: "Vision and attachments",
@@ -47565,7 +48389,7 @@ function d4() {
           draft: mailDraft,
           onClose: closeDraft,
           generate: writeMail,
-          modelLabel: remote ? remote.name + " · " + remote.model : "Local · " + Je,
+          modelLabel: remote ? remote.name + " · " + remote.model : "Local · " + displayModel,
           openGmail: async (fields) => {
             await openBrowserAction("gmailDraft", fields);
             tt("Gmail compose requested. Review and send in Gmail.");
@@ -47581,4 +48405,26 @@ function d4() {
     ]
   });
 }
-iM.createRoot(document.getElementById("root")).render(L.jsx(d4, {}));
+class KaiErrorBoundary extends ht.Component {
+  state = { error: null };
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return L.jsxs("div", {
+      className: "app dark",
+      style: { display: "grid", placeItems: "center", padding: 32, textAlign: "center" },
+      children: [
+        L.jsxs("div", {
+          children: [
+            L.jsx("h1", { children: "Kai hit an unexpected error." }),
+            L.jsx("p", { style: { margin: "12px 0 20px" }, children: String(this.state.error?.message || this.state.error) }),
+            L.jsx("button", { className: "primary", onClick: () => location.reload(), children: "Reload Kai" })
+          ]
+        })
+      ]
+    });
+  }
+}
+iM.createRoot(document.getElementById("root")).render(L.jsx(KaiErrorBoundary, { children: L.jsx(d4, {}) }));

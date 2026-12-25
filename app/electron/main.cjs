@@ -21,6 +21,10 @@ const { spawn, execFile } = require("node:child_process"),
 const exec = promisify(execFile);
 const { openNotepad } = require("./notepad.cjs");
 const { apps, webTarget, appName } = require("./policy.cjs");
+const { createInAppBrowser } = require("./inapp-browser.cjs");
+const inAppBrowser = createInAppBrowser();
+let taskScreenActive = false;
+let taskControlActive = false;
 const root = path.resolve(__dirname, ".."),
   home = path.join(process.env.LOCALAPPDATA || app.getPath("appData"), "Kai");
 const data = path.join(home, "config"),
@@ -224,6 +228,10 @@ async function locate(name) {
     (x) => x && path.isAbsolute(x) && /\.exe$/i.test(x) && fs.existsSync(x),
   );
   if (found) return found;
+  const nameTerms = [
+    name,
+    ...(name === "vs code" ? ["visual studio code", "vscode"] : []),
+  ];
   for (const base of [process.env.APPDATA, process.env.ProgramData].filter(
     Boolean,
   )) {
@@ -235,8 +243,18 @@ async function locate(name) {
       "Programs",
     );
     if (!fs.existsSync(dir)) continue;
-    for (const f of fs.readdirSync(dir, { recursive: true })) {
-      if (!f.endsWith(".lnk") || !path.basename(f).toLowerCase().includes(name))
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { recursive: true });
+    } catch {
+      continue;
+    }
+    for (const f of entries) {
+      const baseName = path.basename(f).toLowerCase();
+      if (
+        !baseName.endsWith(".lnk") ||
+        !nameTerms.some((term) => baseName.includes(term))
+      )
         continue;
       try {
         const t = shell.readShortcutLink(path.join(dir, f)).target;
@@ -308,6 +326,7 @@ const backend = new Set([
   "tts",
   "frame",
   "media",
+  "desktop",
 ]);
 async function route(op, a, id) {
   if (providerOps.has(op)) return connections.route(op, a, id);
@@ -338,6 +357,7 @@ async function route(op, a, id) {
       "power",
       "internet",
       "media",
+      "desktopControl",
     ]) {
       if (next[d] && !config[d])
         await confirm(
@@ -376,8 +396,67 @@ async function route(op, a, id) {
   if (op === "stt") requirePermission("microphone");
   if (op === "media" && a.action !== "get") requirePermission("media");
   if (op === "weather") requirePermission("internet");
+  if (op === "desktop") {
+    requirePermission("desktopControl");
+    if (!taskControlActive)
+      throw Error("Confirm this screen task before Kai controls mouse or keyboard.");
+  }
   if (backend.has(op)) return rpc(op, a, id);
   switch (op) {
+    case "inapp":
+      requirePermission("internet");
+      return inAppBrowser.handle(a);
+    case "taskStart": {
+      if (a?.screen) requirePermission("screen");
+      if (a?.control) requirePermission("desktopControl");
+      if (a?.screen || a?.control) {
+        await confirm(
+          a?.control
+            ? "Allow Kai to inspect and control your screen for this task?"
+            : "Allow Kai to inspect your screen for this task?",
+          String(a?.goal || "").slice(0, 300) +
+            "\n\nPress Escape or Stop at any time to abort immediately.",
+        );
+      }
+      taskScreenActive = Boolean(a?.screen);
+      taskControlActive = Boolean(a?.control);
+      if (taskControlActive) {
+        try {
+          globalShortcut.unregister("Escape");
+          globalShortcut.register("Escape", () => {
+            taskScreenActive = false;
+            taskControlActive = false;
+            try {
+              globalShortcut.unregister("Escape");
+            } catch {}
+            post({ event: "stopTask" });
+          });
+        } catch {}
+      }
+      return { screen: taskScreenActive, control: taskControlActive };
+    }
+    case "taskEnd":
+      taskScreenActive = false;
+      taskControlActive = false;
+      try {
+        globalShortcut.unregister("Escape");
+      } catch {}
+      return true;
+    case "screenTask": {
+      requirePermission("screen");
+      if (!taskScreenActive)
+        throw Error("Confirm this screen task before capturing the display.");
+      const primary = screen.getPrimaryDisplay();
+      const list = await desktopCapturer.getSources({
+        types: ["screen"],
+        thumbnailSize: { width: 1280, height: 1280 },
+      });
+      const src =
+        list.find((x) => x.display_id === String(primary.id)) ||
+        (list.length === 1 ? list[0] : null);
+      if (!src || src.thumbnail.isEmpty()) throw Error("Display unavailable.");
+      return src.thumbnail.toJPEG(72).toString("base64");
+    }
     case "copy":
       if (typeof a.text !== "string" || a.text.length > 1000000)
         throw Error("Cannot copy this reply.");
@@ -482,14 +561,30 @@ async function route(op, a, id) {
       });
       if (!r.canceled && /\.exe$/i.test(r.filePaths[0])) {
         await confirm("Use this executable for " + name + "?", r.filePaths[0]);
-        config.paths = { ...config.paths, [name]: r.filePaths[0] };
-        await rpc("config", config);
+        const next = {
+          ...config,
+          paths: { ...(config.paths || {}), [name]: r.filePaths[0] },
+        };
+        await rpc("config", next);
+        config = next;
       }
       return config.paths || {};
     }
     case "ollama": {
-      const f = path.join(local, "Programs", "Ollama", "ollama.exe");
-      if (win && fs.existsSync(f)) {
+      const candidates = [
+        path.join(local, "Programs", "Ollama", "ollama.exe"),
+        process.env.ProgramFiles
+          ? path.join(process.env.ProgramFiles, "Ollama", "ollama.exe")
+          : "",
+        ...(process.env.PATH || "")
+          .split(path.delimiter)
+          .filter(Boolean)
+          .map((dir) => path.join(dir, "ollama.exe")),
+      ];
+      const f = candidates.find(
+        (candidate) => candidate && fs.existsSync(candidate),
+      );
+      if (win && f) {
         if (a.auto && (testing || config.autoOllama === false)) return false;
         const child = spawn(f, ["serve"], {
           detached: true,
@@ -601,6 +696,41 @@ else {
       fs.mkdirSync(data, { recursive: true });
       fs.mkdirSync(logs, { recursive: true });
       boot();
+      const browserSession = session.fromPartition("persist:kai-browser");
+      const rawUA = browserSession.getUserAgent();
+      browserSession.setUserAgent(
+        rawUA
+          .replace(/\s*Electron\/[^\s]+/i, "")
+          .replace(/\s*kai-companion\/[^\s]+/i, "")
+          .replace(/\s*Kai\/[^\s]+/i, ""),
+      );
+      browserSession.setPermissionRequestHandler(
+        (_sender, permission, cb) => {
+          cb(permission === "fullscreen");
+        },
+      );
+      browserSession.setPermissionCheckHandler(
+        (_sender, permission) => permission === "fullscreen",
+      );
+      app.on("web-contents-created", (_event, contents) => {
+        if (contents.getType() !== "webview") return;
+        inAppBrowser.setWebview(contents);
+        contents.setWindowOpenHandler(({ url }) => {
+          try {
+            const safe = webTarget(url);
+            contents.loadURL(safe);
+          } catch {}
+          return { action: "deny" };
+        });
+        contents.on("will-navigate", (ev, url) => {
+          if (url === "about:blank") return;
+          try {
+            webTarget(url);
+          } catch {
+            ev.preventDefault();
+          }
+        });
+      });
       window = new BrowserWindow({
         width: 1220,
         height: 825,
@@ -614,6 +744,7 @@ else {
           sandbox: true,
           contextIsolation: true,
           nodeIntegration: false,
+          webviewTag: true,
           backgroundThrottling: true,
           preload: path.join(__dirname, "preload.cjs"),
         },
@@ -621,6 +752,24 @@ else {
       const wc = window.webContents;
       wc.setWindowOpenHandler(() => ({ action: "deny" }));
       wc.on("will-navigate", (e) => e.preventDefault());
+      wc.on("will-attach-webview", (event, webPreferences, params) => {
+        delete webPreferences.preload;
+        delete webPreferences.preloadURL;
+        webPreferences.nodeIntegration = false;
+        webPreferences.contextIsolation = true;
+        webPreferences.sandbox = true;
+        webPreferences.webSecurity = true;
+        webPreferences.allowRunningInsecureContent = false;
+        webPreferences.partition = "persist:kai-browser";
+        const src = String(params.src || "about:blank");
+        if (src !== "about:blank") {
+          try {
+            params.src = webTarget(src);
+          } catch {
+            event.preventDefault();
+          }
+        }
+      });
       session.defaultSession.setPermissionRequestHandler(
         (sender, permission, cb, details) => {
           cb(

@@ -15,15 +15,26 @@ def validate(row):
     text = row.get("text")
     if not isinstance(text, str) or not text.strip() or len(text) > 6000:
         raise ValueError("Use 1–6000 characters.")
-    due = row.get("due") or 0
+    raw_due = row.get("due")
+    if isinstance(raw_due, bool):
+        raise ValueError("Invalid date.")
+    due = raw_due or 0
     if type(due) not in (float, int) or not 0 <= due < 32503680000000:
         raise ValueError("Invalid date.")
+    pin = row.get("pin", False)
+    done = row.get("done", False)
+    if pin is None:
+        pin = False
+    if done is None:
+        done = False
+    if not isinstance(pin, bool) or not isinstance(done, bool):
+        raise ValueError("Invalid memory flag.")
     return dict(
         text=text.strip(),
         kind=row["kind"],
         due=int(due),
-        pin=bool(row.get("pin")),
-        done=bool(row.get("done")),
+        pin=pin,
+        done=done,
     )
 
 

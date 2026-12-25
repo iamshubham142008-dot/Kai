@@ -26,7 +26,7 @@ OPS = {
 def math_answer(s):
     if not isinstance(s, str) or len(s) > 80:
         return
-    s = s.strip()
+    s = re.sub(r"[?!]+$", "", s.strip()).strip()
     match = re.fullmatch(
         r"(-?\d+(?:\.\d+)?)\s*(km|mi|kg|lb|cm|in|c|f)\s+(?:to|in)\s+(km|mi|kg|lb|cm|in|c|f)",
         s.lower(),
@@ -44,7 +44,8 @@ def math_answer(s):
                 return f"{float(n) * k + z:.5g} {b}"
             if (a, b) == (dst, src):
                 return f"{(float(n) - z) / k:.5g} {b}"
-    if not re.fullmatch(r"[\d\s.+*/%()-]+", s):
+        return
+    if not re.fullmatch(r"[\d\s.+*/%()eE-]+", s):
         return
 
     def calc(node):
@@ -59,14 +60,17 @@ def math_answer(s):
         raise ValueError()
 
     try:
-        result = calc(ast.parse(s, mode="eval").body)
+        tree = ast.parse(s, mode="eval").body
+        if not any(isinstance(node, ast.BinOp) for node in ast.walk(tree)):
+            return
+        result = calc(tree)
         if math.isfinite(result):
             return f"{result:.10g}"
     except (ArithmeticError, SyntaxError, ValueError):
         pass
 
 
-def compress(data):
+def compress(data, max_dim=1344, quality=86):
     if len(data) > 16_000_000:
         raise ValueError("Image too large.")
     try:
@@ -77,9 +81,9 @@ def compress(data):
         with Image.open(io.BytesIO(raw)) as im:
             if im.width * im.height > 25000000:
                 raise ValueError("Image exceeds 25 megapixels.")
-            im.thumbnail((1344, 1344))
+            im.thumbnail((max_dim, max_dim))
             buf = io.BytesIO()
-            ImageOps.exif_transpose(im).convert("RGB").save(buf, "JPEG", quality=86)
+            ImageOps.exif_transpose(im).convert("RGB").save(buf, "JPEG", quality=quality)
             return base64.b64encode(buf.getvalue()).decode()
     except Image.DecompressionBombError as exc:
         raise ValueError("Image exceeds 25 megapixels.") from exc
@@ -89,6 +93,8 @@ def compress(data):
 
 ALIAS = "qwen2.5vl:latest"
 OFFLINE = "Kai cannot reach Ollama on this PC (127.0.0.1:11434). Start Ollama in AI models, then retry."
+_STATUS_CACHE = {}
+_STATUS_TTL = 15.0
 
 
 def resolve(model, tags):
@@ -105,9 +111,14 @@ def resolve(model, tags):
     return None
 
 
-async def status(model):
+async def status(model, use_cache=False):
     if model not in MODELS:
         raise ValueError("Unsupported model")
+    now = time.monotonic()
+    if use_cache:
+        cached = _STATUS_CACHE.get(model)
+        if cached and now - cached[0] < _STATUS_TTL and cached[1].get("installed"):
+            return cached[1]
     try:
         async with httpx.AsyncClient(trust_env=False, timeout=5) as client:
             data = (await client.get(HOST + "/api/tags")).raise_for_status().json()
@@ -127,13 +138,15 @@ async def status(model):
         )
         if not actual and other:
             detail = f"{model} is missing. Switch to the installed {other} or download {model}."
-        return dict(
+        result = dict(
             online=True,
             installed=bool(actual),
             resolved=actual,
             alternative=other,
             detail=detail,
         )
+        _STATUS_CACHE[model] = (now, result)
+        return result
     except httpx.TimeoutException:
         detail = "Ollama did not return its model list in 5 seconds. Wait for startup or restart Ollama."
     except httpx.HTTPStatusError as exc:
@@ -142,6 +155,7 @@ async def status(model):
         detail = OFFLINE
     except (TypeError, ValueError):
         detail = "Unexpected model list on port 11434. Check that the official Ollama service is running."
+    _STATUS_CACHE.pop(model, None)
     return dict(online=False, installed=False, detail=detail)
 
 
@@ -172,10 +186,10 @@ def model_error(message, code=0):
 
 
 async def answer(op, args, store, hardware, emit):
-    """Recheck immediately. A previous offline state never blocks a recovered server."""
+    """Recheck immediately on probes, cache briefly during active chat/task turns."""
     model = args.get("model", MODELS[0])
     start = time.monotonic()
-    state = await status(model)
+    state = await status(model, use_cache=(op == "chat"))
     if not state["installed"]:
         raise ValueError(state["detail"])
     if op == "probe":
@@ -199,13 +213,33 @@ async def stream(op, p, store, hardware, emit, actual=None):
     if actual is not None and resolve(model, {actual}) != actual:
         raise ValueError("Unsupported model alias")
     payload = {"model": actual or model, "stream": True}
+    tasking = False
     if op == "chat":
         suggesting = p.get("suggest") is True
+        tasking = p.get("task") is True
         if suggesting and p.get("image"):
             raise ValueError("Command suggestions accept typed requests only.")
-        if suggesting:
+        if tasking:
+            system = (
+                "You are Kai's fast JSON task planner. Return ONLY one valid JSON object matching the schema requested in the user prompt. "
+                "Do not add markdown fences or explanations. Never claim an action already executed."
+            )
+            if p.get("task_mode") == "plan":
+                payload["format"] = {
+                    "type": "object",
+                    "properties": {
+                        "mode": {"type": "string", "enum": ["browser", "screen", "chat"]},
+                        "goals": {"type": "array", "items": {"type": "string"}},
+                        "startUrl": {"type": "string"},
+                    },
+                    "required": ["mode", "goals", "startUrl"],
+                    "additionalProperties": False,
+                }
+            else:
+                payload["format"] = "json"
+        elif suggesting:
             system = """Translate the user's explicit desktop request into one of these commands.
-Supported commands: open Calculator, open Chrome, open VS Code, open Spotify, open Terminal, open Notepad, play, next, previous, mute, volume 40, time, date, weather, vitals, /note TEXT, /timer 5m, /reminder 30m TEXT, /memory, /screen, /camera, /listen, search TEXT.
+Supported commands: open Calculator, open Chrome, open Edge, open Firefox, open VS Code, open Spotify, open Discord, open Explorer, open Terminal, open Notepad, open Notepad and write TEXT, open YouTube in Chrome, open Gmail, write an email, search YouTube for TEXT, search Spotify for TEXT, play, next, previous, mute, volume 40, time, date, weather, vitals, /note TEXT, /timer 5m, /reminder 30m TEXT, /memory, /screen, /camera, /listen, search TEXT.
 Return one JSON object with a single action string. If nothing matches, return an empty action. You cannot execute actions."""
             payload["format"] = {
                 "type": "object",
@@ -230,21 +264,30 @@ Kai's app handles approved commands separately. You only write text. Never claim
                 if memory:
                     system += "\nSaved reference notes: " + json.dumps(memory)
         messages = [dict(role="system", content=system)]
-        if not suggesting:
+        if not suggesting and not tasking:
             for m in p.get("history", [])[-6:]:
                 if m["role"] in ("user", "assistant"):
                     messages.append(dict(role=m["role"], content=m["content"][:600]))
         msg = dict(role="user", content=p["text"][:6000])
         if p.get("image"):
-            msg["images"] = [await asyncio.to_thread(compress, p["image"])]
+            max_dim, quality = (1120, 72) if (tasking or p.get("fast_image")) else (1344, 86)
+            msg["images"] = [
+                await asyncio.to_thread(compress, p["image"], max_dim, quality)
+            ]
         low = hardware["ramGB"] < 20 or 0 < hardware["vram"] < 6
         payload.update(
             messages=messages + [msg],
-            keep_alive="1m" if low else "8m",
+            keep_alive="10m" if low else "15m",
             options={
-                "num_ctx": 4096 if low else 8192,
-                "num_predict": 12 if p.get("probe") else 128 if suggesting else 1024,
-                "temperature": 0 if suggesting or p.get("probe") else 0.5,
+                "num_ctx": 2048 if tasking else (3072 if low else 6144),
+                "num_predict": 12
+                if p.get("probe")
+                else 260
+                if tasking
+                else 128
+                if suggesting
+                else 1024,
+                "temperature": 0 if (suggesting or tasking or p.get("probe")) else 0.5,
             },
         )
     try:
@@ -252,7 +295,7 @@ Kai's app handles approved commands separately. You only write text. Never claim
             timeout=httpx.Timeout(120, connect=5), trust_env=False
         ) as client:
             async with asyncio.timeout(240 if op == "chat" else None):
-                if op != "chat" or suggesting:
+                if op != "chat" or suggesting or tasking:
                     return await consume(client, op, payload, emit)
                 return await conversation(client, payload, emit)
     except (httpx.TimeoutException, TimeoutError) as e:

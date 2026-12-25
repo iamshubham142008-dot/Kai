@@ -21,11 +21,14 @@ function readKaiDraft(text) {
     }
   }
 
-  const subjectHeader = /^\s*(?:#{1,6}\s+)?\*{0,2}Subject\*{0,2}\s*:\*{0,2}\s*(.*?)\s*\*{0,2}\s*$/i;
+  const subjectHeader = /^\s*(?:#{1,6}\s+)?(\*{0,2})Subject\*{0,2}\s*:\*{0,2}\s*(.*?)\s*$/i;
   const bodyHeader = /^\s*(?:#{1,6}\s+)?\*{0,2}(?:Body|Message)\*{0,2}\s*:\*{0,2}[ \t]*/i;
   const lines = unwrapped.split("\n");
-  const headerIndex = lines.slice(0, 5).findIndex((line) => subjectHeader.test(line));
-  const subject = headerIndex < 0 ? "" : lines[headerIndex].match(subjectHeader)[1];
+  const headerIndex = lines.slice(0, 10).findIndex((line) => subjectHeader.test(line));
+  const match = headerIndex < 0 ? null : lines[headerIndex].match(subjectHeader);
+  let subject = match ? match[2].trim() : "";
+  if (match && match[1] === "**" && subject.endsWith("**")) subject = subject.slice(0, -2).trim();
+  else if (/^\*\*[^*]+\*\*$/.test(subject)) subject = subject.slice(2, -2).trim();
   const body = lines.slice(headerIndex + 1).join("\n").replace(bodyHeader, "").trim();
   if (!body) throw Error("Kai returned a draft without a message. Try again or write it here.");
   return { subject, body };

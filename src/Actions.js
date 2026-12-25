@@ -62,7 +62,7 @@ function kaiWebAddress(value) {
   }
 }
 
-const kaiDraftField = /(?:^|(?:\s*[,;]\s*|\s+)(?:and\s+)?)(?:(?<subject>(?:with\s+(?:the\s+)?)?subject(?:\s+line)?)|(?<body>saying|that\s+says|with\s+(?:the\s+)?(?:body|message)|body|message(?=\s*:))|(?<goal>about|regarding|asking|telling|requesting|inviting|reminding|thanking|explaining|to\s+(?:ask|tell|request|invite|remind|thank|explain)))(?:\s*:\s*|\s+|$)/gi
+const kaiDraftField = /(?:^|(?:\s*[,;]\s*|\s+)(?:and\s+)?)(?:(?<subject>(?:with\s+(?:the\s+)?)?subject(?:\s+line)?)|(?<body>saying|that\s+says|with\s+(?:the\s+)?(?:body|message)|body|(?<=\band\s+|[,;]\s*)message|message(?=\s*:))|(?<goal>about|regarding|asking|telling|requesting|inviting|reminding|thanking|explaining|to\s+(?:ask|tell|request|invite|remind|thank|explain)))(?:\s*:\s*|\s+|$)/gi
 const kaiGmailDraftLead = new RegExp(`^(?:open|launch)\\s+(?:gmail|google\\s+mail)(?:\\s+(?:on|in|using|with)\\s+(${kaiBrowserNames}))?(?:,\\s*(?:then\\s+)?|\\s+(?:and(?:\\s+then)?|then)\\s+)([\\s\\S]+)$`, 'i')
 const kaiEmailLead = new RegExp(`^(?:(?:draft|compose|write|prepare)\\s+(?:me\\s+)?(?:an?\\s+)?(e-?mail|message|draft)|(e-?mail))\\b(?:\\s+(?:in|on)\\s+(gmail)\\b)?(?:\\s+(?:on|in|using|with)\\s+(${kaiBrowserNames}))?(?:\\s+([\\s\\S]+)|[.!?]*)$`, 'i')
 
@@ -125,7 +125,7 @@ function kaiDraftAction(command, browser) {
       if (next) value = value.slice(next.index + next[0].length).trim()
       field = next
     }
-    if (field && (!value || kaiHasAnotherAction(value))) return null
+    if (field && (!value || (!field.groups.body && kaiHasAnotherAction(value)))) return null
     if (field?.groups.body) body = kaiUnquote(value)
     if (field?.groups.goal) {
       const audience = name ? ` to ${name}` : ''
@@ -141,7 +141,12 @@ function kaiSearchAction(engine, value, browser) {
   const query = kaiUnquote(term)
   if (!query.trim()) return null
   const site = engine.toLowerCase().replace(/\s+/g, '')
-  if (site === 'spotify') return browser ? null : { kind: 'spotify', query, play: false }
+  if (site === 'spotify') {
+    if (!browser) return { kind: 'spotify', query, play: false }
+    if (/^\.{1,2}$/.test(query.trim())) return null
+    const url = new URL('https://open.spotify.com/search/' + encodeURIComponent(query.trim()))
+    return url.href.length <= 2048 ? { kind: 'web', url: url.href, browser, label: 'Spotify' } : null
+  }
   const youtube = site === 'youtube'
   const url = new URL(youtube ? 'https://www.youtube.com/results' : 'https://www.google.com/search')
   url.searchParams.set(youtube ? 'search_query' : 'q', query)

@@ -82,6 +82,7 @@ function createConnections({ data, safeStorage, cloud, post, confirm }) {
         name: provider.name,
         model: state.providers[provider.id]?.model ?? provider.model,
         models: [...provider.models],
+        textOnly: [...(provider.textOnly || [])],
         vision: provider.vision,
         hasKey: Object.hasOwn(state.providers, provider.id),
       })),
@@ -168,6 +169,12 @@ function createConnections({ data, safeStorage, cloud, post, confirm }) {
       case 'providerSave': {
         const model = args.model ?? record?.model ?? provider.model
         if (!validModel(model)) throw Error('Enter a valid model ID.')
+        if (
+          provider.id === 'gemini' &&
+          !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,199}$/.test(model)
+        ) {
+          throw Error('Enter a Gemini model ID without slashes or "models/".')
+        }
         const key = inputKey(args.key)
         if (!key && !record)
           throw Error(`Enter an API key for ${provider.name}.`)
@@ -213,7 +220,7 @@ function createConnections({ data, safeStorage, cloud, post, confirm }) {
             'Choose the active cloud provider and model in Connections.',
           )
         }
-        const { text = '', image, history } = args
+        const { text = '', image, history, draft, task, skipConfirm } = args
         if (
           typeof text !== 'string' ||
           (image != null && typeof image !== 'string') ||
@@ -222,10 +229,13 @@ function createConnections({ data, safeStorage, cloud, post, confirm }) {
         ) {
           throw Error('Enter a message or attach an image.')
         }
-        if (image && !provider.vision)
-          throw Error(`${provider.name} does not support images in Kai.`)
+        if (
+          image &&
+          (!provider.vision || provider.textOnly?.includes(record.model))
+        )
+          throw Error('Choose a model that accepts images.')
         return run(op, id, provider.id, async (signal) => {
-          if (image) {
+          if (image && !(task === true && skipConfirm === true)) {
             const approved = await confirm(
               `Send this image to ${provider.name}?`,
               `Kai will upload the image with your message and recent chat context to ${provider.name}.`,
@@ -238,7 +248,7 @@ function createConnections({ data, safeStorage, cloud, post, confirm }) {
             provider.id,
             key,
             record.model,
-            { text, image, history },
+            { text, image, history, draft: draft === true, task: task === true },
             signal,
             (delta) => {
               if (!signal.aborted) post({ id, delta })

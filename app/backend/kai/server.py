@@ -77,11 +77,20 @@ async def main():
         elif op == "delete":
             db.delete(p["id"])
         elif op == "stats":
-            return devices.stats(folder)
+            return await asyncio.to_thread(devices.stats, folder)
         elif op == "math":
             return brain.math_answer(p["text"])
         elif op == "media":
             return devices.media(p["action"], p.get("value"))
+        elif op == "desktop":
+            return devices.desktop(
+                p.get("action"),
+                p.get("x", 0.5),
+                p.get("y", 0.5),
+                p.get("text", ""),
+                p.get("key", ""),
+                p.get("direction", "down"),
+            )
         elif op == "verify":
             return await brain.status(p["model"])
         elif op in ("chat", "probe"):
@@ -121,11 +130,15 @@ async def main():
                 # On Windows, inheriting the active RPC input pipe can hang startup.
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             try:
                 stdout, _ = await asyncio.wait_for(proc.communicate(), 60)
-                result = json.loads(stdout)
+                lines = [ln for ln in stdout.decode("utf-8", errors="ignore").splitlines() if ln.strip()]
+                if not lines:
+                    raise ValueError("Diagnostics returned no output.")
+                result = json.loads(lines[-1])
             finally:
                 if proc.returncode is None:
                     try:
@@ -134,7 +147,7 @@ async def main():
                         pass
                     await proc.wait()
             result["Database"] = db.db.execute("PRAGMA quick_check").fetchone()[0]
-            result["Voice files"] = "Installed" if devices.ready(voice) else "Missing"
+            result["Voice files"] = await asyncio.to_thread(devices.verify_files, voice)
             result["Hand model"] = (
                 "Installed"
                 if Path(__file__).with_name("hand.task").is_file()
@@ -188,9 +201,9 @@ async def main():
 
 
 if __name__ == "__main__":
-    if "hands" in sys.argv:
+    if sys.argv[1:2] == ["hands"]:
         devices.hands()
-    elif "check" in sys.argv:
+    elif sys.argv[1:2] == ["check"]:
         print(json.dumps(diagnostics()))
     else:
         asyncio.run(main())

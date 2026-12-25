@@ -170,8 +170,10 @@ test('provider directory exposes only stable public metadata', () => {
       'name',
       'model',
       'models',
+      'textOnly',
       'vision',
     ])
+    assert.ok(Array.isArray(item.textOnly))
     assert.equal(item.model, item.models[0])
     assert.equal(typeof item.vision, 'boolean')
   }

@@ -29,6 +29,13 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir 'Install
 
 **Already using Kai 1.0.x or 1.1.0?** Quit Kai from the tray. Download the [smaller update](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.2.0/Kai-1.2.0-Update.zip), extract it and run `Install-Kai.ps1`. It keeps the previous app files for recovery. If General already shows 1.2.0, you are current.
 
+## Built-in browser, task planner & speed updates
+
+- **Built-in browser** — websites, searches, YouTube, and Spotify open right inside Kai's split-view sandboxed Chromium browser (`persist:kai-browser`), with Back/Forward/Reload/Home, address & search bar, Google / Edge (Bing) default engine switcher, Expand, external-browser handoff, and Hide (audio keeps playing when hidden or switching tabs).
+- **Goal-based task runner** — requests like `open yt and play any weeknd song` run via the 0 ms fast-path planner and show a live goal checklist card right in chat; multi-step web or screen requests (e.g. `open wikipedia and search for Mars and summarize it`, `/do ...`) use the compact JSON planner (`task: true`) with **Stop** and **`Esc`** abort controls.
+- **Optional external screen control** — **Settings → Privacy → Screen task control** (off by default) enables confirmed Windows click/type/key steps for tasks outside the built-in browser. Password fields, CAPTCHAs, and checkout/delete clicks stay protected.
+- **Faster local AI & bug fixes** — increased Ollama `keep_alive` (`10m` / `15m`), added 15 s status caching and strict JSON planning schemas for `qwen2.5vl:3b`, added a 1-click **Switch to 3B** tip on <20 GB RAM systems without NVIDIA VRAM, fixed cloud email `draft` mode, text-only model image pre-checks, hand-tracking timeout cleanup, reminder backoff, TTS cleanup/chunking, command parser bugs, and added a React Error Boundary.
+
 ## Ask Kai to open sites or draft an email
 
 - **Open YouTube in Chrome** — type `open youtube on google chrome`. Review the destination and allow the launch. Try `search YouTube for watercolor tutorials` or `open Gmail in Edge` too.

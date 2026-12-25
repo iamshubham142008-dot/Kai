@@ -269,7 +269,7 @@ function Connections({ state, onUpdate, busy, local, notify }) {
                             "The key worked, but no chat models were listed. Enter the model ID manually.",
                           );
                         setModels(result);
-                        if (!result.includes(model)) setModel("");
+                        if (!model.trim()) setModel(result[0] || "");
                       },
                       "Models loaded.",
                     )

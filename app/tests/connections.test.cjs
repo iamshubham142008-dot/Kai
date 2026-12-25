@@ -72,7 +72,7 @@ test('starts local and uses protected storage for an explicitly saved connection
   const { route, options, network, encrypted, file } = fixture(t)
   assert.deepEqual(await route('providers'), {
     active: 'local',
-    providers: providers.map((provider) => ({ ...provider, hasKey: false })),
+    providers: providers.map((provider) => ({ ...provider, textOnly: [], hasKey: false })),
   })
   assert.equal(fs.existsSync(file), false)
   assert.equal(
@@ -160,7 +160,7 @@ test('chat validates the active provider and model and streams deltas with its r
       provider: 'one',
       credential: key,
       model: 'one-chat',
-      args: { text: 'Prompt', image: undefined, history },
+      args: { text: 'Prompt', image: undefined, history, draft: false, task: false },
     },
   ])
 })
@@ -175,7 +175,7 @@ test('each image request waits for native approval and respects unsupported visi
   await route('providerSave', { provider: 'two', key })
   await assert.rejects(
     route('cloudChat', { provider: 'two', model: 'two-chat', image }),
-    /does not support images/,
+    /model that accepts images/,
   )
   assert.equal(decisions.length, 0)
 

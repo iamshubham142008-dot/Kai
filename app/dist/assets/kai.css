@@ -2284,6 +2284,9 @@ textarea,
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 9px;
 }
+.tool-grid button:last-child:nth-child(odd) {
+  grid-column: span 2;
+}
 .tool-grid button {
   background: var(--stone);
   border: 1px solid transparent;
@@ -2545,6 +2548,9 @@ progress {
   font-weight: 580;
   max-width: min(82%, 570px);
 }
+.toast:active:not(:disabled) {
+  transform: translate(-50%) scale(0.965);
+}
 .toast:hover {
   color: var(--bg);
 }
@@ -2757,6 +2763,29 @@ progress {
 }
 .compact .brand img {
   width: 24px;
+}
+@media (max-width: 360px) {
+  .app.compact > header {
+    padding-inline: 6px;
+    gap: 3px;
+  }
+  .compact .brand {
+    font-size: 0;
+    gap: 0;
+    margin: 0;
+  }
+  .compact .engine {
+    max-width: 36vw;
+    padding: 4px 6px;
+  }
+  .compact .window {
+    padding-left: 3px;
+    gap: 0;
+  }
+  .compact .window .icon {
+    width: 24px;
+    height: 24px;
+  }
 }
 .compact .center {
   padding: 0 10px 9px;
@@ -3082,6 +3111,226 @@ progress {
   height: 16px;
 }
 
+.kai-goals {
+  margin-top: 8px;
+  padding: 11px 13px;
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--stone) 72%, var(--panel));
+  display: grid;
+  gap: 8px;
+}
+.kai-goals__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.kai-goals__head strong {
+  color: var(--ink);
+  font-size: 12.5px;
+}
+.kai-goals__head small {
+  margin-left: auto;
+}
+.kai-goals__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #5ecbab;
+  flex: none;
+}
+.kai-goals.is-running .kai-goals__dot,
+.kai-browser__agent .kai-goals__dot {
+  background: var(--blue);
+  animation: kaiPulse 1.1s ease-in-out infinite;
+}
+@keyframes kaiPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.8); }
+}
+.kai-goals__stop,
+.kai-browser__agent button,
+.kai-browser__error button {
+  padding: 3px 9px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  background: color-mix(in srgb, #e56a75 18%, var(--panel));
+  color: #ffb0b8;
+  border: 1px solid color-mix(in srgb, #e56a75 35%, var(--line));
+}
+.light :is(.kai-goals__stop, .kai-browser__agent button, .kai-browser__error button) {
+  color: #9b2632;
+}
+.kai-goals__list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+.kai-goals__list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.kai-goals__list li.is-active {
+  color: var(--ink);
+}
+.kai-goals__list li.is-done {
+  color: var(--ink);
+  opacity: 0.85;
+}
+.kai-goals__list li.is-error {
+  color: #ff9c89;
+}
+.kai-goals__mark {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  flex: none;
+  display: grid;
+  place-items: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: var(--stone);
+  border: 1px solid var(--line);
+  margin-top: 1px;
+}
+.kai-goals__list li.is-active .kai-goals__mark {
+  border-color: var(--blue);
+  color: var(--blue);
+  background: var(--soft);
+}
+.kai-goals__list li.is-done .kai-goals__mark {
+  border-color: #4fb895;
+  color: #4fb895;
+  background: color-mix(in srgb, #4fb895 14%, transparent);
+}
+.kai-goals__list li.is-error .kai-goals__mark {
+  border-color: #e56a75;
+  color: #e56a75;
+}
+.workspace.has-browser {
+  grid-template-columns: minmax(310px, 0.72fr) minmax(0, 1.28fr);
+  padding: 12px 14px 12px 0;
+  gap: 12px;
+}
+.workspace.has-browser.browser-expanded {
+  grid-template-columns: minmax(270px, 0.38fr) minmax(0, 1.62fr);
+}
+.workspace.has-browser .center {
+  padding-inline: 18px;
+  padding-bottom: 14px;
+}
+.workspace.has-browser .stage {
+  max-height: 82px;
+}
+.kai-browser {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--panel);
+  box-shadow: 0 10px 30px #00000024;
+}
+.kai-browser[hidden] {
+  display: none !important;
+}
+.kai-browser__bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--stone) 55%, var(--panel));
+  flex: none;
+}
+.kai-browser__bar .icon {
+  width: 29px;
+  height: 29px;
+}
+.kai-browser__bar .icon svg {
+  width: 15px;
+  height: 15px;
+}
+.kai-browser__url {
+  flex: 1;
+  min-width: 0;
+  margin-inline: 3px;
+}
+.kai-browser__url input {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  border-radius: 9px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  outline: none;
+}
+.kai-browser__url input:focus {
+  border-color: var(--blue);
+}
+.kai-browser__engine {
+  padding: 5px 9px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  background: var(--soft);
+  color: var(--blue);
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+.kai-browser__agent,
+.kai-browser__error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--soft) 65%, var(--panel));
+  flex: none;
+}
+.kai-browser__agent > span:nth-child(2),
+.kai-browser__error > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kai-browser__error {
+  background: color-mix(in srgb, #e56a75 14%, var(--panel));
+  color: #ffb0b8;
+}
+.light .kai-browser__error {
+  color: #9b2632;
+}
+.kai-browser__view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  background: #fff;
+}
+.kai-browser__view webview {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+@media (max-width: 900px) {
+  .workspace.has-browser {
+    grid-template-columns: 1fr;
+    grid-template-rows: 1fr 1fr;
+    padding: 0 10px 10px;
+  }
+}
 @media (max-width: 590px) {
   .kai-draft {
     --draft-gutter: 15px;

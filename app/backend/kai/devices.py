@@ -4,6 +4,7 @@ import ctypes
 import hashlib
 import io
 import json
+import math
 import shutil
 import subprocess
 import sys
@@ -79,11 +80,15 @@ def media(action, value=None):
     elif action == "unmute":
         v.SetMute(False, None)
     elif action in ("up", "down", "volume"):
-        level = (
-            float(value) / 100
-            if action == "volume"
-            else v.GetMasterVolumeLevelScalar() + (0.05 if action == "up" else -0.05)
-        )
+        if action == "volume":
+            try:
+                level = float(value) / 100
+            except (TypeError, ValueError) as exc:
+                raise ValueError("Enter a volume between 0 and 100.") from exc
+            if not math.isfinite(level):
+                raise ValueError("Enter a volume between 0 and 100.")
+        else:
+            level = v.GetMasterVolumeLevelScalar() + (0.05 if action == "up" else -0.05)
         v.SetMasterVolumeLevelScalar(min(1, max(0, level)), None)
     elif action != "get":
         raise ValueError("Unknown media action.")
@@ -92,6 +97,111 @@ def media(action, value=None):
         muted=bool(v.GetMute()),
         name=speaker.FriendlyName,
     )
+
+
+def _send_unicode_text(text):
+    import ctypes.wintypes as wt
+
+    class KEYBDINPUT(ctypes.Structure):
+        _fields_ = [
+            ("wVk", wt.WORD),
+            ("wScan", wt.WORD),
+            ("dwFlags", wt.DWORD),
+            ("time", wt.DWORD),
+            ("dwExtraInfo", ctypes.POINTER(ctypes.c_ulong)),
+        ]
+
+    class _INPUTUNION(ctypes.Union):
+        _fields_ = [("ki", KEYBDINPUT)]
+
+    class INPUT(ctypes.Structure):
+        _fields_ = [("type", wt.DWORD), ("union", _INPUTUNION)]
+
+    INPUT_KEYBOARD = 1
+    KEYEVENTF_KEYUP = 0x0002
+    KEYEVENTF_UNICODE = 0x0004
+    events = []
+    for ch in text[:500]:
+        if ch == "\r":
+            continue
+        code = 0x0D if ch == "\n" else ord(ch)
+        if code > 0xFFFF:
+            continue
+        flag = 0 if ch == "\n" else KEYEVENTF_UNICODE
+        vk = 0x0D if ch == "\n" else 0
+        scan = 0 if ch == "\n" else code
+        events.append(INPUT(type=INPUT_KEYBOARD, union=_INPUTUNION(ki=KEYBDINPUT(vk, scan, flag, 0, None))))
+        events.append(INPUT(type=INPUT_KEYBOARD, union=_INPUTUNION(ki=KEYBDINPUT(vk, scan, flag | KEYEVENTF_KEYUP, 0, None))))
+    if events:
+        arr = (INPUT * len(events))(*events)
+        ctypes.windll.user32.SendInput(len(arr), arr, ctypes.sizeof(INPUT))
+
+
+def desktop(action, x=0.5, y=0.5, text="", key="", direction="down"):
+    if sys.platform != "win32":
+        raise RuntimeError("Desktop control requires Windows.")
+    u32 = ctypes.windll.user32
+    if action in ("click", "double_click"):
+        try:
+            fx, fy = float(x), float(y)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Invalid screen coordinates.") from exc
+        if not (math.isfinite(fx) and math.isfinite(fy)):
+            raise ValueError("Invalid screen coordinates.")
+        w = max(1, u32.GetSystemMetrics(0))
+        h = max(1, u32.GetSystemMetrics(1))
+        px = int(min(1.0, max(0.0, fx)) * (w - 1))
+        py = int(min(1.0, max(0.0, fy)) * (h - 1))
+        u32.SetCursorPos(px, py)
+        for _ in range(2 if action == "double_click" else 1):
+            u32.mouse_event(0x0002, 0, 0, 0, 0)
+            u32.mouse_event(0x0004, 0, 0, 0, 0)
+        return dict(ok=True, action=action, x=px, y=py)
+    if action == "scroll":
+        delta = -480 if direction == "down" else 480
+        u32.mouse_event(0x0800, 0, 0, delta, 0)
+        return dict(ok=True, action="scroll", direction=direction)
+    if action == "type":
+        if not isinstance(text, str) or not text or len(text) > 500 or "\0" in text:
+            raise ValueError("Enter 1–500 characters to type.")
+        _send_unicode_text(text)
+        return dict(ok=True, action="type", length=len(text))
+    if action == "key":
+        combos = {
+            "enter": [0x0D],
+            "escape": [0x1B],
+            "tab": [0x09],
+            "space": [0x20],
+            "backspace": [0x08],
+            "delete": [0x2E],
+            "up": [0x26],
+            "down": [0x28],
+            "left": [0x25],
+            "right": [0x27],
+            "home": [0x24],
+            "end": [0x23],
+            "pageup": [0x21],
+            "pagedown": [0x22],
+            "playpause": [0xB3],
+            "ctrl+l": [0x11, 0x4C],
+            "ctrl+t": [0x11, 0x54],
+            "ctrl+w": [0x11, 0x57],
+            "ctrl+f": [0x11, 0x46],
+            "ctrl+a": [0x11, 0x41],
+            "ctrl+c": [0x11, 0x43],
+            "ctrl+v": [0x11, 0x56],
+            "alt+tab": [0x12, 0x09],
+        }
+        combo = str(key or "").strip().lower()
+        if combo not in combos:
+            raise ValueError("Unsupported key shortcut.")
+        vks = combos[combo]
+        for vk in vks:
+            u32.keybd_event(vk, 0, 0, 0)
+        for vk in reversed(vks):
+            u32.keybd_event(vk, 0, 2, 0)
+        return dict(ok=True, action="key", key=combo)
+    raise ValueError("Unknown desktop action.")
 
 
 ASSETS = {
@@ -133,6 +243,26 @@ def ready(folder):
         (folder / f).is_file() and (folder / f).stat().st_size == v[1]
         for f, v in ASSETS.items()
     )
+
+
+def verify_files(folder):
+    for name, (_, size, digest) in ASSETS.items():
+        final = folder / name
+        if not final.is_file():
+            return "Missing"
+        if final.stat().st_size != size:
+            return "Corrupted"
+        h = (
+            hashlib.sha256()
+            if len(digest) == 64
+            else hashlib.sha1(f"blob {size}\0".encode())
+        )
+        with final.open("rb") as f:
+            while block := f.read(1024 * 1024):
+                h.update(block)
+        if h.hexdigest() != digest:
+            return "Corrupted"
+    return "Installed"
 
 
 async def download(folder, emit):
@@ -226,7 +356,11 @@ class Speech:
             if self.stt.model.device != "cuda":
                 raise
             self.stt = WhisperModel(
-                str(folder), device="cpu", compute_type="int8", local_files_only=True
+                str(folder),
+                device="cpu",
+                compute_type="int8",
+                cpu_threads=4,
+                local_files_only=True,
             )
             return self.transcribe(folder, data)
 
@@ -289,7 +423,8 @@ class Tracker:
             raise ValueError("Invalid camera frame.")
         async with self.lock:
             try:
-                if not self.proc or self.proc.returncode is not None:
+                spawned = not self.proc or self.proc.returncode is not None
+                if spawned:
                     self.proc = await asyncio.create_subprocess_exec(
                         sys.executable,
                         "-B",
@@ -297,16 +432,31 @@ class Tracker:
                         "hands",
                         stdin=asyncio.subprocess.PIPE,
                         stdout=asyncio.subprocess.PIPE,
+                        stderr=asyncio.subprocess.DEVNULL,
                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                     )
                 p = self.proc
                 p.stdin.write(data.encode() + b"\n")
                 await p.stdin.drain()
-                landmarks = json.loads(await asyncio.wait_for(p.stdout.readline(), 15))
+                timeout = 30 if spawned else 15
+                landmarks = ...
+                for _ in range(20):
+                    raw = await asyncio.wait_for(p.stdout.readline(), timeout)
+                    if not raw:
+                        raise ValueError("Hand tracker closed.")
+                    line = raw.decode("utf-8", errors="ignore").strip()
+                    if not line:
+                        continue
+                    if line == "null" or line.startswith("["):
+                        landmarks = json.loads(line)
+                        break
+                    timeout = 15
+                if landmarks is ...:
+                    raise ValueError("Hand tracker returned no landmarks.")
             except asyncio.CancelledError:
                 await self._stop()
                 raise
-            except (OSError, ValueError) as exc:
+            except (OSError, ValueError, TimeoutError) as exc:
                 await self._stop()
                 raise RuntimeError(
                     "Hand tracking unavailable. Check Diagnostics."

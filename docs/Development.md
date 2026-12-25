@@ -16,6 +16,8 @@ The renderer parses a single user request in src/Actions.js. A draft lives in sr
 
 Run node live-draft.cjs after smoke.cjs with Ollama running and qwen2.5vl:3b installed. This verifies local email generation and stops at review.
 
+The source was recovered from the packaged Windows app and includes the editable renderer, Electron integration, Python worker and tests. Note: the latest built-in browser, task planner UI, and React Error Boundary updates are live in `app/dist/assets/kai.js`, `app/dist/assets/kai.css`, `app/dist/assets/kai-planner.js` (also mirrored at `src/Planner.js`), `app/electron/inapp-browser.cjs`, `app/electron/`, and `app/backend/kai/`. `src/Kai.jsx` and `src/theme.css` have not yet been regenerated from the updated bundle, so avoid overwriting `app/dist/assets/kai.js` with `node build.cjs` until those two source files are ported.
+
 ## Previous 1.1.0 verification
 All 28 Node tests and 9 Python tests passed. Desktop checks covered fresh startup, arithmetic, conversion, Memory, notes, timer creation, settings, diagnostics, backend restart, colors, compact mode, window sizes, reload persistence, cloud key save/delete, provider switching, response streaming, context separation, stop, retry and synthetic sensor release. The separately installed local 3B model answered through the app. Open-Meteo returned city and forecast data for a public test city. A Piper to Whisper round trip used the installed voice pack.
 
