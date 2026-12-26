@@ -670,6 +670,98 @@ function parseSingleBrowserClause(rawClause, { browserOpen = false, defaultEngin
   return null;
 }
 
+// Live daily news & topic news detection (0 ms fast-path, works even if LLM is offline!)
+export function parseNewsRequest(rawText) {
+  const cmd = normalizeLead(rawText);
+  if (!cmd || cmd.startsWith("/") || cmd.length > 160) return null;
+  if (/\b(?:open|close|search\s+(?:yt|youtube|spotify|brave|google|github|reddit))\b/i.test(cmd)) return null;
+  const lower = cmd.toLowerCase();
+  if (!/\b(?:news|headlines?|top\s+stories|current\s+events|breaking\s+news)\b/i.test(lower)) return null;
+  // Don't hijack "what is news" or writing an essay about news
+  if (/^(?:what\s+is\s+(?:a\s+)?news|define|write\s+(?:a|an|me\s+a)\s+(?:story|essay|poem|article))/i.test(lower)) return null;
+  const numMatch = /\b(\d{1,2})\b/.exec(cmd);
+  const limit = numMatch ? Math.max(1, Math.min(20, Number(numMatch[1]))) : 10;
+  let query = "";
+  const aboutMatch = /\b(?:news|headlines?|top\s+stories|breaking\s+news)\s+(?:about|on|for|in|regarding|from|related\s+to)\s+(.+)$/i.exec(cmd);
+  if (aboutMatch) {
+    query = aboutMatch[1].replace(/\b(?:today|right\s+now|latest|daily|top|please|now)\b/gi, "").replace(/\s+/g, " ").trim();
+  } else {
+    const topicBefore = /^(?:(?:tell|give|show|get|fetch|read|bring|list|find)(?:\s+me)?\s+)?(?:the\s+)?(?:top\s+|latest\s+|recent\s+|breaking\s+|daily\s+|dailys\s+|today'?s\s+)?(?:\d{1,2}\s+)?(?:daily\s+|dailys\s+|top\s+|latest\s+|recent\s+|breaking\s+|today'?s\s+)?([a-z0-9 &.-]{2,40}?)\s+(?:daily\s+|dailys\s+)?(?:news|headlines?|top\s+stories)(?:\s+(?:today|right\s+now|now|please))?$/i.exec(cmd);
+    if (topicBefore) {
+      const candidate = topicBefore[1]
+        .replace(/\b(?:tell|give|show|get|fetch|read|bring|list|find|me|some|the|a|an|today'?s|todays|daily|dailys|latest|top|recent|breaking|fresh|current|new|all)\b/gi, "")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (candidate.length >= 2) query = candidate;
+    }
+  }
+  const label = query ? `Fetch ${limit} news items about "${query}"` : `Fetch ${limit} daily top news headlines`;
+  return { kind: "news", query, limit, goal: label, goals: [label] };
+}
+
+const ORDINAL_MAP = {
+  first: 1, "1st": 1, one: 1, second: 2, "2nd": 2, two: 2, third: 3, "3rd": 3, three: 3,
+  fourth: 4, "4th": 4, four: 4, fifth: 5, "5th": 5, five: 5, sixth: 6, "6th": 6, six: 6,
+  seventh: 7, "7th": 7, seven: 7, eighth: 8, "8th": 8, eight: 8, ninth: 9, "9th": 9, nine: 9,
+  tenth: 10, "10th": 10, ten: 10,
+};
+
+// Resolve "open #3", "read the 2nd news", "summarize #1" against recent newsItems in working memory.
+export function parseNewsItemRef(rawText, working = null) {
+  const items = working?.newsItems;
+  if (!Array.isArray(items) || !items.length) return null;
+  const cmd = normalizeLead(rawText);
+  if (!cmd || cmd.length > 120) return null;
+  const m = /^(open|read|summarize|explain|check|show|tell\s+me\s+more\s+about)\s+(?:the\s+)?(?:#|number\s+|no\.?\s+|item\s+|news\s+|story\s+|headline\s+)?(\d{1,2}|first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|sixth|6th|seventh|7th|eighth|8th|ninth|9th|tenth|10th)(?:\s+(?:news|story|headline|article|one|item))?$/i.exec(cmd);
+  if (!m) return null;
+  const rawIdx = m[2].toLowerCase();
+  const idx = /^\d+$/.test(rawIdx) ? Number(rawIdx) : ORDINAL_MAP[rawIdx];
+  if (!idx || idx < 1 || idx > items.length) return null;
+  const item = items.find((x) => Number(x.index) === idx) || items[idx - 1];
+  if (!item?.link) return null;
+  const verb = m[1].toLowerCase();
+  const summarize = /^(?:read|summarize|explain|tell)/.test(verb);
+  return {
+    kind: "news_item",
+    item,
+    summarize,
+    goal: `${summarize ? "Open and summarize" : "Open"} #${idx}: ${item.title.slice(0, 60)}`,
+    goals: [`Open news #${idx} in Kai Browser`, ...(summarize ? ["Summarize article"] : [])],
+  };
+}
+
+// Resolve "search in them and report me", "summarize all open tabs", "read all tabs" across open tabs in parallel.
+export function parseMultiTabReport(rawText, tabs = []) {
+  if (!Array.isArray(tabs) || !tabs.length) return null;
+  const cmd = normalizeLead(rawText);
+  if (!cmd || cmd.length > 180) return null;
+  if (/^(?:search\s+in\s+them(?:\s+and\s+report(?:\s+(?:to\s+)?me)?)?|read\s+(?:all\s+)?(?:the\s+)?(?:open\s+)?tabs?(?:\s+and\s+(?:report|summarize)(?:\s+(?:to\s+)?me)?)?|summarize\s+(?:all\s+)?(?:the\s+)?(?:open\s+)?tabs?|check\s+(?:all\s+)?(?:the\s+|these\s+)?tabs?(?:\s+and\s+report(?:\s+(?:to\s+)?me)?)?|report\s+(?:what'?s\s+on\s+|from\s+)?(?:all\s+|these\s+|the\s+)?(?:open\s+)?tabs?|compare\s+(?:all\s+|these\s+|the\s+)?(?:open\s+)?tabs?)$/i.test(cmd)) {
+    return {
+      kind: "multi_tab_report",
+      goal: `Read ${tabs.length} open tab${tabs.length === 1 ? "" : "s"} and report findings`,
+      goals: tabs.slice(0, 5).map((t) => `Read ${t.title || t.url}`),
+    };
+  }
+  return null;
+}
+
+// Resolve "open this in brave / chrome / edge / externally" for the currently open tab (e.g. YouTube codec fallback).
+export function parseOpenCurrentExternally(rawText, tabs = []) {
+  if (!Array.isArray(tabs) || !tabs.length) return null;
+  const cmd = normalizeLead(rawText);
+  const m = /^(?:open|play|watch|launch)\s+(?:this|it|this\s+(?:video|page|tab|song|site))\s+(?:in|on|with)\s+(brave(?:\s+browser)?|(?:google\s+)?chrome(?:\s+browser)?|microsoft\s+edge|edge|firefox|external(?:ly|\s+browser)?)$/i.exec(cmd)
+    || /^open\s+externally$/i.exec(cmd);
+  if (!m) return null;
+  const rawBrowser = (m[1] || "default").toLowerCase();
+  const browser = rawBrowser.includes("brave") ? "brave" : rawBrowser.includes("chrome") ? "chrome" : rawBrowser.includes("edge") ? "edge" : "default";
+  return {
+    kind: "open_external_current",
+    browser,
+    goal: `Open current tab in ${browser === "default" ? "your default browser" : browser}`,
+    goals: [`Open current tab externally (${browser})`],
+  };
+}
+
 // Fast-path goal planner: 0 ms, zero LLM wait.
 export function planFastTask(rawText, { browserOpen = false, defaultEngine = "Brave", tabs = [], working = null } = {}) {
   const cmd = normalizeLead(rawText);
@@ -678,11 +770,27 @@ export function planFastTask(rawText, { browserOpen = false, defaultEngine = "Br
   // Explicit /do or /agent forces AI multi-step planner
   if (/^\/(?:do|agent)\s+\S/i.test(cmd)) return null;
 
+  // Open current tab in external browser ("open this video in brave", "open externally")
+  const extCurrent = parseOpenCurrentExternally(cmd, tabs);
+  if (extCurrent) return extCurrent;
+
   // External browser requests ("open youtube on google chrome") stay handled by external browser actions
   if (explicitExternalBrowser(cmd)) return null;
 
   // Email draft requests stay handled by KaiDraft
   if (/\b(?:write|draft|compose|prepare|email)\b.*\b(?:e-?mail|gmail|g\s+mail)\b/i.test(cmd)) return null;
+
+  // Live news / daily headlines (0 ms RSS, works even when LLM is offline!)
+  const newsReq = parseNewsRequest(cmd);
+  if (newsReq) return newsReq;
+
+  // Follow-up reference to a numbered headline from recent news ("open #3", "summarize the 2nd news")
+  const newsRef = parseNewsItemRef(cmd, working);
+  if (newsRef) return newsRef;
+
+  // Parallel multi-tab inspection ("search in them and report me", "summarize all open tabs")
+  const multiTab = parseMultiTabReport(cmd, tabs);
+  if (multiTab) return multiTab;
 
   const lower = cmd.toLowerCase();
 
@@ -841,13 +949,19 @@ export function formatWorkingContext(working, tabs = []) {
   if (working?.lastAction) {
     parts.push(`Last action: ${working.lastAction}${working.lastTarget ? ` -> ${working.lastTarget}` : ""}`);
   }
+  if (working?.lastUserRequest) {
+    parts.push(`Last user request: ${working.lastUserRequest}`);
+  }
   if (working?.lastError) {
     parts.push(`Last issue: ${working.lastError}`);
+  }
+  if (Array.isArray(working?.newsItems) && working.newsItems.length) {
+    parts.push(`Recent news list: ${working.newsItems.slice(0, 5).map((n) => `#${n.index} ${String(n.title || "").slice(0, 48)}`).join(" | ")}`);
   }
   if (Array.isArray(tabs) && tabs.length) {
     parts.push(`Open tabs (${tabs.length}): ${tabs.slice(0, 6).map((t) => `${t.title || t.url}${t.url && t.title ? ` (${t.url})` : ""}`).join(" | ")}`);
   }
-  return parts.join("\n").slice(0, 700);
+  return parts.join("\n").slice(0, 900);
 }
 
 // Zero-latency deterministic rolling summary when a conversation grows beyond the active message window.
@@ -1269,18 +1383,28 @@ export function parseRouterResult(raw, defaultEngine = "Brave") {
   return { route: "actions", steps, goals: steps.map((st) => st.goal) };
 }
 
-export function buildPlanPrompt(goal, { browserOpen, browserUrl, defaultEngine, tabs = [] }) {
+export function buildPlanPrompt(goal, { browserOpen, browserUrl, defaultEngine, tabs = [], history = [], working = null, summary = "" }) {
   const openTabs = tabs.length
     ? tabs.map((t) => `"${t.title || t.url}" (${t.url})`).join(", ")
     : "none";
+  const recent = history
+    .slice(-8)
+    .map((m) => `${m.role === "assistant" ? "Kai" : "User"}: ${String(m.content || "").slice(0, 280)}`)
+    .join("\n");
+  const ctx = formatWorkingContext(working, tabs);
   return [
     `Break this user task into 2-5 short concrete goals and choose mode.`,
+    ctx ? `Live workspace state:\n${ctx}` : "",
+    summary ? `Earlier conversation summary:\n${summary.slice(0, 500)}` : "",
+    recent ? `Recent conversation:\n${recent}` : "",
     `User task: ${JSON.stringify(goal)}`,
     `Context: in-app browser is ${browserOpen ? "open at " + browserUrl : "closed"}; open tabs: ${openTabs}; default search engine is ${defaultEngine}.`,
-    `Prefer mode "browser" for ANY web, YouTube, Gmail, tab, window, music, search, reading, or site task. Use "screen" ONLY if the task requires looking at or controlling an external desktop app outside the browser. Use "chat" if it is just a question.`,
+    `Prefer mode "browser" for ANY web, YouTube, Gmail, tab, window, music, search, reading, or site task. Use "screen" ONLY if the task requires looking at or controlling an external desktop app outside the browser. Use "chat" if it is just a question or general info request.`,
     `Return JSON ONLY with exact keys (goals MUST be an array of plain strings, NOT objects):`,
     `{"mode":"browser"|"screen"|"chat","goals":["Open Wikipedia","Search for Mars","Summarize article"],"startUrl":"https://... or empty string"}`,
-  ].join("\n");
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 export function buildBrowserStepPrompt(goal, goals, page, history, defaultEngine, tabs = []) {

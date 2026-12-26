@@ -389,6 +389,8 @@ const backend = new Set([
   "voiceCatalog",
   "voiceAsset",
   "weather",
+  "news",
+  "webSearch",
   "clearWeather",
   "diagnostics",
   "release",
@@ -465,7 +467,7 @@ async function route(op, a, id) {
   if (op === "frame") requirePermission("camera");
   if (op === "stt") requirePermission("microphone");
   if (op === "media" && a.action !== "get") requirePermission("media");
-  if (op === "weather") requirePermission("internet");
+  if (op === "weather" || op === "news" || op === "webSearch") requirePermission("internet");
   if (op === "desktop") {
     requirePermission("desktopControl");
     if (!taskControlActive)
@@ -860,9 +862,9 @@ else {
           const lk = k.toLowerCase();
           if (lk === "user-agent") headers[k] = cleanBrowserUA(headers[k]);
           else if (lk === "sec-ch-ua") {
-            headers[k] = `"Brave";v="${chromeMajor}", "Not:A-Brand";v="99", "Chromium";v="${chromeMajor}"`;
+            headers[k] = `"Google Chrome";v="${chromeMajor}", "Chromium";v="${chromeMajor}", "Not_A Brand";v="24"`;
           } else if (lk === "sec-ch-ua-full-version-list") {
-            headers[k] = `"Brave";v="${chromeFull}", "Not:A-Brand";v="99.0.0.0", "Chromium";v="${chromeFull}"`;
+            headers[k] = `"Google Chrome";v="${chromeFull}", "Chromium";v="${chromeFull}", "Not_A Brand";v="24.0.0.0"`;
           }
         }
         cb({ requestHeaders: headers });

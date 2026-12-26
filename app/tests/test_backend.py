@@ -81,6 +81,21 @@ class StoredMemoryTests(unittest.TestCase):
             finally:
                 db.db.close()
 
+    def test_rss_news_parser_extracts_clean_headlines_and_safe_links(self):
+        xml = """<?xml version="1.0" encoding="UTF-8"?>
+        <rss version="2.0"><channel>
+          <item><title>AI chip launch announced - TechDaily</title><link>https://example.com/1</link><pubDate>Sat, 26 Dec 2026 09:00:00 GMT</pubDate></item>
+          <item><title>Unsafe item</title><link>javascript:alert(1)</link><pubDate>Sat, 26 Dec 2026 09:00:00 GMT</pubDate></item>
+          <item><title>Second &amp; &lt;b&gt;bold&lt;/b&gt; story</title><source>WorldNews</source><link>https://example.com/2</link><pubDate>Sat, 26 Dec 2026 08:00:00 GMT</pubDate></item>
+        </channel></rss>"""
+        items = brain.parse_rss_items(xml, limit=10)
+        self.assertEqual(len(items), 3)
+        self.assertEqual(items[0]["title"], "AI chip launch announced")
+        self.assertEqual(items[0]["source"], "TechDaily")
+        self.assertEqual(items[1]["link"], "")
+        self.assertEqual(items[2]["title"], "Second & bold story")
+        self.assertEqual(items[2]["source"], "WorldNews")
+
     def test_calculator_accepts_surrounding_space_and_unary_plus(self):
         self.assertEqual(brain.math_answer("  +2 + 3  "), "5")
         self.assertEqual(brain.math_answer(" 100 c to f "), "212 f")

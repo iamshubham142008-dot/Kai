@@ -2,12 +2,15 @@ import ast
 import asyncio
 import base64
 import datetime as dt
+import html
 import io
 import json
 import math
 import operator
 import re
 import time
+import urllib.parse
+import xml.etree.ElementTree as ET
 
 import httpx
 from PIL import Image, ImageOps
@@ -540,3 +543,147 @@ async def fetch_weather(client, args):
     )
     response = await client.get("https://api.open-meteo.com/v1/forecast", params=query)
     return response.raise_for_status().json()
+
+
+def _clean_rss_text(raw, limit=240):
+    text = html.unescape(str(raw or ""))
+    text = re.sub(r"<[^>]+>", " ", text)
+    return " ".join(text.split())[:limit]
+
+
+def _safe_http_url(raw):
+    url = str(raw or "").strip()
+    try:
+        parsed = urllib.parse.urlparse(url)
+    except ValueError:
+        return ""
+    if parsed.scheme in ("https", "http") and parsed.netloc:
+        return url
+    return ""
+
+
+def parse_rss_items(xml_text, limit=10):
+    root = ET.fromstring(xml_text)
+    items = []
+    seen = set()
+    for node in root.findall("./channel/item"):
+        title_el = node.find("title")
+        raw_title = _clean_rss_text("".join(title_el.itertext()) if title_el is not None else "", 240)
+        if not raw_title:
+            continue
+        source_el = node.find("source")
+        source = _clean_rss_text(source_el.text if source_el is not None else "", 80)
+        title = raw_title
+        if " - " in raw_title:
+            left, right = raw_title.rsplit(" - ", 1)
+            if left.strip() and 1 < len(right.strip()) <= 60:
+                title = left.strip()
+                if not source:
+                    source = right.strip()
+        key = title.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        link = _safe_http_url(node.findtext("link"))
+        published = _clean_rss_text(node.findtext("pubDate"), 60)
+        items.append(
+            dict(
+                index=len(items) + 1,
+                title=title,
+                source=source,
+                published=published,
+                link=link,
+            )
+        )
+        if len(items) >= limit:
+            break
+    return items
+
+
+async def fetch_news(args):
+    args = args if isinstance(args, dict) else {}
+    query = " ".join(str(args.get("query") or "").split())[:120]
+    try:
+        limit = int(args.get("limit", 10))
+    except (TypeError, ValueError):
+        limit = 10
+    limit = max(1, min(20, limit))
+    feeds = []
+    if query:
+        q = urllib.parse.quote_plus(query)
+        feeds.append(f"https://news.google.com/rss/search?q={q}&hl=en-IN&gl=IN&ceid=IN:en")
+        feeds.append(f"https://news.google.com/rss/search?q={q}&hl=en-US&gl=US&ceid=US:en")
+    else:
+        feeds.append("https://news.google.com/rss?hl=en-IN&gl=IN&ceid=IN:en")
+        feeds.append("https://feeds.bbci.co.uk/news/world/rss.xml")
+    last_err = None
+    async with httpx.AsyncClient(
+        timeout=12,
+        follow_redirects=True,
+        headers={"User-Agent": "KaiAssistant/1.3"},
+    ) as client:
+        for url in feeds:
+            try:
+                resp = await client.get(url)
+                resp.raise_for_status()
+                items = parse_rss_items(resp.text, limit=limit)
+                if items:
+                    return dict(query=query, count=len(items), items=items, feed=url)
+            except (httpx.HTTPError, ET.ParseError, ValueError) as exc:
+                last_err = exc
+    raise ValueError(
+        f"Could not fetch live news right now ({type(last_err).__name__ if last_err else 'empty feed'}). Check your internet connection."
+    )
+
+
+async def fetch_web_search(args):
+    args = args if isinstance(args, dict) else {}
+    query = " ".join(str(args.get("query") or "").split())[:160]
+    if not query:
+        raise ValueError("Enter a search query.")
+    results = []
+    async with httpx.AsyncClient(
+        timeout=10,
+        follow_redirects=True,
+        headers={"User-Agent": "KaiAssistant/1.3"},
+    ) as client:
+        try:
+            wiki = await client.get(
+                "https://en.wikipedia.org/w/api.php",
+                params={
+                    "action": "opensearch",
+                    "search": query,
+                    "limit": 4,
+                    "namespace": 0,
+                    "format": "json",
+                },
+            )
+            data = wiki.raise_for_status().json()
+            if isinstance(data, list) and len(data) >= 4:
+                for title, desc, link in zip(data[1], data[2], data[3]):
+                    safe_link = _safe_http_url(link)
+                    if title and safe_link:
+                        results.append(
+                            dict(
+                                title=_clean_rss_text(title, 140),
+                                snippet=_clean_rss_text(desc, 260),
+                                source="Wikipedia",
+                                link=safe_link,
+                            )
+                        )
+        except (httpx.HTTPError, ValueError):
+            pass
+        try:
+            news = await fetch_news({"query": query, "limit": 5})
+            for item in news.get("items", []):
+                results.append(
+                    dict(
+                        title=item["title"],
+                        snippet=item.get("published", ""),
+                        source=item.get("source") or "News",
+                        link=item.get("link", ""),
+                    )
+                )
+        except ValueError:
+            pass
+    return dict(query=query, results=results[:10])

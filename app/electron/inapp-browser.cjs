@@ -255,6 +255,7 @@ function createInAppBrowser() {
             for (const w of words) if (lower.includes(w) || channelText.toLowerCase().includes(w)) score += 3;
             if (verified) score += 2.5;
             if (/music video|official audio|official video/i.test(lower)) score += 0.8;
+            if (/^mix\s*[-–]/i.test(title) || /start_radio=1/i.test(rawHref)) score -= 8;
             if (/@[a-z0-9_.]+/i.test(title) || (title.match(/#/g) || []).length >= 1) score -= 2.5;
             items.push({ title, href: rawHref, score });
             rank++;
@@ -262,7 +263,7 @@ function createInAppBrowser() {
           }
           if (!items.length) return null;
           items.sort((a, b) => b.score - a.score);
-          return { pick: items[0], candidates: items.slice(0, 3), count: items.length };
+          return { pick: items[0], candidates: items.slice(0, 5), count: items.length };
         })(${JSON.stringify(words)})`,
         false,
       );
@@ -311,7 +312,7 @@ function createInAppBrowser() {
               if (skip) skip.click();
               const errEl = document.querySelector(".ytp-error-content-wrap-reason, .ytp-error");
               const errText = errEl ? clean(errEl.innerText) : "";
-              const bodyErr = !errText ? clean(((document.body?.innerText || "").slice(0, 1400).match(/something went wrong\\.?\s*refresh or try again(?: later)?|this video is unavailable|playback error/i) || [""])[0]) : "";
+              const bodyErr = !errText ? clean(((document.body?.innerText || "").slice(0, 1400).match(/something went wrong\\.?\\s*refresh or try again(?: later)?|this video is unavailable|playback error/i) || [""])[0]) : "";
               const v = document.querySelector("video");
               if (errText || bodyErr || v?.error) {
                 return { found: Boolean(v), playing: false, error: errText || bodyErr || v?.error?.message || "YouTube player error." };

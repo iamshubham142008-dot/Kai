@@ -102,8 +102,8 @@ const draftInstructions =
   'Write only the requested email draft in the requested format. Do not invent names or facts. Never claim it was sent.'
 const taskInstructions =
   'You are Kai\'s fast JSON action planner. Respond ONLY with a single valid JSON object matching the requested schema. No markdown fences, no commentary. Never claim an action already ran.'
-const maxOutputTokens = 2048
-const taskOutputTokens = 896
+const maxOutputTokens = 4096
+const taskOutputTokens = 1024
 const maxHistoryMessages = 16
 const maxHistoryChars = 1200
 const maxResponseBytes = 4 * 1024 * 1024
@@ -114,6 +114,8 @@ const geminiIdPattern = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,199}$/
 const nonChatModel =
   /(?:^|[-/:])(?:embed(?:ding|qa)?s?|tts|stt|transcrib(?:e|er|ing)|transcription|whisper|moderation|moderations|ocr|realtime|audio|guard|live|imagen|image|video|veo|lyria|speech|native-audio|robotics|nvclip|nemoguard|safety-guard|gliner\d*|detector)(?:$|[-/:])/i
 const noJsonFormatModels = new Set()
+const noThinkingKwargsModels = new Set()
+const forceNoThinkingModels = new Set()
 
 class CloudError extends Error {
   constructor(message, status = 0) {
@@ -377,7 +379,9 @@ function formatContextBlock(ctx) {
   return parts.length ? '\n' + parts.join('\n') : ''
 }
 
-function chatRequest(service, model, args, useJsonFormat = true) {
+function chatRequest(service, model, args, opts = true) {
+  const options = typeof opts === 'boolean' ? { useJsonFormat: opts } : (opts || {})
+  const useJsonFormat = options.useJsonFormat !== false
   const text = typeof args?.text === 'string' ? args.text.slice(0, 6000) : ''
   const image = attachment(args?.image)
   if (!text.trim() && !image)
@@ -410,7 +414,12 @@ function chatRequest(service, model, args, useJsonFormat = true) {
     isTask || isDraft ? baseSystem : baseSystem + formatContextBlock(args?.context)
   const outLimit = isTask ? taskOutputTokens : maxOutputTokens
   const convHistory = isTask ? [] : history
-  const allowJsonFormat = isTask && useJsonFormat && !noJsonFormatModels.has(service.id + ':' + model)
+  const modelKey = service.id + ':' + model
+  const allowJsonFormat = isTask && useJsonFormat && !noJsonFormatModels.has(modelKey)
+  const wantNoThinking =
+    service.id === 'nvidia' &&
+    !noThinkingKwargsModels.has(modelKey) &&
+    (options.disableThinking === true || isTask || forceNoThinkingModels.has(modelKey))
   if (service.protocol === 'gemini') {
     const contents = [...convHistory, user].map(({ role, content }) => ({
       role: role === 'assistant' ? 'model' : 'user',
@@ -545,11 +554,13 @@ function chatRequest(service, model, args, useJsonFormat = true) {
   return {
     path: service.chatPath,
     usedJsonFormat: Boolean(allowJsonFormat),
+    usedThinkingKwargs: Boolean(wantNoThinking),
     payload: {
       model,
       stream: true,
       [service.id === 'groq' ? 'max_completion_tokens' : 'max_tokens']: outLimit,
       ...(service.id === 'deepseek' ? { thinking: { type: 'disabled' } } : {}),
+      ...(wantNoThinking ? { chat_template_kwargs: { enable_thinking: false } } : {}),
       ...(allowJsonFormat ? { response_format: { type: 'json_object' } } : {}),
       messages: [system, ...convHistory, user],
     },
@@ -626,16 +637,25 @@ function extractDelta(service, data) {
     }
   }
   const choice = data.choices?.[0]
-  const content = choice?.delta?.content
-  const delta = Array.isArray(content)
-    ? content
-        .filter(
-          (part) => part?.type === 'text' && typeof part.text === 'string',
-        )
+  const rawDelta = choice?.delta?.content ?? choice?.message?.content
+  const sawReasoning = Boolean(
+    choice?.delta?.reasoning_content ||
+      choice?.delta?.reasoning ||
+      choice?.delta?.thought ||
+      choice?.message?.reasoning_content,
+  )
+  const delta = Array.isArray(rawDelta)
+    ? rawDelta
+        .filter((part) => typeof part?.text === 'string' && !part?.thought)
         .map((part) => part.text)
         .join('')
-    : content
-  return { delta, done: Boolean(choice?.finish_reason) }
+    : rawDelta
+  return {
+    delta,
+    sawReasoning,
+    finishReason: typeof choice?.finish_reason === 'string' ? choice.finish_reason : '',
+    done: Boolean(choice?.finish_reason),
+  }
 }
 
 function redactDelta(key, pending, incoming) {
@@ -666,80 +686,133 @@ async function chat(
     throw new CloudError('Choose a valid cloud model in Settings.')
   }
   const prefill = service.protocol === 'anthropic' && args?.task === true
-  const initial = chatRequest(service, model, args, true)
+  const modelKey = service.id + ':' + model
   return withinDeadline(service, signal, 120000, async (requestSignal) => {
-    let response
-    try {
-      response = await fetchOfficial(
-        service,
-        initial.path,
-        headers,
-        requestSignal,
-        initial.payload,
-      )
-    } catch (error) {
-      if (
-        initial.usedJsonFormat &&
-        error instanceof CloudError &&
-        (error.status === 400 || error.status === 422)
-      ) {
-        // Some models (e.g. Gemma variants on NVIDIA NIM) reject strict json_object formatting.
-        noJsonFormatModels.add(service.id + ':' + model)
-        const fallback = chatRequest(service, model, args, false)
+    const attempt = async (opts) => {
+      const req = chatRequest(service, model, args, opts)
+      let response
+      try {
         response = await fetchOfficial(
           service,
-          fallback.path,
+          req.path,
           headers,
           requestSignal,
-          fallback.payload,
+          req.payload,
         )
-      } else {
+      } catch (error) {
+        if (
+          error instanceof CloudError &&
+          (error.status === 400 || error.status === 422)
+        ) {
+          if (req.usedJsonFormat) {
+            noJsonFormatModels.add(modelKey)
+            return attempt({ ...opts, useJsonFormat: false })
+          }
+          if (req.usedThinkingKwargs) {
+            noThinkingKwargsModels.add(modelKey)
+            return attempt({ ...opts, disableThinking: false })
+          }
+        }
         throw error
       }
-    }
-    let answer = ''
-    let pending = ''
-    let done = false
-    let blockReason = ''
-    for await (const event of streamEvents(response, requestSignal)) {
-      if (event === '[DONE]') {
-        done = true
-        break
-      }
-      const decoded = extractDelta(service, parseResponse(event))
-      if (decoded.blockReason) blockReason = decoded.blockReason
-      if (typeof decoded.delta === 'string' && decoded.delta.length) {
-        const [text, tail] = redactDelta(key, pending, decoded.delta)
-        pending = tail
-        if (answer.length + text.length + tail.length > maxAnswerLength)
-          throw new CloudError('Cloud answer is too long.')
-        if (text) {
-          answer += text
-          onDelta(text)
+      const contentType = String(response.headers?.get?.('content-type') || '').toLowerCase()
+      if (contentType.includes('application/json') && !contentType.includes('event-stream')) {
+        const data = await readJSON(response, requestSignal)
+        const decoded = extractDelta(service, data)
+        const text = typeof decoded.delta === 'string' ? decoded.delta.replaceAll(key, '[redacted]') : ''
+        if (text) onDelta(text)
+        return {
+          answer: text,
+          done: true,
+          blockReason: decoded.blockReason || '',
+          sawReasoning: Boolean(decoded.sawReasoning),
+          finishReason: decoded.finishReason || '',
+          usedThinkingKwargs: Boolean(req.usedThinkingKwargs),
         }
       }
-      if (decoded.done) {
-        done = true
-        break
+      let answer = ''
+      let pending = ''
+      let done = false
+      let blockReason = ''
+      let sawReasoning = false
+      let finishReason = ''
+      for await (const event of streamEvents(response, requestSignal)) {
+        if (event === '[DONE]') {
+          done = true
+          break
+        }
+        const decoded = extractDelta(service, parseResponse(event))
+        if (decoded.blockReason) blockReason = decoded.blockReason
+        if (decoded.sawReasoning) sawReasoning = true
+        if (decoded.finishReason) finishReason = decoded.finishReason
+        if (typeof decoded.delta === 'string' && decoded.delta.length) {
+          const [text, tail] = redactDelta(key, pending, decoded.delta)
+          pending = tail
+          if (answer.length + text.length + tail.length > maxAnswerLength)
+            throw new CloudError('Cloud answer is too long.')
+          if (text) {
+            answer += text
+            onDelta(text)
+          }
+        }
+        if (decoded.done) {
+          done = true
+          break
+        }
+      }
+      requestSignal.throwIfAborted()
+      if (!done)
+        throw new CloudError(
+          service.name + ' ended the response early. Try again.',
+        )
+      if (pending) {
+        answer += pending
+        onDelta(pending)
+      }
+      return {
+        answer,
+        done,
+        blockReason,
+        sawReasoning,
+        finishReason,
+        usedThinkingKwargs: Boolean(req.usedThinkingKwargs),
       }
     }
-    requestSignal.throwIfAborted()
-    if (!done)
-      throw new CloudError(
-        service.name + ' ended the response early. Try again.',
-      )
-    if (pending) {
-      answer += pending
-      onDelta(pending)
+
+    let result = await attempt({
+      useJsonFormat: true,
+      disableThinking: args?.task === true || forceNoThinkingModels.has(modelKey),
+    })
+    if (
+      !result.answer.trim() &&
+      !result.blockReason &&
+      service.id === 'nvidia' &&
+      !result.usedThinkingKwargs &&
+      !noThinkingKwargsModels.has(modelKey)
+    ) {
+      // Nemotron/reasoning models on NVIDIA NIM can exhaust max_tokens on reasoning_content with empty content.
+      forceNoThinkingModels.add(modelKey)
+      result = await attempt({ useJsonFormat: false, disableThinking: true })
     }
-    if (!answer.trim()) {
-      throw new CloudError(
-        blockReason
-          ? service.name + ' blocked the request (' + blockReason + ').'
-          : 'No answer received from ' + service.name + '.',
-      )
+    if (!result.answer.trim()) {
+      if (result.blockReason) {
+        throw new CloudError(
+          service.name + ' blocked the request (' + result.blockReason + ').',
+        )
+      }
+      if (result.sawReasoning) {
+        throw new CloudError(
+          service.name + ' spent its token limit on internal reasoning without returning an answer. Switch to a faster model in AI models or retry.',
+        )
+      }
+      if (result.finishReason === 'length') {
+        throw new CloudError(
+          service.name + ' reached its token limit before writing an answer. Try again or pick another model.',
+        )
+      }
+      throw new CloudError('No answer received from ' + service.name + '.')
     }
-    return prefill ? '{' + answer : answer
+    return prefill ? '{' + result.answer : result.answer
   })
 }
 

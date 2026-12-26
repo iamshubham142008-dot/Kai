@@ -475,3 +475,58 @@ test('inapp-browser media controls support speed, seek, volume, captions, restar
   const ms = await inapp.handle({ op: 'media_state', wcId: 99 })
   assert.equal(ms.playbackRate, 2)
 })
+
+test('live news fast-path, headline follow-ups, multi-tab report, external handoff, and context-aware plan prompt', async () => {
+  const {
+    planFastTask,
+    parseNewsRequest,
+    parseNewsItemRef,
+    parseMultiTabReport,
+    parseOpenCurrentExternally,
+    buildPlanPrompt,
+  } = await loadPlanner()
+
+  const daily = planFastTask('tell me 10 daily news')
+  assert.equal(daily.kind, 'news')
+  assert.equal(daily.limit, 10)
+  assert.equal(daily.query, '')
+
+  const tech = parseNewsRequest('top 5 AI news today')
+  assert.equal(tech.kind, 'news')
+  assert.equal(tech.limit, 5)
+  assert.match(tech.query, /^AI$/i)
+
+  const working = {
+    newsItems: [
+      { index: 1, title: 'Headline One', source: 'BBC', link: 'https://example.com/1' },
+      { index: 2, title: 'Headline Two', source: 'Hindu', link: 'https://example.com/2' },
+      { index: 3, title: 'Headline Three', source: 'Reuters', link: 'https://example.com/3' },
+    ],
+  }
+  const ref = parseNewsItemRef('summarize the 3rd news', working)
+  assert.equal(ref.kind, 'news_item')
+  assert.equal(ref.item.index, 3)
+  assert.equal(ref.summarize, true)
+  assert.equal(parseNewsItemRef('open #2', working).item.link, 'https://example.com/2')
+
+  const tabs = [
+    { title: 'Tab A', url: 'https://example.com/a' },
+    { title: 'Tab B', url: 'https://example.com/b' },
+  ]
+  assert.equal(parseMultiTabReport('search in them and report me', tabs).kind, 'multi_tab_report')
+  assert.equal(parseMultiTabReport('summarize all open tabs', tabs).kind, 'multi_tab_report')
+  assert.equal(parseOpenCurrentExternally('open this video in brave', tabs).browser, 'brave')
+
+  const planPrompt = buildPlanPrompt('search in them and report me', {
+    browserOpen: true,
+    browserUrl: 'https://example.com/a',
+    defaultEngine: 'Brave',
+    tabs,
+    history: [{ role: 'user', content: 'find top AI blogs' }],
+    working: { lastUserRequest: 'open top AI blogs', ...working },
+    summary: 'User was researching AI blogs',
+  })
+  assert.match(planPrompt, /find top AI blogs/)
+  assert.match(planPrompt, /Headline One/)
+  assert.match(planPrompt, /researching AI blogs/)
+})

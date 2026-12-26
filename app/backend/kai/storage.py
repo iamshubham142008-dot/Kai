@@ -97,10 +97,31 @@ def sanitize_chat_session(data):
         for k, v in list(raw_working.items())[:24]:
             if not isinstance(k, str) or len(k) > 40:
                 continue
-            if isinstance(v, (bool, int, float)):
+            if k == "newsItems" and isinstance(v, list):
+                clean_news = []
+                for it in v[:10]:
+                    if not isinstance(it, dict):
+                        continue
+                    title = str(it.get("title") or "").strip()[:140]
+                    link = str(it.get("link") or "").strip()[:280]
+                    if not title:
+                        continue
+                    clean_news.append(
+                        dict(
+                            index=int(it.get("index") or (len(clean_news) + 1)),
+                            title=title,
+                            source=str(it.get("source") or "").strip()[:50],
+                            link=link if link.startswith(("https://", "http://")) else "",
+                        )
+                    )
+                if clean_news:
+                    working[k] = clean_news
+            elif isinstance(v, (bool, int, float)):
                 working[k] = v
             elif isinstance(v, str):
                 working[k] = v[:320]
+    if len(json.dumps(working)) > 8000:
+        working.pop("newsItems", None)
     if len(json.dumps(working)) > 4000:
         working = {}
     return dict(version=1, messages=messages, summary=summary, working=working)

@@ -417,6 +417,45 @@ test('nvidia task mode retries without response_format on HTTP 400 and remembers
   assert.equal(JSON.parse(fetchMock.mock.calls[2].arguments[1].body).response_format, undefined)
 })
 
+test('nvidia nemotron disables thinking in task mode and retries chat on reasoning-only empty content', async (t) => {
+  const nvKey = 'nvapi-test-nemotron-only'
+  let calls = 0
+  const fetchMock = t.mock.method(globalThis, 'fetch', async (_url, req) => {
+    calls++
+    const body = JSON.parse(req.body)
+    if (calls === 1) {
+      assert.deepEqual(body.chat_template_kwargs, { enable_thinking: false })
+      return events(answerEvents('nvidia', '{"route":"chat","steps":[]}', ''))
+    }
+    if (calls === 2) {
+      // Simulate reasoning model exhausting tokens on reasoning_content with empty content
+      return events([
+        { choices: [{ delta: { reasoning_content: 'thinking forever...' } }] },
+        { choices: [{ delta: { content: '' }, finish_reason: 'length' }] },
+        '[DONE]',
+      ])
+    }
+    assert.deepEqual(body.chat_template_kwargs, { enable_thinking: false })
+    return events(answerEvents('nvidia', 'Here is your answer!', ''))
+  })
+  const taskOut = await chat(
+    'nvidia',
+    nvKey,
+    'nvidia/nemotron-3.5-super-vl-120b-a12b-test',
+    { text: 'Route JSON', task: true, task_mode: 'route' },
+  )
+  assert.equal(taskOut, '{"route":"chat","steps":[]}')
+  const chatOut = await chat(
+    'nvidia',
+    nvKey,
+    'nvidia/nemotron-3.5-super-vl-120b-a12b-chat-test',
+    { text: 'Tell me daily news' },
+  )
+  assert.equal(chatOut, 'Here is your answer!')
+  assert.equal(calls, 3)
+  assert.ok(fetchMock.mock.callCount() === 3)
+})
+
 test('Gemini and Anthropic pagination keep server cursors in bounded query parameters', async (t) => {
   const fetchMock = t.mock.method(globalThis, 'fetch', async (url) => {
     const request = new URL(url)

@@ -129,6 +129,10 @@ async def main():
             if "location" in p:
                 db.put("forecast", dict(place=p["location"], data=data))
             return data
+        elif op == "news":
+            return await brain.fetch_news(p)
+        elif op == "webSearch":
+            return await brain.fetch_web_search(p)
         elif op == "clearWeather":
             db.put("forecast", None)
         elif op == "voice":

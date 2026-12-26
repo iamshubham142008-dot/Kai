@@ -2,7 +2,7 @@
 
 **A Windows desktop companion for local AI, notes, reminders and voice.** Ask a question using Ollama on your PC or connect your own cloud provider. The built-in calculator, conversions, notes and timers work without an AI model.
 
-[Download update 1.3.5](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.3.5/Kai-1.3.5-Update.zip) · [Release notes (v1.3.5)](https://github.com/iamshubham142008-dot/Kai/releases/tag/v1.3.5) · [Full installer (v1.2.0)](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.2.0/Kai-1.2.0-Windows-x64.zip) · [Watch the walkthrough](media/walkthrough.mp4) · [User guide](docs/User-Guide.md)
+[Download update 1.3.6](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.3.6/Kai-1.3.6-Update.zip) · [Release notes (v1.3.6)](https://github.com/iamshubham142008-dot/Kai/releases/tag/v1.3.6) · [Full installer (v1.2.0)](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.2.0/Kai-1.2.0-Windows-x64.zip) · [Watch the walkthrough](media/walkthrough.mp4) · [User guide](docs/User-Guide.md)
 
 ![Kai 1.3.2 Velvet Plum Bloom home screen with the transparent lotus companion, workspace cards, workflow shortcuts, voice waveform and glowing composer](media/home.png)
 
@@ -27,7 +27,15 @@ Expand-Archive -LiteralPath $zip -DestinationPath $dir
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir 'Install.ps1')
 ```
 
-**Upgrading to 1.3.5**. Quit Kai from the tray, extract the [update ZIP](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.3.5/Kai-1.3.5-Update.zip), and run `Install-Kai.ps1` in PowerShell. The updater verifies the files and backs up the previous app.
+**Upgrading to 1.3.6**. Quit Kai from the tray, extract the [update ZIP](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.3.6/Kai-1.3.6-Update.zip), and run `Install-Kai.ps1` in PowerShell. The updater verifies the files and backs up the previous app.
+
+## What’s new in Kai 1.3.6
+
+- **Fixed NVIDIA NIM `"No answer received"` on reasoning models (`nvidia/nemotron-3.5-super-vl-120b-a12b`)** — passes `chat_template_kwargs: { enable_thinking: false }` in task/router mode, raises output limits (`4096` chat / `1024` task), adds non-streaming JSON fallback, detects `reasoning_content`-only responses and automatically retries with thinking disabled (falling back cleanly if a NIM model rejects `chat_template_kwargs`).
+- **Live daily news & follow-up headlines (works even if LLM is offline)** — fetches real RSS headlines from Google News (BBC World fallback) via `news` / `webSearch` backend ops for prompts like `"tell me 10 daily news"`, `"latest AI news"`, `"top 5 headlines"`, saves `newsItems` in encrypted working memory so `"open #3"` / `"summarize the 2nd news"` opens or summarizes that story directly.
+- **Parallel multi-tab reporting & context-aware agent planner** — `"search in them and report me"` / `"summarize all open tabs"` reads all open tabs concurrently in parallel (with excerpt fallback if LLM is offline); `runAgentTask` now receives full chat history, working state, and rolling summary; `"open this video in brave"` / `"open externally"` hands off the current tab to a full browser.
+- **YouTube playback hardening** — aligns `Sec-CH-UA` headers with the Chrome User-Agent, skips `Mix -` / `start_radio=1` results, evaluates up to 5 video candidates, and fixes the regex escaping inside `inapp-browser.cjs`.
+- `Install-Kai.ps1` accepts upgrading from `1.0.x` through `1.3.5`.
 
 ## What’s new in Kai 1.3.5
 
