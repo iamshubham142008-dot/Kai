@@ -133,6 +133,10 @@ async def main():
             return await brain.fetch_news(p)
         elif op == "webSearch":
             return await brain.fetch_web_search(p)
+        elif op == "currency":
+            return await brain.currency_convert(p)
+        elif op == "define":
+            return await brain.define_word(p)
         elif op == "clearWeather":
             db.put("forecast", None)
         elif op == "voice":

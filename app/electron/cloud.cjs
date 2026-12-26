@@ -713,6 +713,15 @@ async function chat(
             return attempt({ ...opts, disableThinking: false })
           }
         }
+        if (
+          error instanceof CloudError &&
+          error.status === 429 &&
+          !opts.retried429
+        ) {
+          await new Promise((r) => setTimeout(r, 1200))
+          requestSignal.throwIfAborted()
+          return attempt({ ...opts, retried429: true })
+        }
         throw error
       }
       const contentType = String(response.headers?.get?.('content-type') || '').toLowerCase()

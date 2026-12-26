@@ -80,27 +80,111 @@ OPS = {
 
 
 def math_answer(s):
-    if not isinstance(s, str) or len(s) > 80:
+    if not isinstance(s, str) or len(s) > 120:
         return
     s = re.sub(r"[?!]+$", "", s.strip()).strip()
-    match = re.fullmatch(
-        r"(-?\d+(?:\.\d+)?)\s*(km|mi|kg|lb|cm|in|c|f)\s+(?:to|in)\s+(km|mi|kg|lb|cm|in|c|f)",
-        s.lower(),
+    low = s.lower()
+
+    # Percentage / tip / discount / split / sqrt natural helpers
+    pct = re.fullmatch(
+        r"(?:what(?:'s| is)\s+)?(-?\d+(?:\.\d+)?)\s*%\s+(?:of|tip on|discount on|off)\s+(-?\d+(?:\.\d+)?)",
+        low,
     )
-    if match:
-        n, a, b = match.groups()
-        pairs = {
-            "km": ("mi", 0.621371, 0),
-            "kg": ("lb", 2.20462, 0),
-            "cm": ("in", 1 / 2.54, 0),
-            "c": ("f", 1.8, 32),
-        }
-        for src, (dst, k, z) in pairs.items():
-            if (a, b) == (src, dst):
-                return f"{float(n) * k + z:.5g} {b}"
-            if (a, b) == (dst, src):
-                return f"{(float(n) - z) / k:.5g} {b}"
+    if pct:
+        rate, base = float(pct.group(1)), float(pct.group(2))
+        val = base * rate / 100.0
+        if "tip" in low:
+            return f"{val:.5g} tip ({base + val:.5g} total)"
+        if "discount" in low or " off " in low:
+            return f"{val:.5g} off ({base - val:.5g} final)"
+        return f"{val:.10g}"
+
+    split_m = re.fullmatch(
+        r"split\s+(-?\d+(?:\.\d+)?)\s+(?:between|among|by)\s+(\d+)(?:\s+(?:people|persons|friends|ways))?",
+        low,
+    )
+    if split_m:
+        total, count = float(split_m.group(1)), int(split_m.group(2))
+        if count > 0:
+            return f"{total / count:.5g} each"
         return
+
+    sqrt_m = re.fullmatch(r"(?:(?:what(?:'s| is)\s+(?:the\s+)?)?square\s+root\s+of|sqrt)\s*\(?\s*(\d+(?:\.\d+)?)\s*\)?", low)
+    if sqrt_m:
+        return f"{math.sqrt(float(sqrt_m.group(1))):.10g}"
+
+    # Compound height: "5 feet 10 inches to cm" / "5 ft 10 in to cm"
+    ft_in = re.fullmatch(
+        r"(\d+(?:\.\d+)?)\s*(?:ft|feet|foot|')\s*(\d+(?:\.\d+)?)\s*(?:in|inch|inches|\")?\s+(?:to|in)\s+(cm|m|meters?)",
+        low,
+    )
+    if ft_in:
+        cm = (float(ft_in.group(1)) * 12.0 + float(ft_in.group(2))) * 2.54
+        dst = ft_in.group(3)
+        return f"{cm / 100.0:.4g} m" if dst.startswith("m") else f"{cm:.4g} cm"
+
+    # Rich unit conversions (including common full/plural unit names)
+    unit_aliases = {
+        "mm": "mm", "millimeter": "mm", "millimeters": "mm", "millimetre": "mm", "millimetres": "mm",
+        "cm": "cm", "centimeter": "cm", "centimeters": "cm", "centimetre": "cm", "centimetres": "cm",
+        "m": "m", "meter": "m", "meters": "m", "metre": "m", "metres": "m",
+        "km": "km", "kilometer": "km", "kilometers": "km", "kilometre": "km", "kilometres": "km",
+        "in": "in", "inch": "in", "inches": "in",
+        "ft": "ft", "foot": "ft", "feet": "ft",
+        "yd": "yd", "yard": "yd", "yards": "yd",
+        "mi": "mi", "mile": "mi", "miles": "mi",
+        "mg": "mg", "milligram": "mg", "milligrams": "mg",
+        "g": "g", "gram": "g", "grams": "g",
+        "kg": "kg", "kgs": "kg", "kilogram": "kg", "kilograms": "kg",
+        "oz": "oz", "ounce": "oz", "ounces": "oz",
+        "lb": "lb", "lbs": "lb", "pound": "lb", "pounds": "lb",
+        "ml": "ml", "milliliter": "ml", "milliliters": "ml", "millilitre": "ml", "millilitres": "ml",
+        "l": "l", "liter": "l", "liters": "l", "litre": "l", "litres": "l",
+        "cup": "cup", "cups": "cup",
+        "gal": "gal", "gallon": "gal", "gallons": "gal",
+        "b": "b", "byte": "b", "bytes": "b",
+        "kb": "kb", "mb": "mb", "gb": "gb", "tb": "tb",
+        "km/h": "km/h", "kmh": "km/h", "kph": "km/h", "mph": "mph", "m/s": "m/s",
+        "c": "c", "celsius": "c", "f": "f", "fahrenheit": "f", "k": "k", "kelvin": "k",
+    }
+    match = re.fullmatch(
+        r"(-?\d+(?:\.\d+)?)\s*([a-z/]+)\s+(?:to|in|into)\s+([a-z/]+)",
+        low,
+    )
+    if match and match.group(2) in unit_aliases and match.group(3) in unit_aliases:
+        n, raw_a, raw_b = float(match.group(1)), match.group(2), match.group(3)
+        ua, ub = unit_aliases[raw_a], unit_aliases[raw_b]
+        b = raw_b if len(raw_b) <= 5 or raw_b in ("miles", "cups", "meters", "pounds", "grams", "liters", "litres", "inches", "feet", "yards", "ounces", "gallon", "gallons") else ub
+        temp_pairs = {"c", "f", "k"}
+        if ua in temp_pairs and ub in temp_pairs:
+            c = n if ua == "c" else ((n - 32) / 1.8 if ua == "f" else n - 273.15)
+            out = c if ub == "c" else (c * 1.8 + 32 if ub == "f" else c + 273.15)
+            return f"{out:.5g} {ub}"
+        groups = (
+            {"mm": 0.001, "cm": 0.01, "m": 1.0, "km": 1000.0, "in": 0.0254, "ft": 0.3048, "yd": 0.9144, "mi": 1609.344},
+            {"mg": 0.001, "g": 1.0, "kg": 1000.0, "oz": 28.349523125, "lb": 453.59237},
+            {"ml": 0.001, "l": 1.0, "cup": 0.2365882365, "gal": 3.785411784},
+            {"b": 1.0, "kb": 1024.0, "mb": 1024.0 ** 2, "gb": 1024.0 ** 3, "tb": 1024.0 ** 4},
+            {"m/s": 1.0, "km/h": 1 / 3.6, "mph": 0.44704},
+        )
+        for grp in groups:
+            if ua in grp and ub in grp:
+                return f"{n * grp[ua] / grp[ub]:.5g} {b}"
+        return
+
+    # Caret exponent (bounded safely; ** stays disallowed)
+    caret = re.fullmatch(r"(-?\d+(?:\.\d+)?)\s*\^\s*(-?\d+(?:\.\d+)?)", s)
+    if caret:
+        base, exp = float(caret.group(1)), float(caret.group(2))
+        if abs(exp) <= 50:
+            try:
+                res = math.pow(base, exp)
+                if math.isfinite(res) and abs(res) < 1e18:
+                    return f"{res:.10g}"
+            except (OverflowError, ValueError):
+                return
+        return
+
     if not re.fullmatch(r"[\d\s.+*/%()eE-]+", s):
         return
 
@@ -687,3 +771,64 @@ async def fetch_web_search(args):
         except ValueError:
             pass
     return dict(query=query, results=results[:10])
+
+
+async def currency_convert(args):
+    args = args if isinstance(args, dict) else {}
+    try:
+        amount = float(args.get("amount", 1))
+    except (TypeError, ValueError):
+        raise ValueError("Enter a valid amount.")
+    src = str(args.get("from") or "").upper().strip()
+    dst = str(args.get("to") or "").upper().strip()
+    if not re.fullmatch(r"[A-Z]{3}", src) or not re.fullmatch(r"[A-Z]{3}", dst):
+        raise ValueError("Use 3-letter currency codes (e.g. USD to INR).")
+    if src == dst:
+        return dict(amount=amount, src=src, dst=dst, rate=1.0, converted=amount)
+    async with httpx.AsyncClient(timeout=10, follow_redirects=True) as client:
+        for url in (
+            f"https://open.er-api.com/v6/latest/{src}",
+            f"https://api.frankfurter.app/latest?from={src}&to={dst}",
+        ):
+            try:
+                data = (await client.get(url)).raise_for_status().json()
+                rates = data.get("rates") if isinstance(data, dict) else None
+                if isinstance(rates, dict) and dst in rates:
+                    rate = float(rates[dst])
+                    return dict(
+                        amount=amount,
+                        src=src,
+                        dst=dst,
+                        rate=rate,
+                        converted=round(amount * rate, 4),
+                    )
+            except (httpx.HTTPError, ValueError, TypeError):
+                continue
+    raise ValueError(f"Could not fetch live exchange rate for {src} to {dst}.")
+
+
+async def define_word(args):
+    args = args if isinstance(args, dict) else {}
+    word = str(args.get("word") or "").strip().lower()
+    if not re.fullmatch(r"[a-z-]{1,40}", word):
+        raise ValueError("Enter a single English word to define.")
+    async with httpx.AsyncClient(timeout=10, follow_redirects=True) as client:
+        try:
+            resp = await client.get(
+                f"https://api.dictionaryapi.dev/api/v2/entries/en/{urllib.parse.quote(word)}"
+            )
+            if resp.status_code == 200:
+                data = resp.json()
+                if isinstance(data, list) and data:
+                    entry = data[0]
+                    meanings = []
+                    for m in (entry.get("meanings") or [])[:3]:
+                        pos = str(m.get("partOfSpeech") or "")
+                        defs = m.get("definitions") or []
+                        if defs and defs[0].get("definition"):
+                            meanings.append(f"**{pos}** — {defs[0]['definition']}")
+                    if meanings:
+                        return dict(word=entry.get("word", word), meanings=meanings)
+        except (httpx.HTTPError, ValueError):
+            pass
+    raise ValueError(f"No dictionary definition found for “{word}”.")

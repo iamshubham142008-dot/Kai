@@ -401,9 +401,10 @@ function Connections({ state, onUpdate, busy, local, notify }) {
         <span className="connections__number">02 / YOUR DATA</span>
         <h3>What is shared</h3>
         <p>
-          With a cloud provider, your prompt and recent AI chat for that
-          provider are sent to it. Images are sent only after your confirmation.
-          Kai does not add pinned memories to cloud requests.
+          With a cloud provider, your prompt, recent chat context, and live
+          workspace summary are sent to it. Images are sent only after your
+          confirmation. Pinned and matching local notes are shared only if you
+          enable Share saved notes with cloud AI in Settings → Privacy.
         </p>
       </section>
     </div>

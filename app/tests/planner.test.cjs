@@ -530,3 +530,65 @@ test('live news fast-path, headline follow-ups, multi-tab report, external hando
   assert.match(planPrompt, /Headline One/)
   assert.match(planPrompt, /researching AI blogs/)
 })
+
+test('1.4.0 Hinglish routing, news idiom guards, item-ref priority, and intent-router exclusions', async () => {
+  const { planFastTask, parseNewsRequest, shouldUseIntentRouter } = await loadPlanner()
+  const working = {
+    newsItems: [
+      { index: 1, title: 'Top story', source: 'BBC', link: 'https://example.com/1' },
+      { index: 2, title: 'Second story', source: 'Reuters', link: 'https://example.com/2' },
+    ],
+  }
+
+  // Hinglish media controls
+  assert.equal(planFastTask('video 2x kar do', { browserOpen: true }).action, 'speed')
+  assert.equal(planFastTask('video 2x kar do', { browserOpen: true }).value, 2)
+  assert.equal(planFastTask('is video ko like kar do', { browserOpen: true }).action, 'like')
+  assert.equal(planFastTask('gaana pause karo', { browserOpen: true }).action, 'pause')
+  assert.equal(planFastTask('awaaz badhao', { browserOpen: true }).action, 'volume_delta')
+  assert.equal(planFastTask('mute kar do', { browserOpen: true }).action, 'mute')
+
+  // Hinglish browser shortcuts & clear cache
+  assert.equal(planFastTask('youtube khol do').url, 'https://www.youtube.com/')
+  assert.equal(planFastTask('ye tab band kar do', { browserOpen: true, tabs: [{ title: 'YT', url: 'https://www.youtube.com/' }] }).kind, 'close_current_tab')
+  assert.equal(planFastTask('saare tab band karo', { browserOpen: true, tabs: [{ title: 'YT', url: 'https://www.youtube.com/' }] }).kind, 'close_all_tabs')
+  assert.equal(planFastTask('clear browser cache').kind, 'clear_cache')
+
+  // Hinglish news + idiom guards + dailys typo
+  assert.equal(parseNewsRequest('taza khabar sunao').limit, 10)
+  assert.equal(parseNewsRequest('aaj ki 5 news batao').limit, 5)
+  assert.equal(parseNewsRequest('tell me 10 dailys news').limit, 10)
+  assert.equal(parseNewsRequest('no news is good news'), null)
+  assert.equal(parseNewsRequest('good news'), null)
+  assert.equal(parseNewsRequest('bad news'), null)
+
+  // parseNewsItemRef takes priority over parseNewsRequest
+  const item = planFastTask('summarize news #2', { working })
+  assert.equal(item.kind, 'news_item')
+  assert.equal(item.item.index, 2)
+
+  // Intent router excludes everyday idioms and UI/power phrases
+  for (const text of [
+    'open my mind',
+    'close the door',
+    'play chess with me',
+    'go back to sleep',
+    'switch to dark mode',
+    'shut down my pc',
+  ]) {
+    assert.equal(shouldUseIntentRouter(text), false, text)
+  }
+
+  // Inherited verb on multi-site open/close chains ("open github and wikipedia")
+  const multiOpen = planFastTask('open github and wikipedia')
+  assert.equal(multiOpen.kind, 'sequence')
+  assert.equal(multiOpen.steps.length, 2)
+  assert.equal(multiOpen.parallel, true)
+  const multiThree = planFastTask('open github, gmail and reddit')
+  assert.equal(multiThree.kind, 'sequence')
+  assert.equal(multiThree.steps.length, 3)
+  assert.equal(multiThree.parallel, true)
+  const multiClose = planFastTask('close github and wikipedia', { browserOpen: true })
+  assert.equal(multiClose.kind, 'sequence')
+  assert.equal(multiClose.steps.length, 2)
+})

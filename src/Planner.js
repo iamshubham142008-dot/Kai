@@ -224,10 +224,11 @@ function unwrapQuotes(value) {
 function normalizeLead(text) {
   let s = unwrapQuotes(text);
   s = s
-    .replace(/^(?:(?:hey|okay|ok)[,\s]+)?kai(?:\s*[,!:]\s*|\s+)/i, "")
-    .replace(/^(?:please[,\s]+|(?:can|could|would|will)\s+you[,\s]+|just\s+)+/i, "")
+    .replace(/^(?:(?:hey|hi|yo|bro|yaar|okay|ok)[,\s]+)?kai(?:\s*[,!:]\s*|\s+)/i, "")
+    .replace(/^(?:(?:hey|yo|bro|yaar|boss|dude)[,\s]+)+/i, "")
+    .replace(/^(?:please[,\s]+|pls[,\s]+|plz[,\s]+|(?:can|could|would|will)\s+(?:you|u)(?:\s+(?:please|pls|plz))?[,\s]+|just[,\s]+|gimme\s+)/i, "")
     .replace(/[.!?]+$/, "")
-    .replace(/(?:,\s*|\s+)(?:please|for me|right now|now)$/i, "")
+    .replace(/(?:,\s*|\s+)(?:please|pls|plz|for me|right now|now|bro|yaar)$/i, "")
     .trim();
   return unwrapQuotes(s).replace(/[.!?]+$/, "").trim();
 }
@@ -294,8 +295,12 @@ export function parseMediaControl(rawText, { browserOpen = false, tabs = [], wor
     tabs.some((t) => siteMatchesTab("youtube", t) || siteMatchesTab("spotify", t));
   if (!hasMediaTab) return null;
 
-  // Explicit YouTube Like / Dislike / Unlike
-  if (/^(?:please\s+)?like\s+(?:this|the|that|current)?\s*(?:video|song|track|music|one|it)?$/i.test(cmd) || /^(?:thumbs\s*up|give\s+(?:this|it)\s+a\s+like)$/i.test(cmd)) {
+  // Explicit YouTube Like / Dislike / Unlike (English + Hinglish)
+  if (
+    /^(?:please\s+)?like\s+(?:this|the|that|current)?\s*(?:video|song|track|music|one|it)?$/i.test(cmd) ||
+    /^(?:thumbs\s*up|give\s+(?:this|it)\s+a\s+like)$/i.test(cmd) ||
+    /^(?:is\s+|ye\s+|yeh\s+)?(?:video|gaana|song)\s+(?:ko\s+)?like\s+kar(?:\s*do|\s*de|\s*dena|o)?$/i.test(cmd)
+  ) {
     return { kind: "browser_media", action: "like", goal: "Like current video on YouTube" };
   }
   if (/^(?:please\s+)?unlike\s+(?:this|the|that|current)?\s*(?:video|song|track|music|one|it)?$/i.test(cmd) || /^(?:remove\s+(?:the\s+)?like)$/i.test(cmd)) {
@@ -305,9 +310,10 @@ export function parseMediaControl(rawText, { browserOpen = false, tabs = [], wor
     return { kind: "browser_media", action: "dislike", goal: "Dislike current video on YouTube" };
   }
 
-  // Explicit playback speed ("play this video in 2x", "at 1.5x", "2x speed", "double speed", "faster", "slower", "normal speed")
-  const speedExact = /^(?:(?:play|set|change|put|watch|make|switch|speed)\s+)?(?:(?:this|the|that|it|current)\s+)?(?:video|song|track|music|playback|audio)?\s*(?:(?:to|at|in|on)\s+)?(?:speed\s+(?:to|at|in)?\s*)?(\d+(?:\.\d+)?)\s*(?:x|×)(?:\s+speed)?$/i.exec(cmd)
-    || /^(?:set\s+)?(?:playback\s+)?speed\s+(?:to\s+)?(\d+(?:\.\d+)?)\s*(?:x|×)?$/i.exec(cmd);
+  // Explicit playback speed (English + Hinglish: "video 2x kar do", "2x pe chalao", "speed badhao", "speed kam karo")
+  const speedExact = /^(?:(?:play|set|change|put|watch|make|switch|speed)\s+)?(?:(?:this|the|that|it|current|is|ye)\s+)?(?:video|song|track|music|playback|audio|gaana)?\s*(?:(?:to|at|in|on|ko|pe|par)\s+)?(?:speed\s+(?:to|at|in)?\s*)?(\d+(?:\.\d+)?)\s*(?:x|×)(?:\s*(?:speed|pe|par|kar\s*do|kardo|chalao|karo))?$/i.exec(cmd)
+    || /^(?:set\s+)?(?:playback\s+)?speed\s+(?:to\s+)?(\d+(?:\.\d+)?)\s*(?:x|×)?$/i.exec(cmd)
+    || /^(\d+(?:\.\d+)?)\s*(?:x|×)\s+(?:pe|par|speed\s+pe)\s+(?:chalao|kar\s*do|kardo|karo|lagao)$/i.exec(cmd);
   if (speedExact) {
     const rate = Math.max(0.25, Math.min(4, Math.round(Number(speedExact[1]) * 100) / 100));
     if (Number.isFinite(rate)) {
@@ -320,14 +326,34 @@ export function parseMediaControl(rawText, { browserOpen = false, tabs = [], wor
   if (/^(?:play\s+(?:this|the|it|video|song)\s+(?:at|in)\s+|set\s+(?:speed\s+to\s+)?)?half(?:\s+the)?\s*speed$/i.test(cmd)) {
     return { kind: "browser_media", action: "speed", value: 0.5, goal: "Set playback speed to 0.5×" };
   }
-  if (/^(?:(?:set|reset|return)\s+(?:to\s+)?)?(?:normal|default|regular|original)\s+speed$|^reset\s+(?:playback\s+)?speed$/i.test(cmd)) {
+  if (/^(?:(?:set|reset|return)\s+(?:to\s+)?)?(?:normal|default|regular|original)\s+speed$|^reset\s+(?:playback\s+)?speed$|^speed\s+normal\s+kar(?:\s*do|o)?$/i.test(cmd)) {
     return { kind: "browser_media", action: "speed", value: 1, goal: "Reset playback speed to 1×" };
   }
-  if (/^(?:speed\s+(?:it\s+|this\s+|the\s+video\s+)?up|play\s+(?:it\s+|this\s+|the\s+video\s+)?faster|make\s+(?:it|this)\s+faster|faster|increase\s+(?:the\s+)?speed)$/i.test(cmd)) {
+  if (/^(?:speed\s+(?:it\s+|this\s+|the\s+video\s+)?up|play\s+(?:it\s+|this\s+|the\s+video\s+)?faster|make\s+(?:it|this)\s+faster|faster|increase\s+(?:the\s+)?speed|speed\s+badha(?:o|do|de)?|tez\s+kar(?:\s*do|o)?)$/i.test(cmd)) {
     return { kind: "browser_media", action: "speed_delta", value: 0.25, goal: "Increase playback speed (+0.25×)" };
   }
-  if (/^(?:slow\s+(?:it\s+|this\s+|the\s+video\s+)?down|play\s+(?:it\s+|this\s+|the\s+video\s+)?slower|make\s+(?:it|this)\s+slower|slower|decrease\s+(?:the\s+)?speed)$/i.test(cmd)) {
+  if (/^(?:slow\s+(?:it\s+|this\s+|the\s+video\s+)?down|play\s+(?:it\s+|this\s+|the\s+video\s+)?slower|make\s+(?:it|this)\s+slower|slower|decrease\s+(?:the\s+)?speed|speed\s+kam\s+kar(?:\s*do|o|de)?|dheere\s+kar(?:\s*do|o)?)$/i.test(cmd)) {
     return { kind: "browser_media", action: "speed_delta", value: -0.25, goal: "Decrease playback speed (-0.25×)" };
+  }
+
+  // Hinglish pause / resume / mute / volume
+  if (/^(?:(?:gaana|song|video|music)\s+)?(?:pause|rok|roko|band)\s*(?:kar\s*do|kardo|karo|kar\s*de)?$/i.test(cmd) && /\b(?:gaana|song|video|music|pause|rok|roko)\b/i.test(cmd)) {
+    return { kind: "browser_media", action: "pause", goal: "Pause current media" };
+  }
+  if (/^(?:(?:gaana|song|video|music)\s+)?(?:resume|chalu|chalao)\s*(?:kar\s*do|kardo|karo|kar\s*de)?$/i.test(cmd) && /\b(?:gaana|song|video|music|resume|chalu|chalao)\b/i.test(cmd)) {
+    return { kind: "browser_media", action: "play", goal: "Resume current media" };
+  }
+  if (/^(?:mute|awaaz\s+band)\s*(?:kar\s*do|kardo|karo|kar\s*de)?$/i.test(cmd)) {
+    return { kind: "browser_media", action: "mute", goal: "Mute current media" };
+  }
+  if (/^(?:unmute)\s*(?:kar\s*do|kardo|karo|kar\s*de)?$/i.test(cmd)) {
+    return { kind: "browser_media", action: "unmute", goal: "Unmute current media" };
+  }
+  if (/^(?:awaaz|awaz|volume)\s+(?:badha(?:o|do|de)|zyada\s+kar(?:\s*do|o)?|tez\s+kar(?:\s*do|o)?)$/i.test(cmd)) {
+    return { kind: "browser_media", action: "volume_delta", value: 15, goal: "Increase player volume" };
+  }
+  if (/^(?:awaaz|awaz|volume)\s+(?:kam|dheere|kum)\s*(?:kar\s*do|kardo|karo|kar\s*de)?$/i.test(cmd)) {
+    return { kind: "browser_media", action: "volume_delta", value: -15, goal: "Decrease player volume" };
   }
 
   // Seek / Skip / Rewind / Restart
@@ -676,7 +702,10 @@ export function parseNewsRequest(rawText) {
   if (!cmd || cmd.startsWith("/") || cmd.length > 160) return null;
   if (/\b(?:open|close|search\s+(?:yt|youtube|spotify|brave|google|github|reddit))\b/i.test(cmd)) return null;
   const lower = cmd.toLowerCase();
-  if (!/\b(?:news|headlines?|top\s+stories|current\s+events|breaking\s+news)\b/i.test(lower)) return null;
+  // Exclude idioms & casual statements ("no news is good news", "news is bad")
+  if (/\b(?:no\s+news\s+is\s+good\s+news|news\s+is\s+(?:good|bad|fake|old)|good\s+news|bad\s+news)\b/i.test(lower)) return null;
+  const hinglishNews = /\b(?:taza\s+khabar|taaza\s+khabar|khabar\s+(?:batao|sunao|dikhao)|aaj\s+ki\s+(?:\d{1,2}\s+)?(?:news|khabar))\b/i.test(lower);
+  if (!hinglishNews && !/\b(?:news|headlines?|top\s+stories|current\s+events|breaking\s+news)\b/i.test(lower)) return null;
   // Don't hijack "what is news" or writing an essay about news
   if (/^(?:what\s+is\s+(?:a\s+)?news|define|write\s+(?:a|an|me\s+a)\s+(?:story|essay|poem|article))/i.test(lower)) return null;
   const numMatch = /\b(\d{1,2})\b/.exec(cmd);
@@ -684,12 +713,12 @@ export function parseNewsRequest(rawText) {
   let query = "";
   const aboutMatch = /\b(?:news|headlines?|top\s+stories|breaking\s+news)\s+(?:about|on|for|in|regarding|from|related\s+to)\s+(.+)$/i.exec(cmd);
   if (aboutMatch) {
-    query = aboutMatch[1].replace(/\b(?:today|right\s+now|latest|daily|top|please|now)\b/gi, "").replace(/\s+/g, " ").trim();
-  } else {
-    const topicBefore = /^(?:(?:tell|give|show|get|fetch|read|bring|list|find)(?:\s+me)?\s+)?(?:the\s+)?(?:top\s+|latest\s+|recent\s+|breaking\s+|daily\s+|dailys\s+|today'?s\s+)?(?:\d{1,2}\s+)?(?:daily\s+|dailys\s+|top\s+|latest\s+|recent\s+|breaking\s+|today'?s\s+)?([a-z0-9 &.-]{2,40}?)\s+(?:daily\s+|dailys\s+)?(?:news|headlines?|top\s+stories)(?:\s+(?:today|right\s+now|now|please))?$/i.exec(cmd);
+    query = aboutMatch[1].replace(/\b(?:today|right\s+now|latest|daily|top|please|now|batao|sunao)\b/gi, "").replace(/\s+/g, " ").trim();
+  } else if (!hinglishNews) {
+    const topicBefore = /^(?:(?:tell|give|show|get|fetch|read|bring|list|find)(?:\s+me)?\s+)?(?:the\s+)?(?:top\s+|latest\s+|recent\s+|breaking\s+|daily\s+|dailys\s+|today'?s\s+)?(?:\d{1,2}\s+)?(?:daily\s+|dailys\s+|top\s+|latest\s+|recent\s+|breaking\s+|today'?s\s+)?([a-z0-9 &.-]{2,40}?)\s+(?:daily\s+|dailys\s+)?(?:news|headlines?|top\s+stories)(?:\s+(?:today|right\s+now|now|please|batao|sunao))?$/i.exec(cmd);
     if (topicBefore) {
       const candidate = topicBefore[1]
-        .replace(/\b(?:tell|give|show|get|fetch|read|bring|list|find|me|some|the|a|an|today'?s|todays|daily|dailys|latest|top|recent|breaking|fresh|current|new|all)\b/gi, "")
+        .replace(/\b(?:tell|give|show|get|fetch|read|bring|list|find|me|some|the|a|an|today'?s|todays|daily|dailys|latest|top|recent|breaking|fresh|current|new|all|world)\b/gi, "")
         .replace(/\s+/g, " ")
         .trim();
       if (candidate.length >= 2) query = candidate;
@@ -712,7 +741,7 @@ export function parseNewsItemRef(rawText, working = null) {
   if (!Array.isArray(items) || !items.length) return null;
   const cmd = normalizeLead(rawText);
   if (!cmd || cmd.length > 120) return null;
-  const m = /^(open|read|summarize|explain|check|show|tell\s+me\s+more\s+about)\s+(?:the\s+)?(?:#|number\s+|no\.?\s+|item\s+|news\s+|story\s+|headline\s+)?(\d{1,2}|first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|sixth|6th|seventh|7th|eighth|8th|ninth|9th|tenth|10th)(?:\s+(?:news|story|headline|article|one|item))?$/i.exec(cmd);
+  const m = /^(open|read|summarize|explain|check|show|tell\s+me\s+more\s+about)\s+(?:the\s+)?(?:(?:news|story|headline|article|item)\s+)?(?:#|number\s+|no\.?\s+|item\s+|news\s+|story\s+|headline\s+)?(\d{1,2}|first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|sixth|6th|seventh|7th|eighth|8th|ninth|9th|tenth|10th)(?:\s+(?:news|story|headline|article|one|item))?$/i.exec(cmd);
   if (!m) return null;
   const rawIdx = m[2].toLowerCase();
   const idx = /^\d+$/.test(rawIdx) ? Number(rawIdx) : ORDINAL_MAP[rawIdx];
@@ -780,13 +809,41 @@ export function planFastTask(rawText, { browserOpen = false, defaultEngine = "Br
   // Email draft requests stay handled by KaiDraft
   if (/\b(?:write|draft|compose|prepare|email)\b.*\b(?:e-?mail|gmail|g\s+mail)\b/i.test(cmd)) return null;
 
+  // Follow-up reference to a numbered headline MUST run BEFORE generic parseNewsRequest!
+  const newsRef = parseNewsItemRef(cmd, working);
+  if (newsRef) return newsRef;
+
   // Live news / daily headlines (0 ms RSS, works even when LLM is offline!)
   const newsReq = parseNewsRequest(cmd);
   if (newsReq) return newsReq;
 
-  // Follow-up reference to a numbered headline from recent news ("open #3", "summarize the 2nd news")
-  const newsRef = parseNewsItemRef(cmd, working);
-  if (newsRef) return newsRef;
+  // Clear browser cache fast-path
+  if (/^(?:clear|reset|wipe)\s+(?:the\s+)?(?:browser\s+)?cache$/i.test(cmd)) {
+    return { kind: "clear_cache", goal: "Clear Kai Browser cache", goals: ["Clear Kai Browser cache"] };
+  }
+
+  // Hinglish tab & site shortcuts ("youtube khol do", "gmail kholo", "ye tab band kar do", "saare tab band karo", "google pe python search karo")
+  if (/^(?:saare|sare|all|sab)\s+tabs?\s+band\s+(?:kar\s*do|kardo|karo|kar\s*de)$/i.test(cmd)) {
+    return { kind: "close_all_tabs", goal: "Close all browser tabs", goals: ["Close all browser tabs"] };
+  }
+  if (/^(?:ye|yeh|is|this)\s+tab\s+band\s+(?:kar\s*do|kardo|karo|kar\s*de)$/i.test(cmd)) {
+    return { kind: "close_current_tab", goal: "Close current browser tab", goals: ["Close current browser tab"] };
+  }
+  const hiSearch = /^(yt|y\s*t|you\s*tube|brave|google|bing|edge|wikipedia|wiki|github|reddit|amazon|flipkart|spotify)\s+(?:pe|par|mein|me)\s+(.+?)\s+(?:search|dhund|dhoond|find)\s*(?:kar\s*do|kardo|karo|kar\s*de)?$/i.exec(cmd);
+  if (hiSearch) {
+    const target = searchUrlFor(hiSearch[1], hiSearch[2].trim());
+    return { kind: "browser_open", url: target.url, label: target.label, newTab: false, goal: `Search ${target.label} for "${hiSearch[2].trim()}"`, goals: [`Search ${target.label} for "${hiSearch[2].trim()}"`] };
+  }
+  const hiOpen = /^(.+?)\s+(?:khol\s*do|kholdo|kholo|khol\s*de|open\s+kar\s*do|open\s+karo)$/i.exec(cmd);
+  if (hiOpen) {
+    const site = lookupSite(hiOpen[1].trim());
+    if (site) return { kind: "browser_open", url: site.url, label: site.label, newTab: false, match: site.match, goal: `Open ${site.label} in Kai Browser`, goals: [`Open ${site.label} in Kai Browser`] };
+  }
+  const hiClose = /^(.+?)\s+(?:band\s*kar\s*do|band\s*kardo|band\s*karo|band\s*kar\s*de)$/i.exec(cmd);
+  if (hiClose) {
+    const site = lookupSite(hiClose[1].trim());
+    if (site) return { kind: "close_site", site: site.label, match: site.match, goal: `Close ${site.label}`, goals: [`Close ${site.label}`] };
+  }
 
   // Parallel multi-tab inspection ("search in them and report me", "summarize all open tabs")
   const multiTab = parseMultiTabReport(cmd, tabs);
@@ -913,13 +970,28 @@ export function planFastTask(rawText, { browserOpen = false, defaultEngine = "Br
     .filter(Boolean);
   if (parts.length >= 2 && parts.length <= 5) {
     const steps = [];
+    let lastVerb = "";
     for (const part of parts) {
-      const parsed = parseSingleBrowserClause(part, { browserOpen: true, defaultEngine, tabs, working });
+      let parsed = parseSingleBrowserClause(part, { browserOpen: true, defaultEngine, tabs, working });
+      if (!parsed && lastVerb === "open" && lookupSite(part)) {
+        parsed = parseSingleBrowserClause(`open ${part}`, { browserOpen: true, defaultEngine, tabs, working });
+      }
+      if (!parsed && lastVerb === "close" && lookupSite(part)) {
+        parsed = parseSingleBrowserClause(`close ${part}`, { browserOpen: true, defaultEngine, tabs, working });
+      }
       if (!parsed) return null;
+      if (parsed.kind === "browser_open" || parsed.kind === "new_tab" || parsed.kind === "new_window") lastVerb = "open";
+      else if (parsed.kind === "close_site") lastVerb = "close";
       if (parsed.kind === "sequence" && Array.isArray(parsed.steps)) {
         steps.push(...parsed.steps);
       } else {
         steps.push(parsed);
+      }
+    }
+    const openCount = steps.filter((s) => s.kind === "browser_open").length;
+    if (openCount >= 2 && !steps.some((s) => ["close_all_tabs", "close_current_tab", "close_site"].includes(s.kind))) {
+      for (const s of steps) {
+        if (s.kind === "browser_open") s.newTab = true;
       }
     }
     const parallel = canRunStepsInParallel(steps);
@@ -1239,6 +1311,14 @@ export function shouldUseIntentRouter(rawText, { hasHistory = false } = {}) {
     return true;
   }
 
+  // Exclude common idioms & non-browser conversational phrases so they skip router overhead!
+  if (
+    /^(?:open\s+(?:my|your|the)\s+(?:mind|eyes|heart|door)|close\s+(?:the\s+)?(?:door|deal|book|eyes|gap)|play\s+(?:chess|football|cricket|tennis|cards|safe|fair|along|around|dumb|dead|a\s+game|the\s+game)|go\s+back\s+to\s+(?:sleep|bed|work)|switch\s+(?:to\s+)?(?:dark|light)\s+mode)\b/i.test(cmd) ||
+    /\b(?:shut\s*down|restart|reboot|lock|sleep)\s+(?:my\s+)?(?:pc|computer|laptop|windows|system)\b/i.test(cmd)
+  ) {
+    return false;
+  }
+
   // Pure knowledge questions skip router overhead unless they reference the open page/screen
   if (
     (/^(?:what(?:'s|s|\s+is|\s+are)|who(?:'s|\s+is|\s+are)|why(?:\s+is|\s+does|\s+do|\s+are)|how(?:\s+does|\s+do|\s+is|\s+can\s+i)|when\s+(?:is|was|did)|where\s+is|define|explain|difference\s+between|tell\s+me\s+about|show\s+me\s+how|write\s+(?:a|an|me\s+a)\s+(?:poem|story|essay|code|script|function))\b/i.test(cmd) ||
@@ -1248,7 +1328,7 @@ export function shouldUseIntentRouter(rawText, { hasHistory = false } = {}) {
     return false;
   }
 
-  return /\b(?:play|listen|song|songs|music|track|video|watch|open|close|shut|ditch|kill|switch|pull\s+up|bring\s+up|show|tab|tabs|window|search|find|look\s+up|click|press|scroll|pause|resume|mute|unmute|skip|next|reload|refresh|go\s+back|go\s+forward|youtube|yt|spotify|gmail|g\s+mail|inbox|mail|whatsapp|github|wikipedia|reddit|instagram|facebook|browser|brave|edge|google|bing|screen|summarize|this\s+page|current\s+page|read\s+(?:the|this)\s+page)\b/i.test(cmd);
+  return /\b(?:play|listen|song|songs|music|track|video|watch|open|close|shut|ditch|kill|switch|pull\s+up|bring\s+up|tab|tabs|window|search|find|look\s+up|click|press|scroll|pause|resume|mute|unmute|skip|next|reload|refresh|go\s+back|go\s+forward|youtube|yt|spotify|gmail|g\s+mail|inbox|mail|whatsapp|github|wikipedia|reddit|instagram|facebook|browser|brave|edge|google|bing|screen|summarize|this\s+page|current\s+page|read\s+(?:the|this)\s+page)\b/i.test(cmd);
 }
 
 export function buildRoutePrompt(rawText, { history = [], tabs = [], defaultEngine = "Brave", working = null, summary = "" } = {}) {

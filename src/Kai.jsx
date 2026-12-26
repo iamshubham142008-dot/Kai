@@ -608,6 +608,15 @@ const Ay = [
   ["Check system vitals", "/vitals", "bars"]
 ], o4 = [
   ["Built-in browser", "open browser"],
+  ["Daily news (10)", "tell me 10 daily news"],
+  ["Weather in city", "weather in Delhi"],
+  ["World time", "what time is it in Tokyo"],
+  ["Currency convert", "100 USD to INR"],
+  ["Define word", "define "],
+  ["Summarize all tabs", "summarize all open tabs"],
+  ["Playback speed 2×", "play this video in 2x"],
+  ["Like video (YouTube)", "like this video"],
+  ["Generate password", "generate a strong password"],
   ["Multi-step task", "/do "],
   ["Summarize this page", "summarize this page"],
   ["YouTube in Chrome", "open youtube on google chrome"],
@@ -616,11 +625,16 @@ const Ay = [
   ["Search Spotify", "search Spotify for "],
   ["Suggest a command", "/suggest "],
   ["Note", "/note "],
+  ["Reminder (clock time)", "remind me at 6pm to "],
   ["Reminder", "/reminder 30m "],
   ["Timer", "/timer 5m"],
   ["To-do", "/task "],
+  ["My notes", "show my notes"],
+  ["My tasks", "show my tasks"],
   ["Memory", "/memory"],
   ["Weather", "/weather"],
+  ["Light / Dark mode", "switch to light mode"],
+  ["Clear browser cache", "clear browser cache"],
   ["Capture screen", "/screen"],
   ["Camera frame", "/camera"],
   ["Listen", "/listen"],
@@ -629,107 +643,187 @@ const Ay = [
   ["Next track", "next"],
   ["Previous track", "previous"]
 ], rp = ["Home", "Memory", "Activity"];
+const KAI_CITY_TZ = {
+  delhi: ["New Delhi", "Asia/Kolkata"], "new delhi": ["New Delhi", "Asia/Kolkata"], mumbai: ["Mumbai", "Asia/Kolkata"],
+  bengaluru: ["Bengaluru", "Asia/Kolkata"], bangalore: ["Bengaluru", "Asia/Kolkata"], india: ["India (IST)", "Asia/Kolkata"],
+  ist: ["IST", "Asia/Kolkata"], kolkata: ["Kolkata", "Asia/Kolkata"], chennai: ["Chennai", "Asia/Kolkata"],
+  hyderabad: ["Hyderabad", "Asia/Kolkata"], pune: ["Pune", "Asia/Kolkata"], jaipur: ["Jaipur", "Asia/Kolkata"],
+  london: ["London", "Europe/London"], uk: ["London", "Europe/London"], gmt: ["GMT", "Etc/GMT"], utc: ["UTC", "UTC"],
+  paris: ["Paris", "Europe/Paris"], berlin: ["Berlin", "Europe/Berlin"], madrid: ["Madrid", "Europe/Madrid"],
+  rome: ["Rome", "Europe/Rome"], amsterdam: ["Amsterdam", "Europe/Amsterdam"], moscow: ["Moscow", "Europe/Moscow"],
+  dubai: ["Dubai", "Asia/Dubai"], uae: ["Dubai", "Asia/Dubai"], riyadh: ["Riyadh", "Asia/Riyadh"],
+  singapore: ["Singapore", "Asia/Singapore"], bangkok: ["Bangkok", "Asia/Bangkok"], hongkong: ["Hong Kong", "Asia/Hong_Kong"],
+  "hong kong": ["Hong Kong", "Asia/Hong_Kong"], tokyo: ["Tokyo", "Asia/Tokyo"], japan: ["Tokyo", "Asia/Tokyo"],
+  seoul: ["Seoul", "Asia/Seoul"], beijing: ["Beijing", "Asia/Shanghai"], shanghai: ["Shanghai", "Asia/Shanghai"],
+  sydney: ["Sydney", "Australia/Sydney"], melbourne: ["Melbourne", "Australia/Melbourne"], auckland: ["Auckland", "Pacific/Auckland"],
+  "new york": ["New York", "America/New_York"], nyc: ["New York", "America/New_York"], est: ["EST/EDT", "America/New_York"],
+  toronto: ["Toronto", "America/Toronto"], chicago: ["Chicago", "America/Chicago"], denver: ["Denver", "America/Denver"],
+  "los angeles": ["Los Angeles", "America/Los_Angeles"], la: ["Los Angeles", "America/Los_Angeles"], pst: ["PST/PDT", "America/Los_Angeles"],
+  "san francisco": ["San Francisco", "America/Los_Angeles"], seattle: ["Seattle", "America/Los_Angeles"],
+  brazil: ["São Paulo", "America/Sao_Paulo"], "sao paulo": ["São Paulo", "America/Sao_Paulo"],
+  cairo: ["Cairo", "Africa/Cairo"], johannesburg: ["Johannesburg", "Africa/Johannesburg"],
+};
+const KAI_CURRENCIES = new Set(["usd", "inr", "eur", "gbp", "jpy", "cad", "aud", "chf", "cny", "sgd", "aed", "nzd", "hkd", "krw", "mxn", "brl", "zar", "rub", "sek", "nok", "thb", "pkr", "bdt"]);
 function lm(i) {
-  const e = i.trim().replace(/^kai[ ,]+/i, "").replace(/^\//, ""), n = e.toLowerCase().replace(/[’‘]/g, "'").replace(/[?!.]+$/, "").trim(), r = {
-    "what time is it": "time",
-    "what's the time": "time",
-    "current time": "time",
-    "today's date": "date",
-    "what's the date": "date",
-    "battery percentage": "battery",
-    "how is my laptop doing": "vitals",
-    "how's my laptop doing": "vitals",
-    "system status": "vitals",
-    "look at my screen": "screen",
-    "what's on my screen right now": "screen",
-    "what am i holding": "camera",
-    "toggle camera": "toggleCam",
-    "toggle mic": "listen",
-    "toggle microphone": "listen",
-    "volume up": "up",
-    "volume down": "down",
-    "next track": "next",
-    "previous track": "previous",
-    pause: "play",
-    "play music": "play",
-    "list reminders": "reminders",
-    "list applications": "apps",
-    "are you there": "hello"
+  const raw = i.trim()
+    .replace(/^(?:(?:hey|hi|yo|bro|yaar|okay|ok)[,\s]+)?kai(?:\s*[,!:]\s*|\s+)/i, "")
+    .replace(/^(?:(?:hey|yo|bro|yaar|boss|dude)[,\s]+)+/i, "")
+    .replace(/^\//, "");
+  const e = raw.replace(/^(?:(?:can|could|would|will)\s+(?:you|u)\s+(?:please\s+|pls\s+|plz\s+)?|(?:please|pls|plz)[,\s]+|gimme\s+)/i, "").trim();
+  const n = e.toLowerCase().replace(/[’‘]/g, "'").replace(/[?!.]+$/, "").trim();
+  if (!n) return [];
+  const r = {
+    "hi": "hello", "hey": "hello", "good morning": "hello", "good afternoon": "hello", "good evening": "hello",
+    "thanks": "thanks", "thank you": "thanks", "thank u": "thanks", "thx": "thanks",
+    "what time is it": "time", "what's the time": "time", "current time": "time", "time kya hua hai": "time", "time kya hai": "time", "kitne baje hain": "time",
+    "today's date": "date", "what's the date": "date", "what day is it": "date", "what day is it today": "date", "aaj ki date kya hai": "date", "aaj kaun sa din hai": "date",
+    "battery percentage": "battery", "how much battery is left": "battery", "check my battery": "battery", "check battery": "battery", "battery level": "battery", "battery kitni hai": "battery",
+    "how is my laptop doing": "vitals", "how's my laptop doing": "vitals", "how is my pc": "vitals", "how's my pc": "vitals",
+    "system status": "vitals", "check my cpu": "vitals", "check cpu": "vitals", "cpu usage": "vitals", "ram usage": "vitals",
+    "how much ram am i using": "vitals", "disk space": "vitals", "check ram": "vitals", "cpu check karo": "vitals",
+    "aaj ka mausam kaisa hai": "weather", "aaj ka mausam": "weather",
+    "look at my screen": "screen", "what's on my screen right now": "screen", "what am i holding": "camera",
+    "toggle camera": "toggleCam", "toggle mic": "listen", "toggle microphone": "listen",
+    "volume up": "up", "volume down": "down", "next track": "next", "previous track": "previous",
+    pause: "play", "play music": "play",
+    "list reminders": "reminders", "what reminders do i have": "reminders", "show my reminders": "reminders", "my reminders": "reminders",
+    "show my notes": "notes", "list notes": "notes", "my notes": "notes",
+    "show my tasks": "tasks", "list tasks": "tasks", "my tasks": "tasks", "my todos": "tasks", "todo list": "tasks", "to do list": "tasks",
+    "cancel my timer": "cancelTimer", "cancel timer": "cancelTimer", "stop timer": "cancelTimer", "stop my timer": "cancelTimer",
+    "timer": "timerModal", "open timer": "timerModal", "show timer": "timerModal",
+    "clear chat": "clearChat", "reset chat": "clearChat",
+    "list applications": "apps", "are you there": "hello"
   };
   if (Object.hasOwn(r, n)) return [r[n]];
-  if ([
-    "hello",
-    "time",
-    "date",
-    "battery",
-    "vitals",
-    "weather",
-    "memory",
-    "settings",
-    "listen",
-    "screen",
-    "camera",
-    "play",
-    "next",
-    "previous",
-    "mute",
-    "unmute",
-    "reminders",
-    "apps"
-  ].includes(n))
-    return [n];
+  if (["hello", "time", "date", "battery", "vitals", "weather", "memory", "settings", "listen", "screen", "camera", "play", "next", "previous", "mute", "unmute", "reminders", "apps"].includes(n)) return [n];
   if (["lock", "restart", "sleep", "shutdown"].includes(n)) return ["power", n];
+  // Safe power phrases (always require native confirmation dialog in main.cjs!)
+  const pwr = /^(lock|restart|reboot|sleep|shut\s*down)\s+(?:my\s+)?(?:pc|computer|laptop|windows|system)$/.exec(n);
+  if (pwr) return ["power", pwr[1].startsWith("shut") ? "shutdown" : pwr[1] === "reboot" ? "restart" : pwr[1]];
+
+  // UI self-controls
+  const thm = /^(?:switch|change|set)\s+(?:to\s+)?(dark|light)(?:\s+mode|\s+theme)?$/.exec(n);
+  if (thm) return ["uiTheme", thm[1] === "dark" ? "Dark" : "Light"];
+  const redM = /^(turn\s+(on|off)|enable|disable)\s+reduce\s+motion$/.exec(n);
+  if (redM) return ["uiSetting", "still", redM[2] ? redM[2] === "on" : redM[1] === "enable"];
+  const sTab = /^(?:open|show|go\s+to)\s+(general|ai|ai\s+models|voice|camera|appearance|privacy|diagnostics)\s+settings$/.exec(n);
+  if (sTab) {
+    const map = { general: "General", ai: "AI & Vision", "ai models": "AI & Vision", voice: "Voice", camera: "Camera", appearance: "Appearance", privacy: "Privacy", diagnostics: "Diagnostics" };
+    return ["settingsTab", map[sTab[1]]];
+  }
+
+  // World time: "what time is it in Tokyo", "time in New York"
+  const wt = /^(?:what(?:'s|\s+is)?\s+(?:the\s+)?|current\s+)?time\s+(?:is\s+it\s+)?in\s+([a-z ]{2,25})$/.exec(n);
+  if (wt && Object.hasOwn(KAI_CITY_TZ, wt[1].trim())) {
+    const [label, tz] = KAI_CITY_TZ[wt[1].trim()];
+    return ["worldTime", label, tz];
+  }
+
+  // Live city weather: "weather in Delhi", "how is the weather in Tokyo", "temperature in Mumbai"
+  const wcMatch = /^(?:(?:what(?:'s|\s+is)|how(?:'s|\s+is))\s+(?:the\s+)?)?(?:weather|temperature|forecast)(?:\s+like)?\s+(?:in|for|at)\s+([a-z][a-z\s,.'-]{1,40})$/i.exec(n);
+  if (wcMatch) return ["weatherCity", wcMatch[1].trim()];
+
+  // Fun / everyday utilities
+  if (/^(?:flip|toss)\s+(?:a\s+)?coin$/.test(n)) return ["coin"];
+  const dice = /^roll\s+(?:a\s+)?(?:(\d{1,3})\s*[-]?\s*sided\s+)?(?:dice|die)$/.exec(n);
+  if (dice) return ["dice", Math.max(2, Math.min(1000, Number(dice[1] || 6)))];
+  const rnd = /^(?:pick\s+a\s+)?random\s+number(?:\s+(?:between|from)\s+(-?\d+)\s+(?:and|to)\s+(-?\d+))?$/.exec(n);
+  if (rnd) return ["random", Number(rnd[1] ?? 1), Number(rnd[2] ?? 100)];
+  if (/^(?:generate|make|create)\s+(?:a\s+)?(?:strong\s+|random\s+|secure\s+)?password(?:\s+(?:of\s+)?(\d{1,2})\s*(?:chars?|characters?))?$/.test(n)) {
+    const m = /(\d{1,2})/.exec(n);
+    return ["password", m ? Math.max(8, Math.min(48, Number(m[1]))) : 16];
+  }
+  const def = /^define\s+([a-z-]{2,40})$/.exec(n);
+  if (def) return ["define", def[1]];
+
+  // Date countdown: "how many days until new year", "days until 2027-01-01"
+  const dd = /^(?:how\s+many\s+)?days\s+(?:until|till|to|left\s+(?:in|for|until))\s+(new\s+year|\d{4}-\d{2}-\d{2})$/.exec(n);
+  if (dd) return ["dateDiff", dd[1]];
+
+  // Volume
   let o = n.match(/^(?:set )?volume(?: to)? (\d{1,3})%?$/);
   if (o && Number(o[1]) <= 100) return ["volume", Number(o[1])];
+
+  // Open / close apps & folders
   if (o = n.match(/^(open|close|launch) (.+)$/), o) {
-    const l = {
-      "visual studio code": "vs code",
-      vscode: "vs code",
-      "file explorer": "explorer",
-      "google chrome": "chrome",
-      "windows terminal": "terminal",
-      "microsoft edge": "edge"
-    }, c = Object.hasOwn(l, o[2]) ? l[o[2]] : o[2];
-    if (o[1] === "close" && (["documents", "downloads", "pictures", "desktop", "music", "explorer"].includes(c) || /^https?:/.test(c)))
-      return ["unsupportedClose"];
-    if (["documents", "downloads", "pictures", "desktop", "music"].includes(c))
-      return ["folder", c];
+    const l = { "visual studio code": "vs code", vscode: "vs code", "file explorer": "explorer", "google chrome": "chrome", "windows terminal": "terminal", "microsoft edge": "edge" };
+    const c = Object.hasOwn(l, o[2]) ? l[o[2]] : o[2];
+    if (o[1] === "close" && (["documents", "downloads", "pictures", "desktop", "music", "explorer"].includes(c) || /^https?:/.test(c))) return ["unsupportedClose"];
+    if (["documents", "downloads", "pictures", "desktop", "music"].includes(c)) return ["folder", c];
     if (/^https?:\/\//.test(c)) return ["url", e.slice(e.indexOf(" ") + 1)];
-    if ([
-      "chrome",
-      "vs code",
-      "explorer",
-      "edge",
-      "terminal",
-      "notepad",
-      "discord",
-      "calculator",
-      "spotify",
-      "firefox"
-    ].includes(c))
-      return [o[1] === "close" ? "end" : "open", c];
+    if (["chrome", "vs code", "explorer", "edge", "terminal", "notepad", "discord", "calculator", "spotify", "firefox"].includes(c)) return [o[1] === "close" ? "end" : "open", c];
   }
-  if (o = e.match(
-    /^(note|task|remember|search|recall|delete memory)\s+(.+)/is
-  ), o)
-    return [o[1].toLowerCase(), o[2]];
-  if (o = e.match(
-    /^(?:set (?:a )?)?(timer|reminder|remind me)(?: for| in)?\s+(\d+)\s*(seconds?|minutes?|hours?|[smh])\b\s*(?:to )?(.*)$/i
-  ), o) {
-    const l = Number(o[2]) * { s: 1e3, m: 6e4, h: 36e5 }[o[3][0].toLowerCase()];
-    if (l > 0 && l < 31536e6)
-      return [
-        "due",
-        o[1].toLowerCase() === "timer" ? "Timer" : "Reminder",
-        o[4] || o[2] + o[3] + " elapsed",
-        Date.now() + l
-      ];
+
+  // Shopping list / complete task / Hinglish memory
+  const shop = /^add\s+(.+?)\s+to\s+(?:my\s+)?(?:shopping|grocery|todo|to-do|task)\s+list$/i.exec(e);
+  if (shop) return ["task", shop[1].trim()];
+  const comp = /^(?:mark|set|complete|finish)\s+(?:task\s+)?(.+?)(?:\s+(?:as\s+)?(?:done|complete|completed))?$/i.exec(e);
+  if (comp && /^(?:mark|complete|finish)\b/i.test(e)) return ["completeTask", comp[1].trim()];
+  const hiRem = /^yaad\s+rakhna(?:\s+ki)?\s+(.+)$/i.exec(e);
+  if (hiRem) return ["remember", hiRem[1].trim()];
+
+  if (o = e.match(/^(note|task|remember|search|recall|delete memory)\s+(.+)/is), o) {
+    const cmdName = o[1].toLowerCase();
+    const val = cmdName === "remember" ? o[2].replace(/^that\s+/i, "").trim() : o[2];
+    return [cmdName, val];
   }
-  const mText = e.replace(/[?!]+$/, "").trim(), unitMatch = /^(-?\d+(?:\.\d+)?)\s*(km|mi|kg|lb|cm|in|c|f)\s+(?:to|in)\s+(km|mi|kg|lb|cm|in|c|f)$/i.exec(mText);
-  if (unitMatch) {
-    const validUnits = /* @__PURE__ */ new Set(["km:mi", "mi:km", "kg:lb", "lb:kg", "cm:in", "in:cm", "c:f", "f:c"]);
-    return validUnits.has(unitMatch[2].toLowerCase() + ":" + unitMatch[3].toLowerCase()) ? ["math", mText] : [];
+
+  // Hinglish timers & reminders: "5 min ka timer lagao", "10 minute baad yaad dilana paani peena hai"
+  const hiTimer = /^(\d+)\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours)\s+ka\s+timer(?:\s+lagao|\s+laga\s*do|\s+set\s+karo)?$/i.exec(e);
+  if (hiTimer) {
+    const ms = Number(hiTimer[1]) * { s: 1e3, m: 6e4, h: 36e5 }[hiTimer[2][0].toLowerCase()];
+    if (ms > 0 && ms < 31536e6) return ["due", "Timer", hiTimer[1] + hiTimer[2] + " elapsed", Date.now() + ms];
   }
+  const hiRemind = /^(\d+)\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours)\s+baad\s+yaad\s+dila(?:na|o|dena)\s+(.+)$/i.exec(e);
+  if (hiRemind) {
+    const ms = Number(hiRemind[1]) * { s: 1e3, m: 6e4, h: 36e5 }[hiRemind[2][0].toLowerCase()];
+    if (ms > 0 && ms < 31536e6) return ["due", "Reminder", hiRemind[3].trim(), Date.now() + ms];
+  }
+
+  // Relative timer / reminder: "set a timer for 5 minutes", "can u pls set 10 min timer"
+  if (o = e.match(/^(?:set\s+(?:a\s+)?)?(?:(\d+)\s*(seconds?|minutes?|hours?|mins?|secs?|hrs?|[smh])\s+timer|(timer|reminder|remind me)(?: for| in)?\s+(\d+)\s*(seconds?|minutes?|hours?|mins?|secs?|hrs?|[smh])\b\s*(?:to )?(.*))$/i), o) {
+    const qty = Number(o[1] || o[4]);
+    const unit = (o[2] || o[5])[0].toLowerCase();
+    const kind = o[1] ? "Timer" : o[3].toLowerCase() === "timer" ? "Timer" : "Reminder";
+    const label = o[6] || qty + (o[2] || o[5]) + " elapsed";
+    const l = qty * { s: 1e3, m: 6e4, h: 36e5 }[unit];
+    if (l > 0 && l < 31536e6) return ["due", kind, label, Date.now() + l];
+  }
+
+  // Clock-time reminder / alarm: "remind me at 6pm to call mom", "set an alarm for 7:30 am", "remind me tomorrow at 9am to submit report"
+  const clk = /^(?:set\s+(?:an?\s+)?)?(alarm|reminder|remind me)(?:\s+(tomorrow))?\s+(?:at|for)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b\s*(?:to\s+)?(.*)$/i.exec(e);
+  if (clk) {
+    const isTomorrow = Boolean(clk[2]);
+    let hour = Number(clk[3]);
+    const min = Number(clk[4] || 0);
+    const ap = (clk[5] || "").toLowerCase();
+    if (min >= 0 && min < 60 && hour >= 0 && hour <= 23) {
+      if (ap === "pm" && hour < 12) hour += 12;
+      if (ap === "am" && hour === 12) hour = 0;
+      const target = new Date();
+      target.setSeconds(0, 0);
+      target.setHours(hour, min);
+      if (isTomorrow) target.setDate(target.getDate() + 1);
+      else if (target.getTime() <= Date.now()) target.setDate(target.getDate() + 1);
+      const kind = clk[1].toLowerCase() === "alarm" ? "Alarm" : "Reminder";
+      return ["due", kind, (clk[6] || "").trim() || `${kind} (${hour}:${String(min).padStart(2, "0")})`, target.getTime()];
+    }
+  }
+
+  // Currency conversion: "100 USD to INR"
+  const cur = /^(-?\d+(?:\.\d+)?)\s*([a-z]{3})\s+(?:to|in)\s+([a-z]{3})$/.exec(n);
+  if (cur && KAI_CURRENCIES.has(cur[2]) && KAI_CURRENCIES.has(cur[3])) {
+    return ["currency", Number(cur[1]), cur[2].toUpperCase(), cur[3].toUpperCase()];
+  }
+
+  // Rich math / percentage / tip / split / sqrt / caret / compound & unit conversions
+  const mText = e.replace(/[?!]+$/, "").trim();
+  if (/^(?:what(?:'s| is)\s+)?-?\d+(?:\.\d+)?\s*%\s+(?:of|tip on|discount on|off)\s+-?\d+(?:\.\d+)?$/i.test(mText)) return ["math", mText];
+  if (/^split\s+-?\d+(?:\.\d+)?\s+(?:between|among|by)\s+\d+(?:\s+(?:people|persons|friends|ways))?$/i.test(mText)) return ["math", mText];
+  if (/^(?:(?:what(?:'s| is)\s+(?:the\s+)?)?square\s+root\s+of|sqrt)\s*\(?\s*\d+(?:\.\d+)?\s*\)?$/i.test(mText)) return ["math", mText];
+  if (/^\d+(?:\.\d+)?\s*(?:ft|feet|foot|')\s*\d+(?:\.\d+)?\s*(?:in|inch|inches|")?\s+(?:to|in|into)\s+(?:cm|m|meters?)$/i.test(mText)) return ["math", mText];
+  if (/^-?\d+(?:\.\d+)?\s*(?:mm|millimeters?|millimetres?|cm|centimeters?|centimetres?|m|meters?|metres?|km|kilometers?|kilometres?|in|inch|inches|ft|foot|feet|yd|yards?|mi|miles?|mg|milligrams?|g|grams?|kg|kgs|kilograms?|oz|ounces?|lb|lbs|pounds?|ml|milliliters?|millilitres?|l|liters?|litres?|cups?|gal|gallons?|b|bytes?|kb|mb|gb|tb|km\/h|kmh|kph|mph|m\/s|c|celsius|f|fahrenheit|k|kelvin)\s+(?:to|in|into)\s+(?:mm|millimeters?|millimetres?|cm|centimeters?|centimetres?|m|meters?|metres?|km|kilometers?|kilometres?|in|inch|inches|ft|foot|feet|yd|yards?|mi|miles?|mg|milligrams?|g|grams?|kg|kgs|kilograms?|oz|ounces?|lb|lbs|pounds?|ml|milliliters?|millilitres?|l|liters?|litres?|cups?|gal|gallons?|b|bytes?|kb|mb|gb|tb|km\/h|kmh|kph|mph|m\/s|c|celsius|f|fahrenheit|k|kelvin)$/i.test(mText)) return ["math", mText];
+  if (/^-?\d+(?:\.\d+)?\s*\^\s*-?\d+(?:\.\d+)?$/.test(mText)) return ["math", mText];
   return /\d/.test(mText) && /[+*/%-]/.test(mText.replace(/^[-+]+/, "")) && /^[\d\s.+*/%()eE-]+$/.test(mText) ? ["math", mText] : [];
 }
 function l4(i) {
@@ -1675,10 +1769,21 @@ function d4() {
       const heading = step.query
         ? `**Top ${items.length} news stories for “${step.query}”**`
         : `**Today’s top ${items.length} news headlines**`;
+      const fmtNewsDate = (raw) => {
+        if (!raw) return "";
+        const d = new Date(raw);
+        if (Number.isNaN(d.getTime())) return raw.replace(/ GMT$| \+0000$/i, "").slice(0, 22);
+        const mins = Math.round((Date.now() - d.getTime()) / 6e4);
+        if (mins >= 0 && mins < 60) return mins <= 1 ? "just now" : `${mins}m ago`;
+        const hrs = Math.round(mins / 60);
+        if (hrs >= 1 && hrs < 24) return `${hrs}h ago`;
+        return d.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+      };
       const lines = items.map((it, idx) => {
         const n = it.index || idx + 1;
         const pub = it.source ? ` — *${it.source}*` : "";
-        const date = it.published ? ` (${it.published.replace(/ GMT$| \+0000$/i, "").slice(0, 22)})` : "";
+        const rel = fmtNewsDate(it.published);
+        const date = rel ? ` (${rel})` : "";
         const title = it.link ? `[${it.title}](${it.link})` : it.title;
         return `${n}. ${title}${pub}${date}`;
       });
@@ -1757,6 +1862,10 @@ function d4() {
       }
       const message = await openBrowserAction("webAction", { url: cur.url, browser: step.browser || "default" });
       return { ok: true, detail: step.browser || "browser", message };
+    }
+    if (step.kind === "clear_cache") {
+      await vt("inapp", { op: "clearCache" });
+      return { ok: true, detail: "Cleared", message: "Cleared Kai Browser cache and service worker storage." };
     }
     if (step.kind === "hide_browser" || (step.kind === "ui" && step.action === "hideBrowser")) {
       setBrowserOpen(false);
@@ -2821,13 +2930,33 @@ function d4() {
         return "Close that window directly in Windows.";
       case "hello":
         return "Right here! What are we working on?";
+      case "thanks":
+        return "Anytime! Let me know if you need anything else.";
       case "time":
         return i.clock24 ? (/* @__PURE__ */ new Date()).toLocaleTimeString("en-GB", {
           hour: "2-digit",
           minute: "2-digit"
         }) : Oc(Date.now());
+      case "worldTime": {
+        const formatted = new Intl.DateTimeFormat("en-US", {
+          timeZone: rt,
+          hour: "numeric",
+          minute: "2-digit",
+          weekday: "short",
+          hour12: !i.clock24
+        }).format(/* @__PURE__ */ new Date());
+        return `In **${De}**, it’s **${formatted}**.`;
+      }
       case "date":
         return (/* @__PURE__ */ new Date()).toLocaleDateString("en-US", { dateStyle: "full" });
+      case "dateDiff": {
+        const now = /* @__PURE__ */ new Date();
+        const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const target = De === "new year" ? new Date(now.getFullYear() + 1, 0, 1) : new Date(De + "T00:00:00");
+        const days = Math.round((target.getTime() - today.getTime()) / 864e5);
+        const label = De === "new year" ? `New Year (${now.getFullYear() + 1})` : De;
+        return days >= 0 ? `**${days}** day${days === 1 ? "" : "s"} until ${label}.` : `${Math.abs(days)} days since ${label}.`;
+      }
       case "battery":
         return c.battery == null ? "No battery reading." : c.battery + "%" + (c.charging ? " · Plugged in" : "");
       case "vitals": {
@@ -2836,6 +2965,81 @@ function d4() {
       }
       case "weather":
         return v("Weather"), Re ? et.place.name + " · " + Ue(Re.temperature_2m) + " · " + sp(Re.weather_code) : "Choose a city for your forecast.";
+      case "weatherCity": {
+        await ensurePermission("internet");
+        const matches = await vt("weather", { city: De });
+        if (!Array.isArray(matches) || !matches.length) return `Couldn’t find a weather location matching “${De}”.`;
+        const place = matches[0];
+        const fc = await vt("weather", { location: place });
+        const cur = fc?.current;
+        if (!cur) return `Weather data unavailable for ${place.name}.`;
+        return `**${place.name}**: **${Ue(cur.temperature_2m)}**, ${sp(cur.weather_code)} · Humidity ${cur.relative_humidity_2m}% · Wind ${cur.wind_speed_10m} km/h.`;
+      }
+      case "currency": {
+        await ensurePermission("internet");
+        const res = await vt("currency", { amount: De, from: rt, to: pn });
+        return `**${res.amount} ${res.src}** ≈ **${res.converted.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${res.dst}** *(1 ${res.src} = ${res.rate} ${res.dst})*`;
+      }
+      case "define": {
+        await ensurePermission("internet");
+        const res = await vt("define", { word: De });
+        return `**${res.word}**\n\n${res.meanings.map((m2) => "• " + m2).join("\n")}`;
+      }
+      case "coin":
+        return (crypto.getRandomValues(new Uint32Array(1))[0] & 1) ? "**Heads**!" : "**Tails**!";
+      case "dice": {
+        const sides = Number(De) || 6;
+        const roll = (crypto.getRandomValues(new Uint32Array(1))[0] % sides) + 1;
+        return `Rolled a **${roll}** (d${sides}).`;
+      }
+      case "random": {
+        const lo = Math.min(Number(De) || 1, Number(rt) || 100);
+        const hi = Math.max(Number(De) || 1, Number(rt) || 100);
+        const span = Math.max(1, hi - lo + 1);
+        const val = lo + (crypto.getRandomValues(new Uint32Array(1))[0] % span);
+        return `Random number (${lo}–${hi}): **${val}**`;
+      }
+      case "password": {
+        const len = Math.max(8, Math.min(48, Number(De) || 16));
+        const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*-_";
+        const buf = new Uint32Array(len);
+        crypto.getRandomValues(buf);
+        return "Generated password:\n\n`" + Array.from(buf, (n2) => alphabet[n2 % alphabet.length]).join("") + "`";
+      }
+      case "uiTheme":
+        await ti({ theme: De });
+        return `Switched to **${De}** mode.`;
+      case "uiSetting":
+        await ti({ [De]: Boolean(rt) });
+        return `${De === "still" ? "Reduce motion" : De} turned **${rt ? "on" : "off"}**.`;
+      case "settingsTab":
+        dn(De);
+        return `Opened **${De === "AI & Vision" ? "AI models" : De}** settings.`;
+      case "clearChat": {
+        Ki();
+        if (chatSaveTimerRef.current) { clearTimeout(chatSaveTimerRef.current); chatSaveTimerRef.current = null; }
+        chatSummaryRef.current = ""; workingRef.current = {}; digestedIdsRef.current.clear();
+        vt("chatClear").catch(() => {});
+        oe([]); pt(false); te(""); J(""); scrollLocked.current = false;
+        return "__CLEARED__";
+      }
+      case "timerModal":
+        return v("Timer"), "Opened the timer panel.";
+      case "cancelTimer": {
+        const active = O.filter((x) => x.kind === "Timer" && !x.done);
+        if (!active.length) return "No active timer to cancel.";
+        const newest = active[0];
+        await vt("delete", { id: newest.id });
+        await ca();
+        return `Cancelled timer: **${newest.text}**.`;
+      }
+      case "completeTask": {
+        const target = O.find((x) => !x.done && x.text.toLowerCase().includes(De.toLowerCase()));
+        if (!target) return `Couldn’t find an active task matching “${De}”.`;
+        await vt("save", { ...target, done: true });
+        await ca();
+        return `Marked done: **${target.text}**.`;
+      }
       case "note":
       case "remember":
       case "task":
@@ -2851,6 +3055,10 @@ function d4() {
         U("");
         B("All");
         return "Memory opened.";
+      case "notes":
+        return O.filter((Qt) => Qt.kind === "Note" || Qt.kind === "Fact" || Qt.kind === "Preference").slice(0, 12).map((Qt) => "• " + Qt.text).join("\n") || "No saved notes yet.";
+      case "tasks":
+        return O.filter((Qt) => Qt.kind === "Task" && !Qt.done).slice(0, 12).map((Qt) => "• " + Qt.text).join("\n") || "No open tasks.";
       case "recall":
       case "reminders":
         return O.filter(
@@ -3007,6 +3215,30 @@ function d4() {
           const handled = await runFastTask(fastPlan, fi, De, _e);
           if (handled) return;
         }
+      }
+      const action = !Jt && !pn && parseKaiAction(_e);
+      if (action) {
+        if (action.kind === "draft") {
+          if (m) await D();
+          ze.stopMic();
+          setMailDraft(action);
+          fi({ content: "Review your draft in Kai. Only you can send it from Gmail." });
+        } else {
+          const message = await openBrowserAction(action.kind === "spotify" ? "spotifyAction" : "webAction", action);
+          fi({ content: message });
+        }
+        return;
+      }
+      const Dn = !Jt && !pn && await da(_e);
+      if (Dn === "__CLEARED__") {
+        tt("Chat cleared.");
+        return;
+      }
+      if (Dn) {
+        fi({ content: Dn, question: _e }), i.speak && voiceOutputReady && ze.say(Dn, i);
+        return;
+      }
+      if (!Jt && !pn && i.inAppBrowser !== false) {
         if (services.active !== "unavailable" && shouldUseParallelPlanner(_e)) {
           modelCall = true;
           const handledParallel = await runParallelPlan(_e, fi, De);
@@ -3033,10 +3265,14 @@ function d4() {
           );
           if (xe.current.cancelled === De) throw Error("Stopped");
           const routed = parseRouterResult(routeRaw, browserEngineName());
-          if (routed.route === "actions" && routed.steps.length) {
-            const planObj = routed.steps.length === 1 && routed.steps[0].kind === "browser_summarize"
+          const hasOpenTab = Boolean(tabsRef.current?.length);
+          const safeSteps = hasOpenTab
+            ? routed.steps
+            : routed.steps.filter((s) => !["browser_media", "browser_scroll", "browser_go", "browser_click", "browser_summarize"].includes(s.kind));
+          if (routed.route === "actions" && safeSteps.length) {
+            const planObj = safeSteps.length === 1 && safeSteps[0].kind === "browser_summarize"
               ? { kind: "browser_summarize", goals: ["Read current page in Kai Browser", "Summarize key points"] }
-              : { kind: "sequence", steps: routed.steps, parallel: canRunStepsInParallel(routed.steps), goals: routed.goals };
+              : { kind: "sequence", steps: safeSteps, parallel: canRunStepsInParallel(safeSteps), goals: safeSteps.map((s) => s.goal) };
             modelCall = planObj.kind === "browser_summarize";
             const handled = await runFastTask(planObj, fi, De, _e);
             if (handled) return;
@@ -3047,24 +3283,6 @@ function d4() {
             if (handled) return;
           }
         }
-      }
-      const action = !Jt && !pn && parseKaiAction(_e);
-      if (action) {
-        if (action.kind === "draft") {
-          if (m) await D();
-          ze.stopMic();
-          setMailDraft(action);
-          fi({ content: "Review your draft in Kai. Only you can send it from Gmail." });
-        } else {
-          const message = await openBrowserAction(action.kind === "spotify" ? "spotifyAction" : "webAction", action);
-          fi({ content: message });
-        }
-        return;
-      }
-      const Dn = !Jt && await da(_e);
-      if (Dn) {
-        fi({ content: Dn }), i.speak && voiceOutputReady && ze.say(Dn, i);
-        return;
       }
       if (_e.startsWith("/") && !Jt && !pn) {
         fi({ content: "Unknown command. Press / for available commands." });
@@ -3500,7 +3718,7 @@ function d4() {
                     a: ({ href: De, children: rt }) => L.jsx("button", {
                       type: "button",
                       className: "link",
-                      onClick: () => hn("url", { url: De }),
+                      onClick: () => i.inAppBrowser !== false && /^https?:\/\//i.test(String(De || "")) ? Ve(() => ensureInAppBrowser(De, { newTab: true })) : hn("url", { url: De }),
                       children: rt
                     })
                   },
@@ -3735,7 +3953,7 @@ function d4() {
                 Dt("browserEngine", ["Brave", "Edge (Bing)"], "Brave")
               ),
               at("Temperature", Dt("unit", ["°C", "°F"])),
-              /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "About Kai", /* @__PURE__ */ ht.createElement("small", null, "Desktop companion")), /* @__PURE__ */ ht.createElement("small", null, "Version 1.3.6")),
+              /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "About Kai", /* @__PURE__ */ ht.createElement("small", null, "Desktop companion")), /* @__PURE__ */ ht.createElement("small", null, "Version 1.4.0")),
               L.jsx("h3", { children: "Application paths" }),
               L.jsx("p", {
                 children: "Override automatic detection for an installed app."
@@ -3939,7 +4157,7 @@ function d4() {
                       L.jsx("select", {
                         value: selStt,
                         onChange: (ev) => ti({ sttModel: ev.target.value }),
-                        children: sttList.map((m2) => L.jsx("option", { value: m2.id, children: m2.label + (m2.installed ? " ✓" : ` (${m2.sizeMB} MB)`) }, m2.id))
+                        children: sttList.map((m2) => L.jsx("option", { value: m2.id, children: m2.label.replace(/\s*\([^)]*\)\s*/g, " ").trim() + (m2.installed ? " ✓" : ` · ${m2.sizeMB} MB`) }, m2.id))
                       }),
                       L.jsx("button", {
                         type: "button",
@@ -4232,7 +4450,7 @@ function d4() {
                 "Share saved notes with cloud AI",
                 "Optional: send pinned and matching local notes from Memory with cloud chats. Off by default."
               ),
-              /* @__PURE__ */ ht.createElement("p", null, "Cloud AI is managed separately in AI models. Selecting a cloud provider sends it the messages you submit and recent replies for that model."),
+              /* @__PURE__ */ ht.createElement("p", null, "Cloud AI is managed separately in AI models. Selecting a cloud provider sends it the messages you submit, recent chat context, and live workspace summary. Local notes are shared only when the toggle above is enabled."),
               L.jsx("p", {
                 children: "Model and voice downloads start separately when you request them."
               })
@@ -5505,7 +5723,7 @@ function d4() {
                       })
                     ]
                   }),
-                  He.map(([I, _e]) => L.jsxs("button", { type: "button", className: "choice", onClick: () => ie(_e), children: [I, L.jsx("small", { children: _e })] }, _e)),
+                  He.map(([I, _e]) => L.jsxs("button", { type: "button", className: "choice", onClick: () => ie(_e), children: [L.jsx("span", { children: I }), L.jsx("small", { children: _e })] }, _e)),
                   !He.length && L.jsx("p", { children: "No matching commands." })
                 ]
               })

@@ -2,7 +2,7 @@
 
 **A Windows desktop companion for local AI, notes, reminders and voice.** Ask a question using Ollama on your PC or connect your own cloud provider. The built-in calculator, conversions, notes and timers work without an AI model.
 
-[Download update 1.3.6](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.3.6/Kai-1.3.6-Update.zip) · [Release notes (v1.3.6)](https://github.com/iamshubham142008-dot/Kai/releases/tag/v1.3.6) · [Full installer (v1.2.0)](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.2.0/Kai-1.2.0-Windows-x64.zip) · [Watch the walkthrough](media/walkthrough.mp4) · [User guide](docs/User-Guide.md)
+[Download update 1.4.0](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.4.0/Kai-1.4.0-Update.zip) · [Release notes (v1.4.0)](https://github.com/iamshubham142008-dot/Kai/releases/tag/v1.4.0) · [Full installer (v1.2.0)](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.2.0/Kai-1.2.0-Windows-x64.zip) · [Watch the walkthrough](media/walkthrough.mp4) · [User guide](docs/User-Guide.md)
 
 ![Kai 1.3.2 Velvet Plum Bloom home screen with the transparent lotus companion, workspace cards, workflow shortcuts, voice waveform and glowing composer](media/home.png)
 
@@ -27,7 +27,15 @@ Expand-Archive -LiteralPath $zip -DestinationPath $dir
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir 'Install.ps1')
 ```
 
-**Upgrading to 1.3.6**. Quit Kai from the tray, extract the [update ZIP](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.3.6/Kai-1.3.6-Update.zip), and run `Install-Kai.ps1` in PowerShell. The updater verifies the files and backs up the previous app.
+**Upgrading to 1.4.0**. Quit Kai from the tray, extract the [update ZIP](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.4.0/Kai-1.4.0-Update.zip), and run `Install-Kai.ps1` in PowerShell. The updater verifies the files and backs up the previous app.
+
+## What’s new in Kai 1.4.0
+
+- **Everyday personal assistant skills (0 ms / offline where possible)** — added world time (`what time is it in Tokyo?`), date countdowns/differences, city weather (`weather in Delhi`), live currency conversion (`100 USD to INR`, with `open.er-api.com` + `frankfurter.app` fallback), dictionary definitions (`define serendipity`), coin flip / dice roll / random number / CSPRNG password generator (`crypto.getRandomValues`), percentage/tip/discount/split/sqrt/exponent (`a^b`)/compound height (`5 ft 10 in to cm`) & unit conversions, clock-time alarms & reminders (`remind me at 6pm`, `tomorrow at 9am`, `alarm for 7:30 am`), shopping list shortcuts, timer cancel, task complete, chat UI theme/settings toggles, clear chat sentinel toast, and casual greetings/thanks.
+- **English + Hinglish command fluency & guardrails** — understands casual/Hinglish leads (`yaar`, `bro`, `pls`), media controls (`video 2x kar do`, `is video ko like kar do`, `gaana pause karo`, `awaaz badhao`, `mute kar do`), news (`taza khabar sunao`, `aaj ki 5 news batao`, `"dailys"` typo), browser shortcuts (`youtube khol do`, `ye tab band kar do`, `saare tab band karo`, `clear browser cache`), and everyday time/weather/battery/memory commands. Prioritizes `parseNewsItemRef` before `parseNewsRequest` and guards idioms/non-browser phrases (`no news is good news`, `volume of a cube`, `play chess with me`, `open my mind`) from false routing.
+- **News links, transient retry & privacy accuracy** — chat links open directly inside Kai Browser (styled peach underlined links in dark mode, plum in light mode) with relative local news timestamps (`just now`, `49m ago`, `8h ago`); adds 1-shot `1.2s` retry for transient HTTP `429` in `cloud.cjs`; updates privacy copy in Settings → AI models / Privacy to accurately reflect the opt-in `Share saved notes with cloud AI` toggle.
+- **Visual, layout & CSP polish** — added `font-src 'self' data:;` in `app/dist/index.html` to eliminate blocked embedded font console errors; widened split chat/browser layout and switched `.kai-browser` to opacity-only `bloomFadeIn` (fixing clipping/wrapping in task cards); fixed Vitals popover z-index & solid background so clicking the toggle closes cleanly with zero bleed-through; widened Commands modal for single-line labels with clean left/right alignment; shortened Whisper dropdown labels in Voice settings to prevent truncation; removed duplicate focus outline inside `.search` input; added top fade polish in compact mode.
+- `Install-Kai.ps1` accepts upgrading from `1.0.x` through `1.3.6`.
 
 ## What’s new in Kai 1.3.6
 

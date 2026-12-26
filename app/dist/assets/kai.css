@@ -2078,7 +2078,7 @@ progress {
   height: 62px;
   padding: 0 18px 0 22px;
   gap: 12px;
-  z-index: 5;
+  z-index: 9;
   flex: none;
   display: flex;
   align-items: center;
@@ -2610,7 +2610,7 @@ progress {
    9. Chat Stream & Task Goal Checklist
    -------------------------------------------------------------------------- */
 .bloom-home.is-chat .bloom-grid { grid-template-columns: minmax(0, 1fr); }
-.bloom-home.is-browser .bloom-grid { grid-template-columns: minmax(320px, 0.72fr) minmax(0, 1.28fr); gap: 12px; }
+.bloom-home.is-browser .bloom-grid { grid-template-columns: minmax(310px, 0.65fr) minmax(0, 1.35fr); gap: 10px; }
 .bloom-home.is-browser.is-browser-expanded .bloom-grid { grid-template-columns: minmax(270px, 0.36fr) minmax(0, 1.64fr); }
 .bloom-home.is-chat .bloom-col-left,
 .bloom-home.is-chat .bloom-col-right,
@@ -2655,9 +2655,14 @@ kbd { font-family: "JetBrains Mono Variable", monospace; font-size: 10.5px; line
 
 .kai-goals { margin-top: 10px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line-hi); background: rgba(46, 22, 36, 0.72); box-shadow: var(--spec); display: grid; gap: 9px; }
 .kai-goals__head { display: flex; align-items: center; gap: 8px; font-size: 12px; }
-.kai-goals__head strong { color: var(--ink); font-size: 12px; font-weight: 600; }
-.kai-goals__badge { padding: 1px 7px; border-radius: 999px; font-family: "JetBrains Mono Variable", monospace; font-size: 9.5px; font-weight: 600; letter-spacing: 0.03em; color: var(--aqua); background: rgba(94, 234, 212, 0.14); border: 1px solid rgba(94, 234, 212, 0.35); }
-.kai-goals__head small { margin-left: auto; font-family: "JetBrains Mono Variable", monospace; font-size: 10.5px; }
+.kai-goals__head strong { color: var(--ink); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.kai-goals__badge { padding: 1px 7px; border-radius: 999px; font-family: "JetBrains Mono Variable", monospace; font-size: 9.5px; font-weight: 600; letter-spacing: 0.03em; color: var(--aqua); background: rgba(94, 234, 212, 0.14); border: 1px solid rgba(94, 234, 212, 0.35); white-space: nowrap; }
+.kai-goals__head small { margin-left: auto; font-family: "JetBrains Mono Variable", monospace; font-size: 10.5px; white-space: nowrap; }
+.assistant .link { color: var(--peach, #ffd0b8); text-decoration: underline; text-decoration-color: rgba(255, 208, 184, 0.35); text-underline-offset: 2px; text-align: left; }
+.assistant .link:hover { text-decoration-color: currentColor; }
+.assistant ol, .assistant ul { margin: 8px 0; padding-left: 20px; display: grid; gap: 6px; }
+.assistant ol li, .assistant ul li { line-height: 1.48; }
+.app.light .assistant .link { color: #8c2d54; text-decoration-color: rgba(140, 45, 84, 0.35); }
 .kai-goals__dot { width: 7px; height: 7px; border-radius: 50%; background: var(--aqua); box-shadow: 0 0 8px var(--aqua); flex: none; }
 .kai-goals.is-running .kai-goals__dot, .kai-browser__agent .kai-goals__dot { animation: bloomRadar 1.3s ease-out infinite; }
 .kai-goals__stop, .kai-browser__agent button, .kai-browser__error button { padding: 3px 9px; border-radius: 7px; font-size: 11px; font-weight: 560; background: rgba(251, 139, 153, 0.16); color: #ffd0d6; border: 1px solid rgba(251, 139, 153, 0.4); }
@@ -2677,14 +2682,14 @@ kbd { font-family: "JetBrains Mono Variable", monospace; font-size: 10.5px; line
    10. Vitals & Quick Tools Popover
    -------------------------------------------------------------------------- */
 .bloom-vitals-pop {
-  position: absolute; top: 58px; right: 22px; width: 312px; z-index: 9;
+  position: absolute; top: 58px; right: 22px; width: 312px; z-index: 10;
   padding: 16px; border-radius: 20px;
-  background: rgba(40, 18, 32, 0.94); backdrop-filter: blur(24px) saturate(150%);
+  background: #26111e; backdrop-filter: blur(24px) saturate(150%);
   border: 1px solid var(--line-hi); box-shadow: var(--shadow-float);
   display: flex; flex-direction: column; gap: 14px;
   animation: bloomModalIn 0.2s var(--ease-out) both;
 }
-.light .bloom-vitals-pop { background: rgba(255, 255, 255, 0.97); }
+.light .bloom-vitals-pop { background: #ffffff; }
 .bloom-vitals-pop h3 { font-family: "JetBrains Mono Variable", monospace; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); margin: 0 0 8px; }
 .bloom-vitals-pop h3 button { margin-left: auto; color: var(--muted); }
 .bloom-vitals-pop h3 button:hover { color: var(--blue); }
@@ -2712,7 +2717,8 @@ input[type="range"], progress { accent-color: var(--blue); }
 /* --------------------------------------------------------------------------
    11. Built-in Kai Browser — Velvet Plum Shell
    -------------------------------------------------------------------------- */
-.kai-browser { display: flex; flex-direction: column; min-width: 0; min-height: 0; border: 1px solid var(--line-hi); border-radius: 18px; overflow: hidden; background: var(--panel-solid); box-shadow: var(--spec), var(--shadow-float); animation: bloomModalIn 0.28s var(--ease-out) both; }
+.kai-browser { display: flex; flex-direction: column; min-width: 0; min-height: 0; border: 1px solid var(--line-hi); border-radius: 18px; overflow: hidden; background: var(--panel-solid); box-shadow: var(--spec), var(--shadow-float); animation: bloomFadeIn 0.22s var(--ease-out) both; }
+@keyframes bloomFadeIn { from { opacity: 0; } to { opacity: 1; } }
 .kai-browser[hidden] { display: none !important; }
 .kai-browser__tabs { display: flex; align-items: center; gap: 4px; padding: 7px 8px 0; background: #1a0b15; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; flex: none; }
 .kai-browser__tab { display: inline-flex; align-items: center; gap: 6px; max-width: 185px; min-width: 82px; padding: 6px 10px; border-radius: 10px 10px 0 0; font-size: 12px; color: var(--muted); border: 1px solid transparent; border-bottom: 0; cursor: pointer; }
@@ -2733,8 +2739,8 @@ input[type="range"], progress { accent-color: var(--blue); }
 .kai-browser__agent, .kai-browser__error { display: flex; align-items: center; gap: 8px; padding: 7px 12px; font-size: 12px; border-bottom: 1px solid var(--line); background: rgba(245, 182, 160, 0.12); flex: none; }
 .kai-browser__agent > span:nth-child(2), .kai-browser__error > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kai-browser__error { background: rgba(251, 139, 153, 0.15); color: #ffd0d6; }
-.kai-browser__view { flex: 1; min-height: 0; display: flex; background: #fff; }
-.kai-browser__view webview { flex: 1; width: 100%; height: 100%; border: 0; }
+.kai-browser__view { flex: 1; min-width: 0; min-height: 0; display: flex; overflow: hidden; background: #fff; }
+.kai-browser__view webview { flex: 1; min-width: 0; width: 100%; height: 100%; border: 0; }
 .kai-browser__view webview[hidden] { display: none !important; }
 
 /* --------------------------------------------------------------------------
@@ -2756,7 +2762,9 @@ select option { background: var(--panel-solid); color: var(--ink); }
 .settings aside button.selected { background: var(--soft); color: var(--blue); }
 .settings .contents { padding: 0 16px 16px 3px; }
 .row, .choice { border-color: var(--line); }
-.choice { padding: 11px 10px; border-radius: 10px; }
+.choice { padding: 11px 10px; border-radius: 10px; text-align: left; }
+.choice > span { flex: 1; min-width: 0; text-align: left; }
+.choice > small { text-align: right; max-width: 52%; color: var(--muted); }
 .switch:not(.on) { background: rgba(198, 171, 182, 0.3); }
 .warning, .connections__error, .connections__remove { color: #ffc2ca; }
 .light :is(.warning, .connections__error, .connections__remove) { color: #b91c1c; }
@@ -2974,6 +2982,30 @@ select option { background: var(--panel-solid); color: var(--ink); }
 .app .search input {
   background: transparent;
   color: var(--ink);
+  border: 0;
+  outline: none;
+  box-shadow: none;
+}
+.app .search input:focus,
+.app .search input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.app .dialog[aria-label="Commands"] {
+  width: min(560px, 92vw);
+}
+.app .dialog[aria-label="Commands"] .choice > span:first-child {
+  white-space: nowrap;
+}
+.app .dialog[aria-label="Commands"] .choice > small:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app.compact .chat {
+  padding-top: 8px;
+  mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 100%);
 }
 .app .search input::placeholder { color: var(--muted); }
 .app .search select {

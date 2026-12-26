@@ -391,6 +391,8 @@ const backend = new Set([
   "weather",
   "news",
   "webSearch",
+  "currency",
+  "define",
   "clearWeather",
   "diagnostics",
   "release",
@@ -467,7 +469,7 @@ async function route(op, a, id) {
   if (op === "frame") requirePermission("camera");
   if (op === "stt") requirePermission("microphone");
   if (op === "media" && a.action !== "get") requirePermission("media");
-  if (op === "weather" || op === "news" || op === "webSearch") requirePermission("internet");
+  if (op === "weather" || op === "news" || op === "webSearch" || op === "currency" || op === "define") requirePermission("internet");
   if (op === "desktop") {
     requirePermission("desktopControl");
     if (!taskControlActive)

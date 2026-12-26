@@ -101,6 +101,22 @@ class StoredMemoryTests(unittest.TestCase):
         self.assertEqual(brain.math_answer(" 100 c to f "), "212 f")
         self.assertIsNone(brain.math_answer("2 ** 99"))
 
+    def test_calculator_140_expressions_and_conversions(self):
+        self.assertEqual(brain.math_answer("15% of 200"), "30")
+        self.assertEqual(brain.math_answer("sqrt 144"), "12")
+        self.assertEqual(brain.math_answer("square root of 81"), "9")
+        self.assertEqual(brain.math_answer("2^10"), "1024")
+        self.assertIsNotNone(brain.math_answer("5 ft 10 in to cm"))
+        self.assertIn("cm", brain.math_answer("5 ft 10 in to cm").lower())
+        self.assertIsNotNone(brain.math_answer("10 km to miles"))
+        self.assertIn("lbs", brain.math_answer("70 kg to lbs").lower())
+        self.assertEqual(brain.math_answer("100 celsius to fahrenheit"), "212 f")
+        self.assertIn("cup", brain.math_answer("2 liters to cups").lower())
+        self.assertEqual(brain.math_answer("20% tip on 50"), "10 tip (60 total)")
+        self.assertEqual(brain.math_answer("30% off 100"), "30 off (70 final)")
+        self.assertIsNone(brain.math_answer("2**5"))
+        self.assertIsNone(brain.math_answer("10^999"))
+
 
 class ModelTests(unittest.IsolatedAsyncioTestCase):
     def mock_client(self, respond):
@@ -207,6 +223,42 @@ class ModelTests(unittest.IsolatedAsyncioTestCase):
         with self.mock_client(respond):
             with self.assertRaisesRegex(ValueError, "could not reach Open-Meteo"):
                 await brain.weather({"city": "Paris"})
+
+    async def test_currency_convert_and_fallback_and_validation(self):
+        def respond_fallback(request):
+            if request.url.host == "open.er-api.com":
+                raise httpx.ConnectError("down", request=request)
+            return httpx.Response(200, json={"rates": {"INR": 84.5}})
+
+        with self.mock_client(respond_fallback):
+            res = await brain.currency_convert({"amount": 100, "from": "usd", "to": "inr"})
+            self.assertEqual(res["src"], "USD")
+            self.assertEqual(res["dst"], "INR")
+            self.assertEqual(res["converted"], 8450.0)
+            same = await brain.currency_convert({"amount": 50, "from": "eur", "to": "EUR"})
+            self.assertEqual(same["rate"], 1.0)
+            with self.assertRaisesRegex(ValueError, "3-letter"):
+                await brain.currency_convert({"amount": 1, "from": "US", "to": "INR"})
+
+    async def test_define_word_parses_meanings_and_validates(self):
+        def respond(request):
+            if request.url.path.endswith("/serendipity"):
+                return httpx.Response(200, json=[{
+                    "word": "serendipity",
+                    "meanings": [
+                        {"partOfSpeech": "noun", "definitions": [{"definition": "Happy accident."}]},
+                    ],
+                }])
+            return httpx.Response(404, json={})
+
+        with self.mock_client(respond):
+            res = await brain.define_word({"word": "Serendipity"})
+            self.assertEqual(res["word"], "serendipity")
+            self.assertEqual(res["meanings"], ["**noun** — Happy accident."])
+            with self.assertRaisesRegex(ValueError, "No dictionary definition"):
+                await brain.define_word({"word": "zzqxy"})
+            with self.assertRaisesRegex(ValueError, "single English word"):
+                await brain.define_word({"word": "two words"})
 
     async def test_voice_download_removes_failed_partial_and_retries(self):
         content = b"synthetic voice asset"
