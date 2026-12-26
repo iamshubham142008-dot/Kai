@@ -11,8 +11,9 @@ const js = esbuild.transformSync(ui, {
   charset: "utf8",
 }).code;
 const out = "app/dist/assets/";
+fs.writeFileSync(out + "kai-planner.js", file("Planner.js"));
 fs.writeFileSync(out + "kai.js", file("runtime.js") + "\n" + js);
 fs.writeFileSync(
   out + "kai.css",
-  ["base.css", "connections.css", "theme.css", "draft.css"].map(file).join("\n"),
+  file("theme.css"),
 );

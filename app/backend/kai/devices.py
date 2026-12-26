@@ -289,6 +289,18 @@ STT_MODELS = {
             "vocabulary.txt": (422309, "ee695b8d3e3c10d488304e04468efec4ca27554a"),
         },
     },
+    "small.en": {
+        "label": "Small.en · Legacy English",
+        "repo": "Systran/faster-whisper-small.en",
+        "multilingual": False,
+        "sizeMB": 464,
+        "files": {
+            "model.bin": (483545366, "62b2a45b05ee59acb4a5341b33ee35e041395d378d418a18acfe4c9e768ee37a"),
+            "config.json": (2657, "ced3fd5bbb3e9f7664658065d2d36164712cf1d5"),
+            "tokenizer.json": (2128466, "15d7bdf9ba25718ca2504eec6a8f02bc55af0a6a"),
+            "vocabulary.txt": (422309, "ee695b8d3e3c10d488304e04468efec4ca27554a"),
+        },
+    },
 }
 
 # Verified Piper neural TTS voices (stored isolated under voice/tts/<id>/, root lessac also recognized)
@@ -404,23 +416,30 @@ ALLOWED_LANGUAGES = {
 
 
 def _file_ok(path, size):
-    return path.is_file() and path.stat().st_size == size
+    try:
+        return path.is_file() and path.stat().st_size == size
+    except OSError:
+        return False
+
+
+def _files_present(folder, files):
+    return all(_file_ok(folder / name, size) for name, (size, _) in files.items())
 
 
 def _stt_dir(folder, model_id):
     return folder / "stt" / model_id
 
 
-def _stt_installed(folder, model_id):
+def _stt_path(folder, model_id):
     spec = STT_MODELS.get(model_id)
     if not spec:
-        return False
+        return None
     sub = _stt_dir(folder, model_id)
-    if all(_file_ok(sub / name, size) for name, (size, _) in spec["files"].items()):
-        return True
-    if model_id == "base.en":
-        return all(_file_ok(folder / name, size) for name, (size, _) in spec["files"].items())
-    return False
+    if _files_present(sub, spec["files"]):
+        return sub
+    if model_id in ("base.en", "small.en") and _files_present(folder, spec["files"]):
+        return folder
+    return None
 
 
 def _tts_path(folder, voice_id):
@@ -428,11 +447,10 @@ def _tts_path(folder, voice_id):
     if not spec:
         return None
     sub = folder / "tts" / voice_id
-    if all(_file_ok(sub / name, size) for name, (size, _) in spec["files"].items()):
+    if _files_present(sub, spec["files"]):
         return sub / f"{voice_id}.onnx"
-    if voice_id == "en_US-lessac-medium":
-        if all(_file_ok(folder / name, size) for name, (size, _) in spec["files"].items()):
-            return folder / f"{voice_id}.onnx"
+    if voice_id == "en_US-lessac-medium" and _files_present(folder, spec["files"]):
+        return folder / f"{voice_id}.onnx"
     return None
 
 
@@ -440,18 +458,21 @@ def _resolve_stt(folder, preferred="small"):
     order = []
     if preferred in STT_MODELS:
         order.append(preferred)
-    for mid in ("small", "medium", "base", "base.en"):
+    for mid in ("small", "medium", "base", "base.en", "small.en"):
         if mid not in order:
             order.append(mid)
     for mid in order:
-        if _stt_installed(folder, mid):
-            sub = _stt_dir(folder, mid)
-            spec = STT_MODELS[mid]
-            if all(_file_ok(sub / name, size) for name, (size, _) in spec["files"].items()):
-                return mid, sub, spec["multilingual"]
-            return mid, folder, spec["multilingual"]
-    # Legacy manual root model fallback (e.g., user-placed model.bin)
-    if (folder / "model.bin").is_file() and (folder / "tokenizer.json").is_file():
+        path = _stt_path(folder, mid)
+        if path is not None:
+            return mid, path, STT_MODELS[mid]["multilingual"]
+    # Manual root models need a complete model directory to run offline.
+    legacy = STT_MODELS["base.en"]["files"]
+    known_model = any(
+        _file_ok(folder / name, spec["files"][name][0])
+        for spec in STT_MODELS.values()
+        for name in ("model.bin", "config.json")
+    )
+    if not known_model and all((folder / name).is_file() for name in legacy):
         return "custom", folder, False
     return None, None, False
 
@@ -477,15 +498,21 @@ def ready(folder):
     return bool(mid and vid)
 
 
-def voice_catalog(folder):
+def voice_catalog(folder, stt_model="small", voice_id="en_US-lessac-medium"):
+    active_stt, _, _ = _resolve_stt(folder, stt_model)
+    active_tts, _ = _resolve_tts(folder, voice_id)
     return {
+        "sttReady": active_stt is not None,
+        "ttsReady": active_tts is not None,
+        "sttModel": active_stt,
+        "voiceId": active_tts,
         "sttModels": [
             {
                 "id": mid,
                 "label": spec["label"],
                 "multilingual": spec["multilingual"],
                 "sizeMB": spec["sizeMB"],
-                "installed": _stt_installed(folder, mid),
+                "installed": _stt_path(folder, mid) is not None,
             }
             for mid, spec in STT_MODELS.items()
         ],
@@ -507,27 +534,42 @@ def _digest_for(digest, size):
     return hashlib.sha256() if len(digest) == 64 else hashlib.sha1(f"blob {size}\0".encode())
 
 
-def verify_files(folder):
-    if ready(folder):
-        # Verify legacy ASSETS only if present and no isolated multilingual pack is installed
-        has_new = any(_stt_installed(folder, m) for m in ("small", "base", "medium"))
-        if has_new:
-            mid, _, _ = _resolve_stt(folder)
-            vid, _ = _resolve_tts(folder)
-            return f"Installed ({mid} / {vid})"
-    for name, (_, size, digest) in ASSETS.items():
-        final = folder / name
-        if not final.is_file():
-            return "Missing"
-        if final.stat().st_size != size:
-            return "Corrupted"
-        h = _digest_for(digest, size)
-        with final.open("rb") as f:
-            while block := f.read(1024 * 1024):
-                h.update(block)
-        if h.hexdigest() != digest:
-            return "Corrupted"
-    return "Installed"
+def _matches_digest(path, size, digest):
+    if not _file_ok(path, size):
+        return False
+    h = _digest_for(digest, size)
+    with path.open("rb") as f:
+        while block := f.read(1024 * 1024):
+            h.update(block)
+    return h.hexdigest() == digest
+
+
+def verify_files(folder, stt_model="small", voice_id="en_US-lessac-medium"):
+    mid, model_dir, _ = _resolve_stt(folder, stt_model)
+    vid, voice_path = _resolve_tts(folder, voice_id)
+    if mid == "custom":
+        input_status = "Installed (custom)"
+    elif model_dir is None:
+        input_status = "Missing"
+    elif all(
+        _matches_digest(model_dir / name, size, digest)
+        for name, (size, digest) in STT_MODELS[mid]["files"].items()
+    ):
+        input_status = f"Installed ({mid})"
+    else:
+        input_status = f"Corrupted ({mid})"
+
+    if voice_path is None:
+        output_status = "Missing"
+    elif all(
+        _matches_digest(voice_path.parent / name, size, digest)
+        for name, (size, digest) in TTS_VOICES[vid]["files"].items()
+    ):
+        output_status = f"Installed ({vid})"
+    else:
+        output_status = f"Corrupted ({vid})"
+
+    return f"Input: {input_status} · Output: {output_status}"
 
 
 async def _download_files(target_dir, repo, prefix, files, emit, label_prefix=""):
@@ -539,15 +581,10 @@ async def _download_files(target_dir, repo, prefix, files, emit, label_prefix=""
             final = target_dir / name
             tmp = target_dir / (name + ".part")
             h = _digest_for(digest, size)
-            if final.exists() and final.stat().st_size == size:
-                check = h.copy()
-                with final.open("rb") as f:
-                    while block := f.read(1024 * 1024):
-                        check.update(block)
-                if check.hexdigest() == digest:
-                    count += size
-                    emit(dict(status=f"{label_prefix}{name} (verified)", total=total, completed=count))
-                    continue
+            if await asyncio.to_thread(_matches_digest, final, size, digest):
+                count += size
+                emit(dict(status=f"{label_prefix}{name} (verified)", total=total, completed=count))
+                continue
             url = f"https://huggingface.co/{repo}/resolve/main/{prefix}{name}"
             try:
                 async with client.stream("GET", url) as r:
@@ -564,6 +601,10 @@ async def _download_files(target_dir, repo, prefix, files, emit, label_prefix=""
                 if h.hexdigest() != digest:
                     raise ValueError("Voice asset verification failed: " + name)
                 tmp.replace(final)
+            except httpx.HTTPStatusError as exc:
+                raise ValueError(f"Voice download failed for {name} (HTTP {exc.response.status_code}). Retry from Voice settings.") from exc
+            except httpx.RequestError as exc:
+                raise ValueError("Could not reach the voice download server. Check your connection and retry.") from exc
             finally:
                 tmp.unlink(missing_ok=True)
             count += size
@@ -571,64 +612,49 @@ async def _download_files(target_dir, repo, prefix, files, emit, label_prefix=""
 
 
 async def download(folder, emit):
-    folder.mkdir(exist_ok=True)
-    total = sum(v[1] for v in ASSETS.values())
-    count = 0
-    async with httpx.AsyncClient(follow_redirects=True, timeout=90) as client:
-        for name, (repo, size, digest) in ASSETS.items():
-            final = folder / name
-            tmp = folder / (name + ".part")
-            h = _digest_for(digest, size)
-            if final.exists():
-                check = h.copy()
-                with final.open("rb") as f:
-                    while block := f.read(1024 * 1024):
-                        check.update(block)
-                if check.hexdigest() == digest:
-                    count += size
-                    continue
-            prefix = "en/en_US/lessac/medium/" if repo.startswith("rhasspy") else ""
-            url = f"https://huggingface.co/{repo}/resolve/main/{prefix}{name}"
-            try:
-                async with client.stream("GET", url) as r:
-                    r.raise_for_status()
-                    with tmp.open("wb") as f:
-                        async for block in r.aiter_bytes(262144):
-                            if f.tell() + len(block) > size:
-                                raise ValueError("Unexpected download size.")
-                            h.update(block)
-                            f.write(block)
-                            emit(dict(status=name, total=total, completed=count + f.tell()))
-                        if f.tell() != size:
-                            raise ValueError("Unexpected download size.")
-                if h.hexdigest() != digest:
-                    raise ValueError("Voice asset verification failed: " + name)
-                tmp.replace(final)
-            finally:
-                tmp.unlink(missing_ok=True)
-            count += size
+    # Keep the earlier combined download API and retain an existing root Small.en pack.
+    assets = ASSETS.copy()
+    older = STT_MODELS["small.en"]
+    if _file_ok(folder / "model.bin", older["files"]["model.bin"][0]):
+        assets.update({name: (older["repo"], *file) for name, file in older["files"].items()})
+
+    groups = {}
+    for name, (repo, size, digest) in assets.items():
+        groups.setdefault(repo, {})[name] = (size, digest)
+    total = sum(size for _, size, _ in assets.values())
+    completed = 0
+
+    def report(update):
+        emit(dict(status=update["status"], total=total, completed=completed + update["completed"]))
+
+    for repo, files in groups.items():
+        prefix = "en/en_US/lessac/medium/" if repo == "rhasspy/piper-voices" else ""
+        await _download_files(folder, repo, prefix, files, report)
+        completed += sum(size for size, _ in files.values())
     return True
 
 
-async def download_asset(folder, kind, asset_id, emit):
+async def download_asset(folder, kind, asset_id, emit, stt_model="small", voice_id="en_US-lessac-medium"):
     if kind == "stt":
         spec = STT_MODELS.get(asset_id)
         if not spec:
             raise ValueError("Unknown speech recognition model.")
-        await _download_files(_stt_dir(folder, asset_id), spec["repo"], "", spec["files"], emit)
-        return voice_catalog(folder)
+        path = _stt_path(folder, asset_id) or _stt_dir(folder, asset_id)
+        await _download_files(path, spec["repo"], "", spec["files"], emit)
+        return voice_catalog(folder, stt_model, voice_id)
     if kind == "tts":
         spec = TTS_VOICES.get(asset_id)
         if not spec:
             raise ValueError("Unknown output voice.")
+        path = _tts_path(folder, asset_id)
         await _download_files(
-            folder / "tts" / asset_id,
+            path.parent if path else folder / "tts" / asset_id,
             "rhasspy/piper-voices",
             spec["prefix"],
             spec["files"],
             emit,
         )
-        return voice_catalog(folder)
+        return voice_catalog(folder, stt_model, voice_id)
     raise ValueError("Unknown voice asset type.")
 
 
@@ -645,35 +671,57 @@ def _normalize_samples(samples):
 
 
 class Speech:
-    stt = None
-    stt_key = None
-    tts_cache = None
-
     def __init__(self):
+        self.stt = None
+        self.stt_key = None
+        self.stt_device = None
+        self.cuda_usable = None
         self.tts_cache = {}
 
-    def _load_stt(self, model_dir):
-        import ctranslate2
+    @staticmethod
+    def _new_stt(model_dir, device):
         from faster_whisper import WhisperModel
 
-        key = str(model_dir)
-        if self.stt and self.stt_key == key:
-            return
-        gpu = False
-        try:
-            gpu = ctranslate2.get_cuda_device_count() > 0 and all(
-                ctypes.WinDLL(d) for d in ["cudnn64_9.dll", "cublas64_12.dll"]
-            )
-        except Exception:
-            pass
-        self.stt = WhisperModel(
-            key,
-            device="cuda" if gpu else "cpu",
-            compute_type="float16" if gpu else "int8",
+        return WhisperModel(
+            str(model_dir),
+            device=device,
+            compute_type="float16" if device == "cuda" else "int8",
             cpu_threads=4,
             local_files_only=True,
         )
-        self.stt_key = key
+
+    def _load_stt(self, model_dir):
+        key = str(model_dir)
+        if self.stt and self.stt_key == key:
+            return
+        self.stt = None
+        if self.cuda_usable is None:
+            try:
+                import ctranslate2
+
+                self.cuda_usable = ctranslate2.get_cuda_device_count() > 0
+                if self.cuda_usable and sys.platform == "win32":
+                    for dll in ("cudnn64_9.dll", "cublas64_12.dll"):
+                        ctypes.WinDLL(dll)
+            except (ImportError, OSError, RuntimeError):
+                self.cuda_usable = False
+
+        if self.cuda_usable:
+            try:
+                self.stt = self._new_stt(model_dir, "cuda")
+                self.stt_key = key
+                self.stt_device = "cuda"
+                return
+            except (OSError, RuntimeError, ValueError):
+                self.cuda_usable = False
+
+        self._load_cpu_stt(model_dir)
+
+    def _load_cpu_stt(self, model_dir):
+        self.stt = None
+        self.stt = self._new_stt(model_dir, "cpu")
+        self.stt_device = "cpu"
+        self.stt_key = str(model_dir)
 
     def transcribe(
         self,
@@ -686,6 +734,9 @@ class Speech:
     ):
         import numpy as np
 
+        mid, model_dir, is_multi = _resolve_stt(folder, stt_model or "small")
+        if not model_dir:
+            raise ValueError("Download a speech recognition model in Settings → Voice first.")
         raw_samples = (
             np.frombuffer(base64.b64decode(data, validate=True), dtype="<i2").astype(np.float32)
             / 32768.0
@@ -696,9 +747,6 @@ class Speech:
         if peak < 0.006 or len(samples) < 2400:
             return {"text": "", "language": "", "probability": 0.0, "model": ""} if meta else ""
 
-        mid, model_dir, is_multi = _resolve_stt(folder, stt_model or "small")
-        if not model_dir:
-            raise ValueError("Download a speech recognition model in Settings → Voice first.")
         self._load_stt(model_dir)
 
         lang_norm = str(language or "auto").strip().lower()
@@ -718,7 +766,7 @@ class Speech:
         else:
             whisper_lang = lang_norm
 
-        try:
+        def decode():
             chunks, info = self.stt.transcribe(
                 samples,
                 language=whisper_lang,
@@ -735,20 +783,16 @@ class Speech:
                 condition_on_previous_text=False,
                 initial_prompt=initial_prompt,
             )
-            text = " ".join(c.text.strip() for c in chunks).strip()
-        except RuntimeError:
-            if self.stt.model.device != "cuda":
-                raise
-            from faster_whisper import WhisperModel
+            return " ".join(c.text.strip() for c in chunks).strip(), info
 
-            self.stt = WhisperModel(
-                str(model_dir),
-                device="cpu",
-                compute_type="int8",
-                cpu_threads=4,
-                local_files_only=True,
-            )
-            return self.transcribe(folder, data, language, task, stt_model, meta)
+        try:
+            text, info = decode()
+        except (OSError, RuntimeError):
+            if self.stt_device != "cuda":
+                raise
+            self.cuda_usable = False
+            self._load_cpu_stt(model_dir)
+            text, info = decode()
 
         # Suppress typical Whisper silence hallucinations
         low = re.sub(r"\s+", " ", text.lower()).strip()
@@ -776,11 +820,11 @@ class Speech:
         expressiveness=0.667,
         cadence=0.8,
     ):
-        from piper import PiperVoice, SynthesisConfig
-
-        resolved_id, model_path = _resolve_tts(folder, voice_id or "en_US-lessac-medium")
+        _, model_path = _resolve_tts(folder, voice_id or "en_US-lessac-medium")
         if not model_path:
             raise ValueError("Download an output voice in Settings → Voice first.")
+        from piper import PiperVoice, SynthesisConfig
+
         key = str(model_path)
         if key not in self.tts_cache:
             # Cap cache at 2 loaded voices to keep memory lean

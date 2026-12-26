@@ -1,4 +1,4 @@
-# Kai 1.3.3 for Windows
+# Kai 1.3.4 for Windows
 
 Open Kai from the existing desktop shortcut. This upgrade uses the installed Electron and Python runtimes. Windows file properties and the original uninstaller may still show 1.0.0. Check **Settings → General → About Kai** for the app version.
 
@@ -39,13 +39,13 @@ Click the model name at the top or go to **Settings → AI models**.
 
 - Enter sends a message. Shift + Enter adds a line. Reverse them in General. Use **Commands** or type / outside a text field. Try **24 * 7**, **10 km to mi**, **/note Review chapter 3**, **/reminder 20m Stretch**, or **/vitals**.
 - Use **Take a note**, **Set timer**, or **Reminder** from Home. Keep Kai running for scheduled alerts. You can enable closing to the tray in General. Use the tray menu to quit.
-- Use the plus button, paste, or drop an image. Drag the companion to rotate it, scroll to zoom, and double-click to reset. Use Appearance to choose light, dark or system mode, five accents, chat text size, motion, panel visibility, quality, clock and opacity. The side panel hides in narrow windows.
-- Ctrl + Shift + Space starts voice input. Voice has separate microphone, speaker, voice pack and wake controls. Camera settings include hand tracking and a gesture guide. Hiding the preview keeps the camera on. Use the active sensor button to stop, or minimize Kai.
+- Use the plus button, paste, or drop an image. Drag the companion to rotate it, scroll to zoom, and double-click to reset. Use Appearance to choose light, dark or system mode, five accents, chat text size, motion, panel visibility, clock and opacity. In a small window, open Workspace for your projects, reminders and workflow cards. Use Browser to browse the web and Activity to view recent events.
+- Ctrl + Shift + Space starts voice input. In Voice settings, check microphone and speaker readiness independently. Use Test transcript for input and Preview voice for output. Camera settings include hand tracking and a gesture guide. Hiding the preview keeps the camera on. Use the active sensor button to stop, or minimize Kai.
 - **Settings → Diagnostics → Run checks** verifies local dependencies. If the worker stops, use **Restart backend**. For an answer that failed, use **Edit & retry**.
 - Local **/suggest** can propose supported commands. Review them carefully. Cloud text cannot trigger these proposals. Notepad asks before saving a new file under Documents\Kai Notes.
 
 ## Upgrade and recovery
 
-The Windows x64 ZIP includes the application and its runtimes for a new installation. Extract it and run Install.ps1. The separate update ZIP requires a working Kai 1.0.x, 1.1.0, 1.2.0, or 1.3.0 installation. Quit Kai through Settings → General → Quit Kai, extract the entire update and run Install-Kai.ps1 in PowerShell. Neither package includes Ollama model weights, optional voice downloads or account keys.
+The Windows x64 ZIP includes the application and its runtimes for a new installation. Extract it and run Install.ps1. The separate update ZIP requires a working Kai 1.0.0–1.0.2, 1.1.0, 1.2.0, or 1.3.0–1.3.3 installation. Quit Kai through Settings → General → Quit Kai, extract the entire update and run Install-Kai.ps1 in PowerShell. Neither package includes Ollama model weights, optional voice downloads or account keys.
 
 The updater verifies the files and keeps your previous app directory under %LOCALAPPDATA%\Programs\Kai\resources as app-backup- followed by a unique ID. To undo an update, quit Kai, rename the current app directory to a spare name and rename the matching backup to app. Keep the config folder intact.

@@ -60,7 +60,7 @@ function KaiDraft({ draft, onClose, generate, openGmail, modelLabel }) {
     subject: draft.subject || "",
     body: draft.body || "",
     instruction: draft.instruction || "",
-    browser: ["chrome", "edge"].includes(draft.browser) ? draft.browser : "default",
+    browser: ["brave", "chrome", "edge"].includes(draft.browser) ? draft.browser : "default",
   }));
   const [reviewed, setReviewed] = ht.useState(false);
   const [pending, setPending] = ht.useState("");
@@ -245,6 +245,7 @@ function KaiDraft({ draft, onClose, generate, openGmail, modelLabel }) {
             <select id={`${id}-browser`} value={fields.browser} disabled={opening}
               onChange={(event) => change("browser", event.target.value)}>
               <option value="default">Default browser</option>
+              <option value="brave">Brave</option>
               <option value="chrome">Google Chrome</option>
               <option value="edge">Microsoft Edge</option>
             </select>

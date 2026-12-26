@@ -1872,6 +1872,7 @@ progress {
   z-index: 6;
   -webkit-app-region: drag;
   position: relative;
+  min-height: 0;
 }
 .bloom-sidebar::after {
   content: "";
@@ -1899,6 +1900,7 @@ progress {
   color: var(--ink);
   width: 100%;
   text-align: center;
+  flex: none;
 }
 .bloom-brand img {
   width: 48px;
@@ -1931,14 +1933,19 @@ progress {
   flex-direction: column;
   gap: 4px;
   background: none;
-  padding: 0;
+  padding: 3px;
   border: 0;
   border-radius: 0;
   box-shadow: none;
   width: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  -webkit-app-region: no-drag;
 }
 .bloom-nav button {
   width: 100%;
+  flex: none;
   justify-content: flex-start;
   gap: 12px;
   padding: 10px 14px;
@@ -1969,6 +1976,7 @@ progress {
 }
 .bloom-nav__sep {
   height: 1px;
+  flex: none;
   margin: 14px 10px;
   background: linear-gradient(90deg, transparent, var(--line-hi), transparent);
 }
@@ -1987,6 +1995,21 @@ progress {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  flex: none;
+}
+.bloom-sidebar-tooltip {
+  position: fixed;
+  z-index: 15;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: var(--ink);
+  background: var(--panel-solid);
+  box-shadow: var(--shadow-panel);
+  border: 1px solid var(--line-hi);
+  border-radius: 8px;
+  padding: 5px 9px;
+  font-size: 12px;
+  white-space: nowrap;
 }
 .bloom-profile {
   display: flex;
@@ -2178,6 +2201,66 @@ progress {
   align-items: stretch;
   overflow: hidden;
 }
+.bloom-home.has-workspace-drawer:not(.is-browser) .bloom-grid { grid-template-columns: minmax(0, 1fr); }
+
+.bloom-workspace-toggle {
+  flex: none;
+  min-height: 32px;
+  gap: 6px;
+  padding: 6px 11px;
+  border: 1px solid var(--line-hi);
+  border-radius: 999px;
+  background: var(--stone);
+  color: var(--ink);
+  font-size: 12px;
+}
+.bloom-workspace-toggle:hover,
+.bloom-workspace-toggle[aria-expanded="true"] { background: var(--soft); color: var(--ink); }
+
+.bloom-workspace-drawer[open] {
+  display: flex;
+  flex-direction: column;
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(400px, calc(100vw - 16px));
+  height: 100dvh;
+  max-height: none;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--line-hi);
+  border-radius: 18px 0 0 18px;
+  background: var(--panel-solid);
+  color: var(--ink);
+  box-shadow: var(--shadow-float);
+  -webkit-app-region: no-drag;
+}
+.bloom-workspace-drawer::backdrop { background: rgba(16, 5, 12, 0.56); }
+.bloom-workspace-drawer__heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex: none;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.bloom-workspace-drawer__heading h2 { font-size: 20px; }
+.bloom-workspace-drawer__body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 12px 15px 16px;
+}
+.bloom-workspace-drawer__body > aside {
+  flex: none;
+  overflow: visible;
+  padding: 0;
+}
+.bloom-workspace-drawer__body > aside > * { animation: none; }
 
 .bloom-col-left,
 .bloom-col-right {
@@ -2285,6 +2368,18 @@ progress {
 .bloom-recent-item svg { width: 15px; height: 15px; color: var(--muted); flex: none; }
 .bloom-recent-item span { flex: 1; min-width: 0; font-size: 12.2px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bloom-recent-item small { font-size: 10.5px; color: var(--muted); white-space: nowrap; flex: none; }
+.bloom-reminders .bloom-plus { flex: none; }
+.bloom-reminders .bloom-recent-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 9px;
+}
+.bloom-reminders .bloom-recent-item svg { grid-row: span 2; }
+.bloom-reminders time, .bloom-reminders-empty {
+  font-size: 11px;
+  color: var(--muted);
+}
+.bloom-reminders-empty { margin: 0 0 2px; }
 
 /* --------------------------------------------------------------------------
    6. Center Hero — Editorial Greeting + Sculptural Bloom Orb + Voice Wave
@@ -2741,9 +2836,11 @@ select option { background: var(--panel-solid); color: var(--ink); }
   .bloom-action-card { padding: 13px 12px; min-height: 116px; }
   .bloom-action-card p { max-width: 86%; margin-bottom: 8px; }
 }
-@media (max-width: 1000px) {
-  .bloom-col-right { display: none; }
-  .bloom-grid { grid-template-columns: minmax(210px, 240px) minmax(0, 1fr); }
+@media (max-width: 1100px) {
+  .bloom-topbar-left { min-width: 0; }
+  .bloom-topbar-center { position: static; transform: none; margin-inline: auto; min-width: 0; }
+  .bloom-topbar-center .engine { max-width: 100%; min-width: 0; }
+  .bloom-topbar-right { flex: none; margin-left: 0; }
 }
 @media (max-width: 860px) {
   .bloom-sidebar { width: 68px; flex: 0 0 68px; padding: 16px 8px; align-items: center; }
@@ -2752,16 +2849,34 @@ select option { background: var(--panel-solid); color: var(--ink); }
   .bloom-nav button { justify-content: center; padding: 10px; }
   .bloom-profile { justify-content: center; padding: 4px; background: none; border-color: transparent; }
   .bloom-foot-icons { flex-direction: column; }
-  .bloom-col-left { display: none; }
-  .bloom-grid { grid-template-columns: minmax(0, 1fr); }
-  .bloom-topbar-left { min-width: 0; }
+}
+@media (min-width: 861px) {
+  .bloom-sidebar-tooltip { display: none; }
 }
 @media (max-width: 680px) {
-  .bloom-topbar-center { position: static; transform: none; margin: 0 auto 0 0; }
+  .app > .bloom-main > header { padding-inline: 9px; gap: 7px; }
+  .bloom-topbar-center { margin-left: 0; }
+  .bloom-topbar-right { flex: none; gap: 4px; }
+  .bloom-topbar-right .bloom-circle-btn { width: 29px; height: 29px; }
+  .bloom-topbar-right .window { padding-left: 4px; }
+  .bloom-topbar-right .window .icon { width: 24px; }
+  .bloom-topbar-right .recording { padding: 4px 5px; }
+  .bloom-topbar-center .engine { max-width: 100%; gap: 5px; padding-inline: 8px; }
   .engine small { display: none; }
   .bloom-prompts { gap: 6px; }
   .bloom-prompts button { padding: 6px 10px; font-size: 11px; }
-  .bloom-home.is-browser .bloom-grid { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+  .bloom-home.is-browser .bloom-grid,
+  .bloom-home.is-browser.is-browser-expanded .bloom-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 0.8fr) minmax(0, 1.2fr);
+    gap: 6px;
+  }
+  .compose textarea { min-width: 0; }
+  .dialog.wide { padding: 15px; }
+  .settings { gap: 10px; }
+  .settings aside { width: 106px; padding-right: 6px; }
+  .settings aside button { flex: none; font-size: 12px; padding-inline: 7px; }
+  .settings .contents { padding-right: 6px; }
 }
 @media (max-height: 760px) {
   .app > .bloom-main > header { height: 54px; }
@@ -2780,6 +2895,29 @@ select option { background: var(--panel-solid); color: var(--ink); }
   .bloom-voice-row { margin-top: 0; }
   .bloom-voice-pill { margin-top: 5px; }
   .bloom-prompts button { padding: 5px 11px; font-size: 11px; }
+}
+
+@media (max-height: 650px) {
+  .bloom-sidebar { padding-block: 9px; }
+  .bloom-brand { padding-bottom: 9px; }
+  .bloom-nav button { padding-block: 7px; }
+  .bloom-nav__sep { margin-block: 6px; }
+  .bloom-sidebar__foot { gap: 5px; padding-top: 7px; }
+  .bloom-foot-icons { flex-direction: row; gap: 3px; }
+  .bloom-foot-icons .icon { width: 26px; height: 30px; }
+  .bloom-brand img { width: 34px; height: 34px; }
+  .bloom-home .center {
+    overflow-y: auto;
+    justify-content: safe center;
+    scrollbar-width: thin;
+  }
+  .bloom-home .bloom-hero-greeting h1 { white-space: normal; overflow-wrap: anywhere; }
+  .bloom-home .stage { min-height: 100px; }
+  .bloom-home.is-chat .stage,
+  .bloom-home.is-browser .stage { min-height: 58px; }
+  .bloom-hero-greeting, .bloom-voice-row, .bloom-voice-pill { flex-shrink: 0; }
+  .settings aside { scrollbar-width: thin; }
+  .settings aside button { flex: none; }
 }
 
 /* Compact Mode */

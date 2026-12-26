@@ -2,7 +2,7 @@
 
 **A Windows desktop companion for local AI, notes, reminders and voice.** Ask a question using Ollama on your PC or connect your own cloud provider. The built-in calculator, conversions, notes and timers work without an AI model.
 
-[Download update 1.3.3](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.3.3/Kai-1.3.3-Update.zip) · [Release notes (v1.3.3)](https://github.com/iamshubham142008-dot/Kai/releases/tag/v1.3.3) · [Full installer (v1.2.0)](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.2.0/Kai-1.2.0-Windows-x64.zip) · [Watch the walkthrough](media/walkthrough.mp4) · [User guide](docs/User-Guide.md)
+[Download update 1.3.4](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.3.4/Kai-1.3.4-Update.zip) · [Release notes (v1.3.4)](https://github.com/iamshubham142008-dot/Kai/releases/tag/v1.3.4) · [Full installer (v1.2.0)](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.2.0/Kai-1.2.0-Windows-x64.zip) · [Watch the walkthrough](media/walkthrough.mp4) · [User guide](docs/User-Guide.md)
 
 ![Kai 1.3.2 Velvet Plum Bloom home screen with the transparent lotus companion, workspace cards, workflow shortcuts, voice waveform and glowing composer](media/home.png)
 
@@ -27,7 +27,7 @@ Expand-Archive -LiteralPath $zip -DestinationPath $dir
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir 'Install.ps1')
 ```
 
-**Already using Kai 1.0.x, 1.1.0, 1.2.0, 1.3.0, 1.3.1, or 1.3.2?** Quit Kai from the tray. Download the [Kai 1.3.3 update ZIP](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.3.3/Kai-1.3.3-Update.zip) (SHA-256: `af55e5281f24ff8107ee9df840801e98af8a0073327da40b6e419d6510f628f6`), extract it and run `Install-Kai.ps1`. It keeps the previous app files for recovery. If **Settings → General → About Kai** already shows `Version 1.3.3`, you are current.
+**Upgrading to 1.3.4**. Quit Kai from the tray, extract the [update ZIP](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.3.4/Kai-1.3.4-Update.zip), and run `Install-Kai.ps1` in PowerShell. The updater verifies the files and backs up the previous app.
 
 ## What’s new in Kai 1.3.3
 

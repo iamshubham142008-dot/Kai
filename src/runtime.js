@@ -1,3 +1,19 @@
+import {
+  siteMatchesTab,
+  browserHomeUrl,
+  searchUrlFor,
+  normalizeWebInput,
+  planFastTask,
+  shouldUseAgentPlanner,
+  shouldUseIntentRouter,
+  buildRoutePrompt,
+  parseRouterResult,
+  stripAgentPrefix,
+  parsePlannerJSON,
+  buildPlanPrompt,
+  buildBrowserStepPrompt,
+  buildScreenStepPrompt,
+} from "./kai-planner.js";
 (function () {
   const e = document.createElement("link").relList;
   if (e && e.supports && e.supports("modulepreload")) return;

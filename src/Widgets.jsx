@@ -213,7 +213,7 @@ function Appearance({ config, set }) {
         <span>Accent color</span>
         <div className="palettes">
           {Object.entries({
-            Iris: "#9386ff",
+            Iris: "#f3b199",
             Ocean: "#48a8ed",
             Jade: "#46c59f",
             Rose: "#e581ad",

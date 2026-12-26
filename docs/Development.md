@@ -1,18 +1,19 @@
-# Kai 1.3.3 | Maintenance files
+# Kai 1.3.4 | Maintenance files
 
 This is an editable recovery of the packaged app, including the installed assets and the 1.0.2 updater changes. The original Vite project was not available. The recovered renderer retains compact names from the compiled code. No user profile, key, model weight downloads or runtime binaries are included.
 
 ## Build
 Use Windows with Node.js and npm. In the extracted directory, run npm ci followed by node build.cjs. The build combines the supplied renderer runtime, JSX modules and CSS into app/dist/assets. The renderer uses the existing React, icon and Three.js runtime in src/runtime.js. Its aliases include ht for React, L for JSX functions and vt for the preload request bridge. New components are in src/Widgets.jsx and src/Connections.jsx. Electron handles providers, encrypted storage and Windows actions in app/electron. Python handles local AI, devices and storage in app/backend/kai.
 
+The Bloom renderer uses src/theme.css for its complete stylesheet, including the base, connection, and draft styles. The build copies src/Planner.js to the module imported by src/runtime.js.
+
 ## Tests
+
+Run `npm run test:upgrade` after building. The test uses a temporary copy of the installed runtime, the neighboring 1.3.3 update ZIP, and an isolated profile. Set KAI_UPGRADE_BASE_ZIP to the path of the 1.3.3 update ZIP when it is stored elsewhere. Set KAI_RUNTIME if the installed runtime is outside the default Windows location.
+
 Run node --test app/tests/*.test.cjs. For Python, use the existing Kai resources/python/python.exe with -B app/tests/test_backend.py. These tests use temporary data. The browser smoke tests expect a separate copy of the installed Kai folder named runtime beside this file. Copy the rebuilt app directory into runtime/resources after building. The bundled interpreter resolves ../app/backend relative to its own location.
 
 Run smoke.cjs first with Node to create the temporary smoke-profile parent. cloud-ui.cjs uses simulated provider responses and dummy keys. sensor-ui.cjs uses canvas frames and generated audio via in-memory streams. real.ps1 starts an installed Ollama locally when needed and exercises Qwen 2.5 VL 3B. Run verify.ps1 for the full sequence on a machine with that model installed. Quit Kai before testing. The test profile is separate from your regular app. Use the shipped update archive to reinstall the verified build. If you modify it, the manifest must be regenerated for the modified files.
-
-## What changed in 1.3.3
-- Rebuilt UI/UX via `ui-ux-pro-max` into **Obsidian Optical Studio** (`app/dist/assets/kai.css`, `app/dist/index.html`, `app/electron/main.cjs`, and palette-only updates in `app/dist/assets/kai.js`): matte obsidian canvas (`#080a0f`), layered frosted glass panels with specular top hairlines, cobalt-ice default accent, refined ceramic Light mode, midnight/amber dusk `Vista` card, architectural dot-grid + rotating dashed orbital reticle around the 3D companion, glowing `6px` System Vitals meters, Arc/Brave-style split browser shell, and GPU-composited animations respecting `.still` and `prefers-reduced-motion`.
-- Updated `Install-Kai.ps1` to accept upgrading from `1.3.0`.
 
 ## What changed in 1.3.0
 - Added multi-tab built-in browser defaulting to **Brave Search** (`https://search.brave.com/`, with **Edge (Bing)** toggle) and `brave` external browser support.

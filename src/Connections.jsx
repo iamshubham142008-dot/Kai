@@ -238,7 +238,7 @@ function Connections({ state, onUpdate, busy, local, notify }) {
                 placeholder={
                   provider?.hasKey
                     ? "Enter a new key to replace"
-                    : "Enter API key"
+                    : selected === "nvidia" ? "nvapi-..." : "Enter API key"
                 }
               />
               <p className="connections__hint">

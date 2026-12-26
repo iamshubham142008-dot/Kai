@@ -46,6 +46,14 @@ async def main():
     voice = folder / "voice"
     init = json.loads(sys.stdin.buffer.readline())
     db = Store(folder / "kai.sqlite", init["key"])
+    # Native audio imports can hang on Windows during the next blocking stdin read.
+    # Load the optional libraries before starting the read loop, without loading models.
+    if sys.platform == "win32":
+        for name in ("numpy", "faster_whisper", "piper"):
+            try:
+                importlib.import_module(name)
+            except Exception:
+                pass  # Diagnostics reports unavailable libraries.
     hardware = await asyncio.to_thread(devices.hardware, folder)
     tracker = devices.Tracker()
     speech = devices.Speech()
@@ -54,12 +62,23 @@ async def main():
     loop = asyncio.get_running_loop()
     db.event("Local workspace opened")
 
+    def voice_options(p, config=None):
+        if config is None:
+            config = db.get("config", {})
+        return (
+            p.get("sttModel") or config.get("sttModel") or "small",
+            p.get("voiceId") or config.get("voiceId") or "en_US-lessac-medium",
+        )
+
     async def execute(op, p, emit):
         if op == "init":
+            config = db.get("config", {})
+            status = devices.voice_catalog(voice, *voice_options(p, config))
             return dict(
-                config=db.get("config", {}),
+                config=config,
                 hardware=hardware,
-                voice=devices.ready(voice),
+                voice=status["sttReady"] and status["ttsReady"],
+                voiceStatus=status,
                 forecast=db.get("forecast"),
             )
         if op == "config":
@@ -108,33 +127,33 @@ async def main():
             async with voice_download:
                 return await devices.download(voice, emit)
         elif op == "voiceCatalog":
-            return devices.voice_catalog(voice)
+            return devices.voice_catalog(voice, *voice_options(p))
         elif op == "voiceAsset":
             async with voice_download:
                 return await devices.download_asset(
-                    voice, str(p.get("kind", "")), str(p.get("id", "")), emit
+                    voice, str(p.get("kind", "")), str(p.get("id", "")), emit, *voice_options(p)
                 )
-        elif op in ("stt", "tts"):
-            if not devices.ready(voice):
-                raise ValueError("Download the voice pack in Settings first.")
-            if op == "stt":
-                return await loop.run_in_executor(
-                    audio,
-                    speech.transcribe,
-                    voice,
-                    p["data"],
-                    p.get("language", "auto"),
-                    p.get("task", "transcribe"),
-                    p.get("sttModel", "small"),
-                    bool(p.get("meta", False)),
-                )
+        elif op == "stt":
+            stt_model, _ = voice_options(p)
+            return await loop.run_in_executor(
+                audio,
+                speech.transcribe,
+                voice,
+                p["data"],
+                p.get("language", "auto"),
+                p.get("task", "transcribe"),
+                stt_model,
+                bool(p.get("meta", False)),
+            )
+        elif op == "tts":
+            _, voice_id = voice_options(p)
             return await loop.run_in_executor(
                 audio,
                 speech.speak,
                 voice,
                 p["text"],
                 p.get("speed", 1.0),
-                p.get("voiceId", "en_US-lessac-medium"),
+                voice_id,
                 p.get("pitch", 0.0),
                 p.get("expressiveness", 0.667),
                 p.get("cadence", 0.8),
@@ -169,7 +188,7 @@ async def main():
                         pass
                     await proc.wait()
             result["Database"] = db.db.execute("PRAGMA quick_check").fetchone()[0]
-            result["Voice files"] = await asyncio.to_thread(devices.verify_files, voice)
+            result["Voice files"] = await asyncio.to_thread(devices.verify_files, voice, *voice_options(p))
             result["Hand model"] = (
                 "Installed"
                 if Path(__file__).with_name("hand.task").is_file()
