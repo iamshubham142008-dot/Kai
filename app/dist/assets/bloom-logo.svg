@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Kai Bloom">
+  <defs>
+    <radialGradient id="b-halo" cx="50%" cy="62%" r="48%">
+      <stop offset="0%" stop-color="#ffcab2" stop-opacity="0.52"/>
+      <stop offset="55%" stop-color="#de6f99" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#de6f99" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="b-outer-l" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#c46d9a"/>
+      <stop offset="100%" stop-color="#5a264a"/>
+    </linearGradient>
+    <linearGradient id="b-outer-r" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#e392ab"/>
+      <stop offset="100%" stop-color="#6b2b52"/>
+    </linearGradient>
+    <linearGradient id="b-mid-l" x1="25%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#f7b7a6"/>
+      <stop offset="65%" stop-color="#d56f97"/>
+      <stop offset="100%" stop-color="#7c3158"/>
+    </linearGradient>
+    <linearGradient id="b-mid-r" x1="75%" y1="0%" x2="20%" y2="100%">
+      <stop offset="0%" stop-color="#ffd1be"/>
+      <stop offset="62%" stop-color="#e87ca0"/>
+      <stop offset="100%" stop-color="#87355d"/>
+    </linearGradient>
+    <linearGradient id="b-center" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#fff0e2"/>
+      <stop offset="38%" stop-color="#ffc3a6"/>
+      <stop offset="78%" stop-color="#ef8299"/>
+      <stop offset="100%" stop-color="#9e3d6b"/>
+    </linearGradient>
+    <linearGradient id="b-base" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#b95c88" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#ffd6c4" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#b95c88" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <circle cx="64" cy="70" r="56" fill="url(#b-halo)"/>
+  <!-- Outer horizontal petals -->
+  <path d="M64 102C44 102 22 92 14 72C28 66 47 72 64 90Z" fill="url(#b-outer-l)" opacity="0.92"/>
+  <path d="M64 102C84 102 106 92 114 72C100 66 81 72 64 90Z" fill="url(#b-outer-r)" opacity="0.92"/>
+  <!-- Mid blooming petals -->
+  <path d="M64 101C39 98 22 76 26 48C45 50 58 68 64 92Z" fill="url(#b-mid-l)" opacity="0.96"/>
+  <path d="M64 101C89 98 106 76 102 48C83 50 70 68 64 92Z" fill="url(#b-mid-r)" opacity="0.96"/>
+  <!-- Inner translucent crown petals -->
+  <path d="M64 100C46 86 40 58 47 36C57 42 63 60 64 88Z" fill="#ffd9c8" opacity="0.5"/>
+  <path d="M64 100C82 86 88 58 81 36C71 42 65 60 64 88Z" fill="#ffd9c8" opacity="0.46"/>
+  <!-- Center luminous lotus petal -->
+  <path d="M64 101C45 83 44 48 64 21C84 48 83 83 64 101Z" fill="url(#b-center)"/>
+  <!-- Subtle inner specular arc -->
+  <path d="M64 29C54 48 54 73 64 91" fill="none" stroke="#fff7f1" stroke-width="1.8" stroke-linecap="round" opacity="0.65"/>
+  <!-- Soft radiant base -->
+  <ellipse cx="64" cy="103" rx="34" ry="2.2" fill="url(#b-base)"/>
+</svg>

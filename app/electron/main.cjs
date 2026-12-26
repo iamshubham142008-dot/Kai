@@ -59,7 +59,7 @@ function popupChildOptions() {
     width: 1024,
     height: 720,
     autoHideMenuBar: true,
-    backgroundColor: "#080a0f",
+    backgroundColor: "#180a14",
     webPreferences: {
       sandbox: true,
       contextIsolation: true,
@@ -480,7 +480,7 @@ async function route(op, a, id) {
           autoHideMenuBar: true,
           title: String(a.title || "Kai Browser").slice(0, 80),
           icon,
-          backgroundColor: "#080a0f",
+          backgroundColor: "#180a14",
           webPreferences: {
             sandbox: true,
             contextIsolation: true,
@@ -907,7 +907,7 @@ else {
         frame: false,
         roundedCorners: true,
         icon,
-        backgroundColor: "#080a0f",
+        backgroundColor: "#180a14",
         webPreferences: {
           sandbox: true,
           contextIsolation: true,

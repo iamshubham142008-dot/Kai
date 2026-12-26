@@ -44617,7 +44617,7 @@ function Appearance({ config, set }) {
     /* @__PURE__ */ ht.createElement("span", null, /* @__PURE__ */ ht.createElement("i", null)),
     label
   ))), /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "Accent color"), /* @__PURE__ */ ht.createElement("div", { className: "palettes" }, Object.entries({
-    Iris: "#5d95ff",
+    Iris: "#f3b199",
     Ocean: "#48a8ed",
     Jade: "#46c59f",
     Rose: "#e581ad",
@@ -45875,12 +45875,241 @@ function KaiBrowser({
     )
   );
 }
+function BloomIcon({ name, size = 18, className = "" }) {
+  const paths = {
+    home: "M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1z",
+    sparkle: "M12 2.5c.3 5.2 2.8 7.7 8 8-5.2.3-7.7 2.8-8 8-.3-5.2-2.8-7.7-8-8 5.2-.3 7.7-2.8 8-8Z M19 4v3m-1.5-1.5h3",
+    layers: "M12 3 3 7.5 12 12l9-4.5L12 3Z M3 12l9 4.5 9-4.5 M3 16.5 12 21l9-4.5",
+    image: "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z M8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z M21 15l-5-5-9 9",
+    folder: "M3 7a2 2 0 0 1 2-2h4.2l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z",
+    spaces: "M7 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z M17 14a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z M9 20a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z M9.6 8.3l4.8 1.6 M14.8 13.1l-3.7 2.4 M7.8 9.9l.8 4.2",
+    library: "M5 4h11a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2V4Z M5 18a2 2 0 0 1 2-2h11 M9 8h6 M9 11.5h4",
+    voice: "M4 10v4 M8 6v12 M12 4v16 M16 7v10 M20 10v4",
+    bell: "M5 17h14l-1.6-3.2V9.5a5.4 5.4 0 0 0-10.8 0v4.3L5 17Z M10 20a2.2 2.2 0 0 0 4 0",
+    bars: "M5 19v-5 M10 19v-9 M15 19v-12 M20 19v-7",
+    grid: "M4 4h6.5v6.5H4z M13.5 4H20v6.5h-6.5z M4 13.5h6.5V20H4z M13.5 13.5H20V20h-6.5z",
+    down: "m6 9 6 6 6-6",
+    plus: "M12 5v14 M5 12h14",
+    arrowRight: "M5 12h14 m-5-5 5 5-5 5",
+    more: "M5 12h.01 M12 12h.01 M19 12h.01",
+    clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z M12 7v5l3.5 2",
+    doc: "M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z M14 3v5h5 M9 13h6 M9 17h4",
+    edit: "M12 20h9 M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5Z",
+    mic: "M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3Z M5 11a7 7 0 0 0 14 0 M12 18v3 M9 21h6",
+    micOff: "M12 3a3 3 0 0 1 3 3v4.5 M9 6v6a3 3 0 0 0 5.1 2.1 M5 11a7 7 0 0 0 11.4 5.5 M19 11a7 7 0 0 1-.8 3.2 M12 18v3 M9 21h6 M4 4l16 16",
+    headphones: "M4 14v-2a8 8 0 0 1 16 0v2 M4 14h2.2A1.8 1.8 0 0 1 8 15.8v2.4A1.8 1.8 0 0 1 6.2 20H5a1 1 0 0 1-1-1v-5Z M20 14h-2.2A1.8 1.8 0 0 0 16 15.8v2.4a1.8 1.8 0 0 0 1.8 1.8H19a1 1 0 0 0 1-1v-5Z",
+    clip: "m21 11-8.5 8.5a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L10 17.2a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8",
+    globe: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z M3 12h18 M12 3a13 13 0 0 1 0 18 M12 3a13 13 0 0 0 0 18",
+    send: "M22 2 11 13 M22 2l-7 20-4-9-9-4 20-7Z",
+    stop: "M7 7h10v10H7z",
+    settings: "M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z",
+    help: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z M9.5 9a2.5 2.5 0 1 1 3.7 2.2c-.8.45-1.2.95-1.2 1.8 M12 16.5h.01"
+  };
+  return /* @__PURE__ */ ht.createElement(
+    "svg",
+    {
+      width: size,
+      height: size,
+      viewBox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      strokeWidth: name === "more" ? 2.6 : 1.7,
+      strokeLinecap: "round",
+      strokeLinejoin: "round",
+      className,
+      "aria-hidden": "true"
+    },
+    /* @__PURE__ */ ht.createElement("path", { d: paths[name] || paths.sparkle })
+  );
+}
+function BloomFolderGlyph({ tone = "mint" }) {
+  return /* @__PURE__ */ ht.createElement(
+    "span",
+    { className: "bloom-folder " + tone, "aria-hidden": "true" },
+    /* @__PURE__ */ ht.createElement(
+      "svg",
+      { viewBox: "0 0 24 20" },
+      /* @__PURE__ */ ht.createElement("path", { d: "M2 4a2.5 2.5 0 0 1 2.5-2.5h4.3c.65 0 1.25.3 1.64.82L11.6 3.9H19.5A2.5 2.5 0 0 1 22 6.4V16a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 16V4Z" }),
+      /* @__PURE__ */ ht.createElement("path", { d: "M2 7h20v9a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 16V7Z", opacity: "0.28", fill: "#ffffff" })
+    )
+  );
+}
+const BloomAurora = ht.memo(function BloomAurora2() {
+  return /* @__PURE__ */ ht.createElement(
+    "div",
+    { className: "bloom-aurora", "aria-hidden": "true" },
+    /* @__PURE__ */ ht.createElement(
+      "svg",
+      { viewBox: "0 0 1440 420", preserveAspectRatio: "none" },
+      /* @__PURE__ */ ht.createElement(
+        "defs",
+        null,
+        /* @__PURE__ */ ht.createElement("linearGradient", { id: "ba-1", x1: "0%", y1: "0%", x2: "100%", y2: "0%" },
+          /* @__PURE__ */ ht.createElement("stop", { offset: "0%", stopColor: "#f6b298", stopOpacity: "0.02" }),
+          /* @__PURE__ */ ht.createElement("stop", { offset: "24%", stopColor: "#e88fa0", stopOpacity: "0.32" }),
+          /* @__PURE__ */ ht.createElement("stop", { offset: "52%", stopColor: "#d96c9e", stopOpacity: "0.36" }),
+          /* @__PURE__ */ ht.createElement("stop", { offset: "78%", stopColor: "#6ec9d2", stopOpacity: "0.28" }),
+          /* @__PURE__ */ ht.createElement("stop", { offset: "100%", stopColor: "#66e2d8", stopOpacity: "0.06" })
+        ),
+        /* @__PURE__ */ ht.createElement("linearGradient", { id: "ba-2", x1: "0%", y1: "0%", x2: "100%", y2: "0%" },
+          /* @__PURE__ */ ht.createElement("stop", { offset: "0%", stopColor: "#ffd2be", stopOpacity: "0.14" }),
+          /* @__PURE__ */ ht.createElement("stop", { offset: "38%", stopColor: "#e589a8", stopOpacity: "0.42" }),
+          /* @__PURE__ */ ht.createElement("stop", { offset: "68%", stopColor: "#9c7dd4", stopOpacity: "0.26" }),
+          /* @__PURE__ */ ht.createElement("stop", { offset: "92%", stopColor: "#67e0da", stopOpacity: "0.34" }),
+          /* @__PURE__ */ ht.createElement("stop", { offset: "100%", stopColor: "#67e0da", stopOpacity: "0.02" })
+        ),
+        /* @__PURE__ */ ht.createElement("linearGradient", { id: "ba-fill", x1: "0%", y1: "0%", x2: "100%", y2: "0%" },
+          /* @__PURE__ */ ht.createElement("stop", { offset: "0%", stopColor: "#f39e8d", stopOpacity: "0.09" }),
+          /* @__PURE__ */ ht.createElement("stop", { offset: "45%", stopColor: "#d16292", stopOpacity: "0.18" }),
+          /* @__PURE__ */ ht.createElement("stop", { offset: "85%", stopColor: "#57c8c9", stopOpacity: "0.16" }),
+          /* @__PURE__ */ ht.createElement("stop", { offset: "100%", stopColor: "#57c8c9", stopOpacity: "0.02" })
+        ),
+        /* @__PURE__ */ ht.createElement("filter", { id: "ba-blur", x: "-10%", y: "-20%", width: "120%", height: "140%" },
+          /* @__PURE__ */ ht.createElement("feGaussianBlur", { stdDeviation: "14" })
+        )
+      ),
+      /* @__PURE__ */ ht.createElement("path", { d: "M-40 278 C 210 218, 410 340, 680 264 C 940 190, 1180 296, 1480 232 L 1480 420 L -40 420 Z", fill: "url(#ba-fill)" }),
+      /* @__PURE__ */ ht.createElement("path", { d: "M-40 245 C 240 298, 490 175, 760 250 C 1030 322, 1210 185, 1480 242", fill: "none", stroke: "url(#ba-1)", strokeWidth: "30", filter: "url(#ba-blur)" }),
+      /* @__PURE__ */ ht.createElement("path", { d: "M-40 290 C 260 226, 480 318, 780 226 C 1050 144, 1230 278, 1480 218", fill: "none", stroke: "url(#ba-2)", strokeWidth: "18", filter: "url(#ba-blur)" }),
+      /* @__PURE__ */ ht.createElement("path", { d: "M-40 284 C 260 220, 490 314, 780 222 C 1050 140, 1230 272, 1480 214", fill: "none", stroke: "url(#ba-2)", strokeWidth: "1.6", opacity: "0.7" }),
+      /* @__PURE__ */ ht.createElement("path", { d: "M-40 248 C 240 298, 490 180, 760 252 C 1030 322, 1210 192, 1480 246", fill: "none", stroke: "url(#ba-1)", strokeWidth: "1.3", opacity: "0.55" })
+    )
+  );
+});
+function BloomOrb({ state, still, audioLevel = 0 }) {
+  const [tilt, setTilt] = ht.useState({ rx: 0, ry: 0, zoom: 1 });
+  const [imgErr, setImgErr] = ht.useState(false);
+  const dragging = ht.useRef(false);
+  const scale = tilt.zoom * (state === "Listening" || state === "Speaking" ? 1 + audioLevel * 0.08 : 1);
+  return /* @__PURE__ */ ht.createElement(
+    "div",
+    {
+      className: "bloom-orb-shell",
+      "data-state": state,
+      title: "Drag to tilt · scroll to zoom · double-click to reset",
+      onPointerDown: (ev) => {
+        dragging.current = true;
+        ev.currentTarget.setPointerCapture(ev.pointerId);
+      },
+      onLostPointerCapture: () => {
+        dragging.current = false;
+      },
+      onPointerMove: (ev) => {
+        const rect = ev.currentTarget.getBoundingClientRect();
+        const nx = (ev.clientX - rect.left) / rect.width - 0.5;
+        const ny = (ev.clientY - rect.top) / rect.height - 0.5;
+        if (dragging.current || !still) {
+          setTilt((prev) => ({
+            rx: Math.max(-14, Math.min(14, -ny * (dragging.current ? 24 : 10))),
+            ry: Math.max(-14, Math.min(14, nx * (dragging.current ? 24 : 10))),
+            zoom: prev.zoom
+          }));
+        }
+      },
+      onPointerLeave: () => {
+        dragging.current = false;
+        setTilt((prev) => ({ rx: 0, ry: 0, zoom: prev.zoom }));
+      },
+      onWheel: (ev) => {
+        setTilt((prev) => ({ ...prev, zoom: Math.max(0.76, Math.min(1.22, prev.zoom - ev.deltaY * 0.0008)) }));
+      },
+      onDoubleClick: () => setTilt({ rx: 0, ry: 0, zoom: 1 })
+    },
+    /* @__PURE__ */ ht.createElement("div", { className: "bloom-orb-halo", "aria-hidden": "true" }),
+    /* @__PURE__ */ ht.createElement(
+      "svg",
+      { className: "bloom-orb-orbits", viewBox: "0 0 600 420", "aria-hidden": "true" },
+      /* @__PURE__ */ ht.createElement("defs", null,
+        /* @__PURE__ */ ht.createElement("linearGradient", { id: "bo-ring", x1: "0%", y1: "0%", x2: "100%", y2: "0%" },
+          /* @__PURE__ */ ht.createElement("stop", { offset: "0%", stopColor: "#f7c0ab", stopOpacity: "0.05" }),
+          /* @__PURE__ */ ht.createElement("stop", { offset: "26%", stopColor: "#ffd6c6", stopOpacity: "0.48" }),
+          /* @__PURE__ */ ht.createElement("stop", { offset: "72%", stopColor: "#f29ab8", stopOpacity: "0.42" }),
+          /* @__PURE__ */ ht.createElement("stop", { offset: "100%", stopColor: "#7be5de", stopOpacity: "0.28" })
+        )
+      ),
+      /* Side translucent wave ripples matching the reference */
+      /* @__PURE__ */ ht.createElement("ellipse", { cx: "154", cy: "210", rx: "88", ry: "102", fill: "rgba(232,146,168,0.05)", stroke: "rgba(255,214,200,0.14)", strokeWidth: "1" }),
+      /* @__PURE__ */ ht.createElement("ellipse", { cx: "178", cy: "210", rx: "66", ry: "82", fill: "rgba(232,146,168,0.05)", stroke: "rgba(255,214,200,0.16)", strokeWidth: "1" }),
+      /* @__PURE__ */ ht.createElement("ellipse", { cx: "446", cy: "210", rx: "88", ry: "102", fill: "rgba(186,120,178,0.05)", stroke: "rgba(244,196,216,0.13)", strokeWidth: "1" }),
+      /* @__PURE__ */ ht.createElement("ellipse", { cx: "422", cy: "210", rx: "66", ry: "82", fill: "rgba(110,226,220,0.04)", stroke: "rgba(164,230,226,0.16)", strokeWidth: "1" }),
+      /* Delicate tilted dotted orbits */
+      /* @__PURE__ */ ht.createElement("ellipse", { cx: "300", cy: "210", rx: "242", ry: "68", transform: "rotate(-11 300 210)", fill: "none", stroke: "url(#bo-ring)", strokeWidth: "1.1", strokeDasharray: "2 9" }),
+      /* @__PURE__ */ ht.createElement("ellipse", { cx: "300", cy: "210", rx: "208", ry: "96", transform: "rotate(14 300 210)", fill: "none", stroke: "rgba(255,222,208,0.22)", strokeWidth: "1", strokeDasharray: "1.5 12" }),
+      /* Floating luminous dust particles */
+      [
+        [92, 168, 2.2, "#ffd9c8"], [126, 256, 1.8, "#f4a6c2"], [158, 128, 2.4, "#ffe4d4"],
+        [208, 294, 1.7, "#a6f0ea"], [470, 146, 2.1, "#ffe0cf"], [504, 232, 2.3, "#98ece6"],
+        [434, 296, 1.8, "#f5aac6"], [388, 114, 1.6, "#ffe8dc"], [526, 182, 1.4, "#ffd2c2"],
+        [72, 224, 1.5, "#f09ab8"]
+      ].map(([cx, cy, r, fill], idx) =>
+        /* @__PURE__ */ ht.createElement("circle", { key: idx, className: "spark", cx, cy, r, fill })
+      )
+    ),
+    /* @__PURE__ */ ht.createElement(
+      "div",
+      {
+        className: "bloom-orb-media",
+        style: { transform: `perspective(760px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg) scale(${scale})` }
+      },
+      imgErr
+        ? /* @__PURE__ */ ht.createElement("div", { className: "bloom-orb-fallback", "aria-hidden": "true" })
+        : /* @__PURE__ */ ht.createElement("img", {
+            className: "bloom-orb-img",
+            src: "./assets/bloom-orb.png",
+            alt: "Kai Bloom interactive companion",
+            draggable: false,
+            onError: () => setImgErr(true)
+          })
+    )
+  );
+}
+const BLOOM_WAVE_COLORS = [
+  "#5ce2d8", "#65ddd9", "#7fd4de", "#9ac6e4", "#b5b4dc", "#cf9fcd",
+  "#e28fb8", "#ee8ca6", "#f4979d", "#f9a79a", "#feb899", "#ffc89f",
+  "#ffd1a8", "#ffc39e", "#fbb09b", "#f59ca0", "#ed8ca9", "#e483b2",
+  "#d77db9", "#c77bbc", "#b47ec0"
+];
+const BLOOM_WAVE_BASE = [
+  6, 9, 13, 18, 12, 20, 26, 18, 30, 36, 26, 38, 30, 22, 34, 24, 16, 19, 12, 8, 6
+];
+function BloomWaveform({ active, level = 0 }) {
+  return /* @__PURE__ */ ht.createElement(
+    "div",
+    { className: "bloom-wave" + (active ? " is-live" : ""), "aria-hidden": "true" },
+    BLOOM_WAVE_COLORS.map((color, idx) => {
+      const baseH = BLOOM_WAVE_BASE[idx] || 12;
+      const binVal = active ? (ds.bins[Math.min(63, idx * 2)] || 0) / 255 : 0;
+      const h = active ? Math.max(6, Math.round(baseH * 0.45 + (binVal * 26 + level * 14))) : baseH;
+      return /* @__PURE__ */ ht.createElement("span", {
+        key: idx,
+        style: {
+          "--bar-c": color,
+          "--bar-h": h + "px",
+          "--bar-d": (1.6 + (idx % 5) * 0.28).toFixed(2) + "s",
+          "--bar-delay": (-(idx * 0.14)).toFixed(2) + "s"
+        }
+      });
+    })
+  );
+}
+function bloomRelTime(ts) {
+  if (!ts) return "Just now";
+  const sec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (sec < 60) return "Just now";
+  const min = Math.floor(sec / 60);
+  if (min < 60) return min + "m ago";
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return hr + "h ago";
+  return Math.floor(hr / 24) + "d ago";
+}
+
 function d4() {
   const [browserTabs, setBrowserTabs] = ht.useState([]);
   const [activeTabId, setActiveTabId] = ht.useState("");
   const [browserOpen, setBrowserOpen] = ht.useState(false);
   const [browserExpanded, setBrowserExpanded] = ht.useState(false);
   const [browserTaskNote, setBrowserTaskNote] = ht.useState("");
+  const [vitalsOpen, setVitalsOpen] = ht.useState(false);
   const tabsRef = ht.useRef([]);
   const activeTabIdRef = ht.useRef("");
   const webviewMapRef = ht.useRef(/* @__PURE__ */ new Map());
@@ -47141,6 +47370,7 @@ function d4() {
     verify: remote ? async () => {
     } : ei,
     rows: O,
+    setVitalsOpen,
     weather: async () => {
       if (!et || !i.internet) return;
       const gen = weatherGen.current;
@@ -47175,7 +47405,7 @@ function d4() {
     }), 3e4), pn = setInterval(() => xe.current.weather().catch(() => {
     }), 18e5), Qt = (Jt) => {
       if (document.querySelector("dialog[open]")) return;
-      Jt.key === "Escape" && (document.querySelector(".dialog") ? v("") : xe.current.busy && Ki()), Jt.key === "/" && !Jt.ctrlKey && !Jt.metaKey && !Jt.altKey && !Jt.target.isContentEditable && !document.querySelector(".dialog") && !["TEXTAREA", "INPUT", "SELECT"].includes(Jt.target.tagName) && (Jt.preventDefault(), Ce(""), v("Commands"));
+      Jt.key === "Escape" && (document.querySelector(".dialog") ? v("") : document.querySelector(".bloom-vitals-pop") ? xe.current.setVitalsOpen?.(false) : xe.current.busy && Ki()), Jt.key === "/" && !Jt.ctrlKey && !Jt.metaKey && !Jt.altKey && !Jt.target.isContentEditable && !document.querySelector(".dialog") && !["TEXTAREA", "INPUT", "SELECT"].includes(Jt.target.tagName) && (Jt.preventDefault(), Ce(""), v("Commands"));
     };
     return window.addEventListener("keydown", Qt), () => {
       I(), [_e, De, rt, pn].forEach(clearInterval), window.removeEventListener("keydown", Qt);
@@ -47282,38 +47512,70 @@ function d4() {
       }),
       L.jsx(_n, { icon: ic, title: "Close", onClick: () => hn("close") })
     ]
-  }), At = L.jsxs("section", {
+  }),
+  At = L.jsxs("section", {
     className: "center " + (pe.length ? "withChat" : ""),
     children: [
+      !pe.length && !m && L.jsxs("div", {
+        className: "bloom-hero-greeting",
+        children: [
+          L.jsxs("h1", {
+            children: [Le, i.name ? ", " + i.name : "", "."]
+          }),
+          L.jsxs("div", {
+            className: "bloom-subline",
+            children: ["How shall we ", L.jsx("em", { children: "bloom" }), " today?"]
+          }),
+          L.jsx("div", { className: "bloom-tagline", children: "Write · Learn · Create · Solve" })
+        ]
+      }),
       L.jsx("div", {
         className: "stage",
+        children: L.jsx(BloomOrb, {
+          state: C,
+          still: !!i.still,
+          audioLevel: ae
+        })
+      }),
+      !pe.length && !m && L.jsxs("div", {
+        className: "bloom-voice-row",
         children: [
-          /* @__PURE__ */ ht.createElement(Starfield, null),
-          L.jsx(i4, {
-            state: C,
-            still: !!i.still,
-            quality: i.quality || "Medium"
+          L.jsx("button", {
+            type: "button",
+            className: "bloom-voice-btn" + (Ge ? " active" : ""),
+            "aria-label": Ge ? "Stop listening" : "Start voice listening",
+            "aria-pressed": Ge,
+            title: Ge ? "Stop listening" : "Talk to Kai",
+            onClick: () => Ve(() => ln()),
+            children: L.jsx(BloomIcon, { name: Ge ? "mic" : "micOff", size: 17 })
+          }),
+          L.jsx(BloomWaveform, { active: Ge || ze.talking, level: ae }),
+          L.jsx("button", {
+            type: "button",
+            className: "bloom-voice-btn" + (i.speak ? " active" : ""),
+            "aria-label": i.speak ? "Mute spoken replies" : "Speak replies aloud",
+            "aria-pressed": Boolean(i.speak),
+            title: i.speak ? "Spoken replies on" : "Spoken replies off",
+            onClick: () => {
+              if (ze.talking) ze.stopSpeech();
+              ti({ speak: !i.speak });
+            },
+            children: L.jsx(BloomIcon, { name: "headphones", size: 17 })
           })
         ]
       }),
       L.jsxs("div", {
-        className: "state " + C,
+        className: "bloom-voice-pill",
+        "data-state": C,
         children: [
-          L.jsx("i", {}),
-          C === "Resting" ? pe.length ? "Kai" : "Ready" : C
-        ]
-      }),
-      !pe.length && !m && L.jsxs("div", {
-        className: "welcome",
-        children: [
-          L.jsxs("h1", {
-            children: [
-              Le,
-              i.name ? ", " + i.name : "",
-              /* @__PURE__ */ ht.createElement("span", { className: "dot" }, ".")
-            ]
-          }),
-          L.jsx("p", { children: "What’s on your mind?" })
+          L.jsx("i", { "aria-hidden": "true" }),
+          C === "Listening" ? "Voice mode · Listening"
+            : C === "Speaking" ? "Voice mode · Speaking"
+            : C === "Thinking" ? "Kai · Thinking…"
+            : C === "Looking" ? "Kai · Looking…"
+            : C === "Error" ? "Kai · Check status"
+            : n.voice ? "Voice mode · Ready"
+            : "Kai · Ready"
         ]
       }),
       !!pe.length && L.jsx("div", {
@@ -47330,10 +47592,12 @@ function d4() {
             {
               className: I.role + (I.error ? " failed" : ""),
               children: [
-                I.role === "assistant" && /* @__PURE__ */ ht.createElement("div", { className: "reply-title" }, /* @__PURE__ */ ht.createElement("img", { src: f4, alt: "" }), "Kai ", I.source && /* @__PURE__ */ ht.createElement("small", null, I.source), I.content && I.id !== Q && /* @__PURE__ */ ht.createElement(
+                I.role === "assistant" && /* @__PURE__ */ ht.createElement("div", { className: "reply-title" }, /* @__PURE__ */ ht.createElement("img", { src: "./assets/bloom-logo.svg", alt: "" }), "Kai ", I.source && /* @__PURE__ */ ht.createElement("small", null, I.source), I.content && I.id !== Q && /* @__PURE__ */ ht.createElement(
                   "button",
                   {
+                    type: "button",
                     title: "Copy reply",
+                    "aria-label": "Copy reply",
                     onClick: () => Ve(async () => {
                       await vt("copy", { text: I.content });
                       tt("Reply copied");
@@ -47343,6 +47607,7 @@ function d4() {
                 ), I.error && pe[_e - 1]?.role === "user" && /* @__PURE__ */ ht.createElement(
                   "button",
                   {
+                    type: "button",
                     disabled: !!Q,
                     onClick: () => {
                       te(pe[_e - 1].content);
@@ -47353,12 +47618,14 @@ function d4() {
                   "Edit & retry"
                 )),
                 I.image && L.jsx("img", {
-                  src: "data:image/jpeg;base64," + I.image
+                  src: "data:image/jpeg;base64," + I.image,
+                  alt: "Attached image"
                 }),
                 L.jsx(ET, {
                   components: {
                     img: () => null,
                     a: ({ href: De, children: rt }) => L.jsx("button", {
+                      type: "button",
                       className: "link",
                       onClick: () => hn("url", { url: De }),
                       children: rt
@@ -47371,6 +47638,7 @@ function d4() {
                   children: I.file
                 }),
                 I.permission && L.jsx("button", {
+                  type: "button",
                   className: "soft",
                   disabled: !!Q,
                   onClick: () => Ve(async () => {
@@ -47390,12 +47658,14 @@ function d4() {
                   className: "actions",
                   children: [
                     L.jsx("button", {
+                      type: "button",
                       disabled: !!Q,
                       className: "soft",
                       onClick: () => ci("Open Notepad"),
                       children: "Open Notepad"
                     }),
                     L.jsx("button", {
+                      type: "button",
                       disabled: !!Q,
                       className: "soft",
                       onClick: () => ci("Open Notepad and write a note"),
@@ -47404,6 +47674,7 @@ function d4() {
                   ]
                 }),
                 I.notepadHelp && L.jsx("button", {
+                  type: "button",
                   className: "link",
                   onClick: () => ft("General"),
                   children: "Notepad didn’t open? Choose its EXE"
@@ -47414,11 +47685,13 @@ function d4() {
                   onStop: Ki
                 }),
                 I.setup && L.jsxs("button", {
+                  type: "button",
                   className: "soft",
                   onClick: () => ft("AI & Vision"),
                   children: ["AI setup ", L.jsx(na, {})]
                 }),
                 I.proposal && L.jsxs("button", {
+                  type: "button",
                   className: "soft",
                   onClick: () => Ve(async () => {
                     await vt("approve", { text: I.proposal });
@@ -47446,133 +47719,10 @@ function d4() {
             I.id || I.localKey || _e
           )
         )
-      }),
-      L.jsxs("div", {
-        className: "compose",
-        children: [
-          It && L.jsxs("div", {
-            className: "heading",
-            style: { marginBottom: 8, paddingInline: 12 },
-            children: [
-              L.jsx("small", {
-                children: "Notepad · New text file in Documents / Kai Notes"
-              }),
-              L.jsx("button", {
-                className: "link",
-                disabled: !!Q,
-                onClick: () => {
-                  pt(false), te(""), tt("Note cancelled.");
-                },
-                children: "Cancel note"
-              })
-            ]
-          }),
-          H && L.jsxs("div", {
-            className: "thumb",
-            children: [
-              L.jsx("img", { src: "data:image/jpeg;base64," + H }),
-              L.jsx(_n, {
-                icon: ic,
-                title: "Remove image",
-                onClick: () => J("")
-              })
-            ]
-          }),
-          !m && !pe.length && !It && !H && i.shortcuts !== false && /* @__PURE__ */ ht.createElement("div", { className: "shortcuts" }, /* @__PURE__ */ ht.createElement("button", { onClick: () => Fe() }, /* @__PURE__ */ ht.createElement(NA, null), "Take a note"), /* @__PURE__ */ ht.createElement("button", { onClick: () => Ve(() => ui("screen")) }, L.jsx(v_, {}), "Look at screen"), /* @__PURE__ */ ht.createElement("button", { onClick: () => v("Timer") }, /* @__PURE__ */ ht.createElement(WT, null), "Set timer")),
-          L.jsxs("form", {
-            onSubmit: (I) => {
-              I.preventDefault(), ci();
-            },
-            children: [
-              L.jsx(_n, {
-                icon: __,
-                title: "Attach an image or capture a frame",
-                disabled: It,
-                onClick: () => v("Attach")
-              }),
-              L.jsx("input", {
-                type: "file",
-                accept: "image/png,image/jpeg,image/webp",
-                ref: qe,
-                hidden: true,
-                onChange: (I) => {
-                  Ve(() => Aa(I.target.files?.[0])), I.target.value = "";
-                }
-              }),
-              L.jsx("textarea", {
-                rows: 1,
-                ref: Se,
-                "aria-label": "Message Kai",
-                placeholder: Ge ? "Listening…" : It ? "Type your note…" : "Ask Kai anything…",
-                value: Y,
-                maxLength: 6e3,
-                onPaste: (ev) => {
-                  const image = Array.from(ev.clipboardData.files).find(
-                    (f2) => f2.type.startsWith("image/")
-                  );
-                  if (image && !It) {
-                    ev.preventDefault();
-                    Ve(() => Aa(image));
-                  }
-                },
-                onChange: (I) => te(I.target.value),
-                onKeyDown: (I) => {
-                  if (I.key === "Enter" && !I.nativeEvent.isComposing && !I.shiftKey !== !!i.enterNewline) {
-                    I.preventDefault();
-                    ci();
-                  }
-                }
-              }),
-              L.jsx(_n, {
-                icon: Ge ? kT : x_,
-                active: Ge,
-                title: Ge ? "Stop listening" : "Talk to Kai",
-                onClick: () => Ve(() => ln())
-              }),
-              Q || ze.talking ? L.jsx(_n, {
-                icon: y_,
-                title: "Stop",
-                active: true,
-                onClick: Ki
-              }) : L.jsx("button", {
-                className: "send",
-                title: "Send",
-                "aria-label": "Send",
-                disabled: !loaded || !Y.trim() && !H,
-                children: L.jsx(zT, { size: 22 })
-              })
-            ]
-          }),
-          !m && /* @__PURE__ */ ht.createElement("div", { className: "composer-foot" }, /* @__PURE__ */ ht.createElement(
-            "button",
-            {
-              onClick: () => {
-                Ce("");
-                v("Commands");
-              }
-            },
-            /* @__PURE__ */ ht.createElement(Glyph, { kind: "command" }),
-            "Commands ",
-            /* @__PURE__ */ ht.createElement("kbd", null, "/")
-          ), pe.length > 0 ? /* @__PURE__ */ ht.createElement(
-            "button",
-            {
-              onClick: () => {
-                Ki();
-                oe([]);
-                pt(false);
-                te("");
-                J("");
-                scrollLocked.current = false;
-              }
-            },
-            /* @__PURE__ */ ht.createElement(MA, null),
-            " New chat"
-          ) : /* @__PURE__ */ ht.createElement("span", null, i.enterNewline ? "Shift + Enter to send" : "Shift + Enter for a new line"))
-        ]
       })
     ]
-  }), at = (I, _e, De) => L.jsxs("div", {
+  }),
+  at = (I, _e, De) => L.jsxs("div", {
     className: "row",
     children: [
       L.jsxs("span", {
@@ -47709,7 +47859,7 @@ function d4() {
                 Dt("browserEngine", ["Brave", "Edge (Bing)"], "Brave")
               ),
               at("Temperature", Dt("unit", ["°C", "°F"])),
-              /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "About Kai", /* @__PURE__ */ ht.createElement("small", null, "Desktop companion")), /* @__PURE__ */ ht.createElement("small", null, "Version 1.3.1")),
+              /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "About Kai", /* @__PURE__ */ ht.createElement("small", null, "Desktop companion")), /* @__PURE__ */ ht.createElement("small", null, "Version 1.3.2")),
               L.jsx("h3", { children: "Application paths" }),
               L.jsx("p", {
                 children: "Override automatic detection for an installed app."
@@ -48346,112 +48496,560 @@ function d4() {
       }),
       L.jsx("button", { className: "primary", children: "Save memory" })
     ]
-  }), En = /* @__PURE__ */ ht.createElement("div", { className: "workspace" + (browserOpen && !m ? " has-browser" + (browserExpanded ? " browser-expanded" : "") : i.sidebar === false ? " solo" : "") }, At, browserTabs.length > 0 && /* @__PURE__ */ ht.createElement(KaiBrowser, {
-    open: browserOpen && !m,
-    tabs: browserTabs,
-    activeTabId,
-    engine: i.browserEngine === "Edge (Bing)" ? "Edge (Bing)" : "Brave",
-    expanded: browserExpanded,
-    taskNote: browserTaskNote,
-    onSelectTab: selectTab,
-    onCloseTab: closeTabById,
-    onNewTab: () => Ve(() => ensureInAppBrowser(browserHomeUrl(browserEngineName()), { newTab: true })),
-    onRegisterWebview: registerWebview,
-    onTabReady: handleTabReady,
-    onTabUpdate: updateTab,
-    onToggleExpand: () => setBrowserExpanded((x2) => !x2),
-    onClose: () => setBrowserOpen(false),
-    onStopTask: Ki,
-    getActiveWebview,
-    onSwitchEngine: () => {
-      const next = browserEngineName() === "Brave" ? "Edge (Bing)" : "Brave";
-      ti({ browserEngine: next });
-      tt("Default browser set to " + next);
-    },
-    onOpenWindow: (u) => Ve(() => openKaiWindow(normalizeWebInput(u, browserEngineName()), "Kai Browser")),
-    onClearCache: (tab) => Ve(async () => {
-      await vt("inapp", { op: "clearCache" });
-      if (tab?.id) updateTab(tab.id, { error: "" });
-      const wv = tab?.id ? webviewMapRef.current.get(tab.id) : getActiveWebview();
-      if (wv?.reload) wv.reload();
-      tt("Browser cache cleared and page reloaded.");
-    }),
-    onOpenExternal: (u) => Ve(() => openBrowserAction("webAction", {
-      url: normalizeWebInput(u, browserEngineName()),
-      browser: browserEngineName() === "Edge (Bing)" ? "edge" : "brave"
-    }))
-  }), !m && !browserOpen && i.sidebar !== false && /* @__PURE__ */ ht.createElement("aside", { className: "companion" }, /* @__PURE__ */ ht.createElement(
-    Today,
-    {
-      date: Ut,
-      forecast: et,
-      temp: Ue,
-      weather: () => v("Weather"),
-      clock24: i.clock24
-    }
-  ), /* @__PURE__ */ ht.createElement("section", { className: "tools panel" }, /* @__PURE__ */ ht.createElement("h3", null, "Quick access"), /* @__PURE__ */ ht.createElement("div", { className: "tool-grid" }, /* @__PURE__ */ ht.createElement("button", { onClick: () => dn("Camera") }, /* @__PURE__ */ ht.createElement(Sd, null), " Camera ", re && /* @__PURE__ */ ht.createElement("i", null)), /* @__PURE__ */ ht.createElement("button", { onClick: () => dn("Voice") }, L.jsx(x_, {}), " Voice ", Ge && /* @__PURE__ */ ht.createElement("i", null)), /* @__PURE__ */ ht.createElement(
-    "button",
-    {
-      onClick: () => Fe({
-        kind: "Reminder",
-        text: "",
-        due: Date.now() + 36e5
+  });
+  const projectRows = O.filter((row) => row.kind === "Project").slice(0, 3);
+  const starterProjects = [
+    { tone: "mint", title: "Product Launch", sub: "Planning · Writing · Assets", seed: "Product Launch — Planning, writing, and launch assets" },
+    { tone: "violet", title: "Research Notes", sub: "Sources · Synthesis · Draft", seed: "Research Notes — Sources, synthesis, and key takeaways" },
+    { tone: "peach", title: "Creative Studio", sub: "Visuals · Concepts · Ideas", seed: "Creative Studio — Visual concepts and creative iterations" }
+  ];
+  const recentRows = M.slice(0, 3);
+  const hasDueReminder = O.some((row) => row.due && !row.done);
+  const prefillPrompt = (text) => {
+    if (m) Ve(D);
+    d("Home");
+    v("");
+    te(text);
+    setTimeout(() => Se.current?.focus(), 40);
+  };
+  const [clockText, clockPeriod] = Ut.toLocaleTimeString("en-US", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: i.clock24 ? "h23" : "h12"
+  }).split(" ");
+  const composerDock = L.jsxs("div", {
+    className: "bloom-composer-dock",
+    children: [
+      L.jsxs("div", {
+        className: "compose",
+        children: [
+          It && L.jsxs("div", {
+            className: "heading",
+            style: { marginBottom: 8, paddingInline: 14 },
+            children: [
+              L.jsx("small", { children: "Notepad · New text file in Documents / Kai Notes" }),
+              L.jsx("button", {
+                type: "button",
+                className: "link",
+                disabled: !!Q,
+                onClick: () => {
+                  pt(false), te(""), tt("Note cancelled.");
+                },
+                children: "Cancel note"
+              })
+            ]
+          }),
+          H && L.jsxs("div", {
+            className: "thumb",
+            children: [
+              L.jsx("img", { src: "data:image/jpeg;base64," + H, alt: "Attachment preview" }),
+              L.jsx(_n, { icon: ic, title: "Remove image", onClick: () => J("") })
+            ]
+          }),
+          L.jsxs("form", {
+            onSubmit: (I) => {
+              I.preventDefault(), ci();
+            },
+            children: [
+              L.jsx("button", {
+                type: "button",
+                className: "bloom-spark-btn",
+                title: "Commands (/)",
+                "aria-label": "Open commands",
+                disabled: It,
+                onClick: () => { Ce(""); v("Commands"); },
+                children: L.jsx(BloomIcon, { name: "sparkle", size: 19 })
+              }),
+              L.jsx("input", {
+                type: "file",
+                accept: "image/png,image/jpeg,image/webp",
+                ref: qe,
+                hidden: true,
+                onChange: (I) => {
+                  Ve(() => Aa(I.target.files?.[0])), I.target.value = "";
+                }
+              }),
+              L.jsx("textarea", {
+                rows: 1,
+                ref: Se,
+                "aria-label": "Message Kai",
+                placeholder: Ge ? "Listening…" : It ? "Type your note…" : "Message Kai…",
+                value: Y,
+                maxLength: 6e3,
+                onPaste: (ev) => {
+                  const image = Array.from(ev.clipboardData.files).find((f2) => f2.type.startsWith("image/"));
+                  if (image && !It) {
+                    ev.preventDefault();
+                    Ve(() => Aa(image));
+                  }
+                },
+                onChange: (I) => te(I.target.value),
+                onKeyDown: (I) => {
+                  if (I.key === "Enter" && !I.nativeEvent.isComposing && !I.shiftKey !== !!i.enterNewline) {
+                    I.preventDefault();
+                    ci();
+                  }
+                }
+              }),
+              !m && L.jsxs(L.Fragment, {
+                children: [
+                  L.jsx("button", {
+                    type: "button",
+                    className: "bloom-tool-btn",
+                    title: "Upload image",
+                    "aria-label": "Upload image",
+                    disabled: It,
+                    onClick: () => qe.current?.click(),
+                    children: L.jsx(BloomIcon, { name: "clip", size: 17 })
+                  }),
+                  L.jsx("button", {
+                    type: "button",
+                    className: "bloom-tool-btn",
+                    title: "Vision and attachments",
+                    "aria-label": "Vision and attachments",
+                    disabled: It,
+                    onClick: () => v("Attach"),
+                    children: L.jsx(BloomIcon, { name: "image", size: 17 })
+                  }),
+                  L.jsx("button", {
+                    type: "button",
+                    className: "bloom-tool-btn" + (browserOpen ? " active" : ""),
+                    title: browserOpen ? "Hide built-in browser" : "Open built-in browser",
+                    "aria-label": browserOpen ? "Hide built-in browser" : "Open built-in browser",
+                    onClick: () => browserOpen ? setBrowserOpen(false) : Ve(() => ensureInAppBrowser()),
+                    children: L.jsx(BloomIcon, { name: "globe", size: 17 })
+                  })
+                ]
+              }),
+              L.jsx("button", {
+                type: "button",
+                className: "bloom-tool-btn" + (Ge ? " active" : ""),
+                title: Ge ? "Stop listening" : "Talk to Kai",
+                "aria-label": Ge ? "Stop listening" : "Talk to Kai",
+                onClick: () => Ve(() => ln()),
+                children: L.jsx(BloomIcon, { name: "mic", size: 17 })
+              }),
+              Q || ze.talking
+                ? L.jsx("button", {
+                    type: "button",
+                    className: "send",
+                    title: "Stop",
+                    "aria-label": "Stop",
+                    onClick: Ki,
+                    children: L.jsx(BloomIcon, { name: "stop", size: 16 })
+                  })
+                : L.jsx("button", {
+                    type: "submit",
+                    className: "send",
+                    title: "Send",
+                    "aria-label": "Send",
+                    disabled: !loaded || !Y.trim() && !H,
+                    children: L.jsx(BloomIcon, { name: "send", size: 17 })
+                  })
+            ]
+          })
+        ]
+      }),
+      !m && !pe.length && !browserOpen && i.shortcuts !== false && L.jsxs("div", {
+        className: "bloom-prompts",
+        children: [
+          L.jsxs("button", {
+            type: "button",
+            onClick: () => prefillPrompt("Help me write a product brief for "),
+            children: [L.jsx(BloomIcon, { name: "sparkle", size: 14 }), "Help me write a product brief"]
+          }),
+          L.jsxs("button", {
+            type: "button",
+            onClick: () => browserOpen ? ci("summarize this page") : prefillPrompt("Summarize this research: "),
+            children: [L.jsx(BloomIcon, { name: "layers", size: 14 }), browserOpen ? "Summarize this page" : "Summarize this research"]
+          }),
+          L.jsxs("button", {
+            type: "button",
+            onClick: () => prefillPrompt("open yt and play "),
+            children: [L.jsx(BloomIcon, { name: "image", size: 14 }), "Play music on YouTube"]
+          }),
+          L.jsxs("button", {
+            type: "button",
+            onClick: () => ci("/vitals"),
+            children: [L.jsx(BloomIcon, { name: "bars", size: 14 }), "Check system vitals"]
+          }),
+          L.jsxs("button", {
+            type: "button",
+            onClick: () => { Ce(""); v("Commands"); },
+            children: [L.jsx(BloomIcon, { name: "grid", size: 14 }), "More prompts"]
+          })
+        ]
+      }),
+      !m && (pe.length > 0 || browserOpen) && L.jsxs("div", {
+        className: "bloom-chat-foot",
+        children: [
+          L.jsxs("button", {
+            type: "button",
+            onClick: () => { Ce(""); v("Commands"); },
+            children: [L.jsx(Glyph, { kind: "command" }), "Commands ", L.jsx("kbd", { children: "/" })]
+          }),
+          pe.length > 0
+            ? L.jsxs("button", {
+                type: "button",
+                onClick: () => {
+                  Ki();
+                  oe([]);
+                  pt(false);
+                  te("");
+                  J("");
+                  scrollLocked.current = false;
+                },
+                children: [L.jsx(MA, {}), " New chat"]
+              })
+            : L.jsx("span", { children: i.enterNewline ? "Shift + Enter to send" : "Shift + Enter for a new line" })
+        ]
       })
-    },
-    /* @__PURE__ */ ht.createElement(Glyph, { kind: "bell" }),
-    " Reminder"
-  ), /* @__PURE__ */ ht.createElement("button", { onClick: () => Ve(() => ensureInAppBrowser()) }, /* @__PURE__ */ ht.createElement(Glyph, { kind: "cloud" }), " Browser"), /* @__PURE__ */ ht.createElement("button", { onClick: () => dn("Appearance") }, /* @__PURE__ */ ht.createElement(Glyph, { kind: "paint" }), " Customize")), re && (_ !== "Settings" || b !== "Camera") && ut()), /* @__PURE__ */ ht.createElement("section", { className: "health panel" }, /* @__PURE__ */ ht.createElement("h3", null, "System vitals", /* @__PURE__ */ ht.createElement(
-    "button",
-    {
-      "aria-label": "Open diagnostics",
-      title: "Open diagnostics",
-      onClick: () => dn("Diagnostics")
-    },
-    L.jsx(na, {})
-  )), [
-    [iA, "CPU", c.cpu, "violet"],
-    [SA, "Memory", c.ram, "sky"],
-    [c.charging ? BT : VT, "Battery", c.battery, "mint"]
-  ].map(([Icon, label, value, tint]) => /* @__PURE__ */ ht.createElement("div", { className: "meter " + tint, key: label }, /* @__PURE__ */ ht.createElement(Icon, null), label, /* @__PURE__ */ ht.createElement("div", null, /* @__PURE__ */ ht.createElement("i", { style: { width: (value ?? 0) + "%" } })), /* @__PURE__ */ ht.createElement("b", null, value == null ? "—" : Math.round(value) + "%"))), /* @__PURE__ */ ht.createElement("div", { className: "media" }, /* @__PURE__ */ ht.createElement(
-    _n,
-    {
-      icon: XA,
-      title: "Previous",
-      onClick: () => Ve(() => Qi("previous"))
-    }
-  ), /* @__PURE__ */ ht.createElement(
-    _n,
-    {
-      icon: FA,
-      title: "Play or pause",
-      onClick: () => Ve(() => Qi("play"))
-    }
-  ), /* @__PURE__ */ ht.createElement(
-    _n,
-    {
-      icon: WA,
-      title: "Next",
-      onClick: () => Ve(() => Qi("next"))
-    }
-  ), /* @__PURE__ */ ht.createElement(
-    _n,
-    {
-      icon: Pe.muted ? uw : ow,
-      title: "Mute or unmute",
-      onClick: () => Ve(() => Qi("mute"))
-    }
-  ), Pe.level != null ? /* @__PURE__ */ ht.createElement(
-    "input",
-    {
-      "aria-label": "Volume",
-      title: Pe.name,
-      type: "range",
-      min: "0",
-      max: "100",
-      value: Pe.level,
-      onChange: (ev) => Ve(() => Qi("volume", Number(ev.target.value)))
-    }
-  ) : /* @__PURE__ */ ht.createElement("button", { onClick: () => dn("Voice") }, "Audio")))));
+    ]
+  });
+  const En = L.jsxs("div", {
+    className: "bloom-home" + (pe.length ? " is-chat" : "") + (browserOpen && !m ? " is-browser" + (browserExpanded ? " is-browser-expanded" : "") : ""),
+    children: [
+      L.jsxs("div", {
+        className: "bloom-grid",
+        children: [
+          !m && !pe.length && !browserOpen && L.jsxs("aside", {
+            className: "bloom-col-left",
+            "aria-label": "Workspace overview",
+            children: [
+              L.jsxs("button", {
+                type: "button",
+                className: "bloom-ws-card",
+                onClick: () => v("Weather"),
+                title: "View clock and weather",
+                children: [
+                  L.jsx("img", { src: "./assets/bloom-workspace.jpg", alt: "" }),
+                  L.jsxs("span", {
+                    className: "bloom-ws-meta",
+                    children: [
+                      clockText,
+                      clockPeriod ? " " + clockPeriod : "",
+                      Re ? " · " + Ue(Re.temperature_2m) : ""
+                    ]
+                  }),
+                  L.jsx("h3", { children: "Your workspace" }),
+                  L.jsx("p", { children: "Ideas, research, creation — in flow." })
+                ]
+              }),
+              L.jsxs("section", {
+                className: "bloom-glass bloom-projects",
+                "aria-label": "Projects",
+                children: [
+                  L.jsxs("div", {
+                    className: "bloom-card-head",
+                    children: [
+                      L.jsx(BloomIcon, { name: "folder", size: 16 }),
+                      L.jsx("h3", { children: "Projects" }),
+                      L.jsx("button", {
+                        type: "button",
+                        className: "bloom-plus",
+                        title: "New project",
+                        "aria-label": "New project",
+                        onClick: () => Fe({ kind: "Project", text: "" }),
+                        children: L.jsx(BloomIcon, { name: "plus", size: 13 })
+                      })
+                    ]
+                  }),
+                  L.jsx("div", {
+                    className: "bloom-project-list",
+                    children: projectRows.length > 0
+                      ? projectRows.map((proj, idx) => {
+                          const parts = proj.text.split(/[—\n]/);
+                          const title = (parts[0] || proj.text).trim().slice(0, 32);
+                          const sub = (parts[1] || "Saved project memory").trim().slice(0, 40);
+                          return L.jsxs("button", {
+                            type: "button",
+                            className: "bloom-project-item",
+                            onClick: () => Fe(proj),
+                            children: [
+                              L.jsx(BloomFolderGlyph, { tone: ["mint", "violet", "peach"][idx % 3] }),
+                              L.jsxs("span", {
+                                className: "bloom-project-item__text",
+                                children: [L.jsx("strong", { children: title }), L.jsx("small", { children: sub })]
+                              }),
+                              L.jsx(BloomIcon, { name: "more", size: 16, className: "bloom-project-item__more" })
+                            ]
+                          }, proj.id);
+                        })
+                      : starterProjects.map((sp2) => L.jsxs("button", {
+                          type: "button",
+                          className: "bloom-project-item",
+                          onClick: () => Fe({ kind: "Project", text: sp2.seed }),
+                          title: "Create " + sp2.title + " project",
+                          children: [
+                            L.jsx(BloomFolderGlyph, { tone: sp2.tone }),
+                            L.jsxs("span", {
+                              className: "bloom-project-item__text",
+                              children: [L.jsx("strong", { children: sp2.title }), L.jsx("small", { children: sp2.sub })]
+                            }),
+                            L.jsx(BloomIcon, { name: "more", size: 16, className: "bloom-project-item__more" })
+                          ]
+                        }, sp2.title))
+                  })
+                ]
+              }),
+              L.jsxs("section", {
+                className: "bloom-glass bloom-recent",
+                "aria-label": "Recent activity",
+                children: [
+                  L.jsxs("div", {
+                    className: "bloom-card-head",
+                    children: [
+                      L.jsx(BloomIcon, { name: "clock", size: 16 }),
+                      L.jsx("h3", { children: "Recent" }),
+                      L.jsxs("button", {
+                        type: "button",
+                        className: "bloom-view-all",
+                        onClick: () => Ii("Activity"),
+                        children: ["View all ", L.jsx(BloomIcon, { name: "arrowRight", size: 12 })]
+                      })
+                    ]
+                  }),
+                  L.jsx("div", {
+                    className: "bloom-recent-list",
+                    children: recentRows.length > 0
+                      ? recentRows.map((ev, idx) => L.jsxs("button", {
+                          type: "button",
+                          className: "bloom-recent-item",
+                          onClick: () => Ii("Activity"),
+                          children: [
+                            L.jsx(BloomIcon, { name: ["doc", "image", "layers"][idx % 3], size: 15 }),
+                            L.jsx("span", { children: ev.text }),
+                            L.jsx("small", { children: bloomRelTime(ev.at) })
+                          ]
+                        }, idx))
+                      : [
+                          { icon: "doc", label: "Try calculator: 24 * 7", run: () => ci("24 * 7") },
+                          { icon: "clock", label: "Set a 5 min timer", run: () => v("Timer") },
+                          { icon: "layers", label: "Take your first note", run: () => Fe({ kind: "Note", text: "" }) }
+                        ].map((item) => L.jsxs("button", {
+                          type: "button",
+                          className: "bloom-recent-item",
+                          onClick: item.run,
+                          children: [
+                            L.jsx(BloomIcon, { name: item.icon, size: 15 }),
+                            L.jsx("span", { children: item.label }),
+                            L.jsx("small", { children: "Try" })
+                          ]
+                        }, item.label))
+                  })
+                ]
+              })
+            ]
+          }),
+          At,
+          browserTabs.length > 0 && /* @__PURE__ */ ht.createElement(KaiBrowser, {
+            open: browserOpen && !m,
+            tabs: browserTabs,
+            activeTabId,
+            engine: i.browserEngine === "Edge (Bing)" ? "Edge (Bing)" : "Brave",
+            expanded: browserExpanded,
+            taskNote: browserTaskNote,
+            onSelectTab: selectTab,
+            onCloseTab: closeTabById,
+            onNewTab: () => Ve(() => ensureInAppBrowser(browserHomeUrl(browserEngineName()), { newTab: true })),
+            onRegisterWebview: registerWebview,
+            onTabReady: handleTabReady,
+            onTabUpdate: updateTab,
+            onToggleExpand: () => setBrowserExpanded((x2) => !x2),
+            onClose: () => setBrowserOpen(false),
+            onStopTask: Ki,
+            getActiveWebview,
+            onSwitchEngine: () => {
+              const next = browserEngineName() === "Brave" ? "Edge (Bing)" : "Brave";
+              ti({ browserEngine: next });
+              tt("Default browser set to " + next);
+            },
+            onOpenWindow: (u) => Ve(() => openKaiWindow(normalizeWebInput(u, browserEngineName()), "Kai Browser")),
+            onClearCache: (tab) => Ve(async () => {
+              await vt("inapp", { op: "clearCache" });
+              if (tab?.id) updateTab(tab.id, { error: "" });
+              const wv = tab?.id ? webviewMapRef.current.get(tab.id) : getActiveWebview();
+              if (wv?.reload) wv.reload();
+              tt("Browser cache cleared and page reloaded.");
+            }),
+            onOpenExternal: (u) => Ve(() => openBrowserAction("webAction", {
+              url: normalizeWebInput(u, browserEngineName()),
+              browser: browserEngineName() === "Edge (Bing)" ? "edge" : "brave"
+            }))
+          }),
+          !m && !pe.length && !browserOpen && L.jsxs("aside", {
+            className: "bloom-col-right",
+            "aria-label": "Quick workflows",
+            children: [
+              L.jsxs("article", {
+                className: "bloom-action-card writing",
+                children: [
+                  L.jsx("img", { className: "bloom-action-card__bg", src: "./assets/bloom-writing.jpg", alt: "" }),
+                  L.jsxs("div", {
+                    children: [
+                      L.jsxs("div", {
+                        className: "bloom-action-card__head",
+                        children: [
+                          L.jsx(BloomIcon, { name: "edit", size: 19 }),
+                          L.jsx("h3", { children: "Writing" }),
+                          L.jsx("button", {
+                            type: "button",
+                            className: "bloom-action-card__go",
+                            title: "Open writing draft",
+                            "aria-label": "Open writing draft",
+                            onClick: () => setMailDraft({ to: "", subject: "", body: "", instruction: "", browser: "default" }),
+                            children: L.jsx(BloomIcon, { name: "arrowRight", size: 14 })
+                          })
+                        ]
+                      }),
+                      L.jsx("p", { children: "Draft, refine and transform ideas." })
+                    ]
+                  }),
+                  L.jsxs("div", {
+                    className: "bloom-action-chips",
+                    children: [
+                      L.jsx("button", { type: "button", onClick: () => setMailDraft({ to: "", subject: "", body: "", instruction: "", browser: "default" }), children: "Draft" }),
+                      L.jsx("button", { type: "button", onClick: () => prefillPrompt("Edit and polish this text:\n"), children: "Edit" }),
+                      L.jsx("button", { type: "button", onClick: () => browserOpen ? ci("summarize this page") : prefillPrompt("Summarize this:\n"), children: "Summarize" }),
+                      L.jsx("button", { type: "button", onClick: () => prefillPrompt("Translate this to English:\n"), children: "Translate" })
+                    ]
+                  })
+                ]
+              }),
+              L.jsxs("article", {
+                className: "bloom-action-card knowledge",
+                children: [
+                  L.jsx("img", { className: "bloom-action-card__bg", src: "./assets/bloom-knowledge.jpg", alt: "" }),
+                  L.jsxs("div", {
+                    children: [
+                      L.jsxs("div", {
+                        className: "bloom-action-card__head",
+                        children: [
+                          L.jsx(BloomIcon, { name: "layers", size: 19 }),
+                          L.jsx("h3", { children: "Knowledge" }),
+                          L.jsx("button", {
+                            type: "button",
+                            className: "bloom-action-card__go",
+                            title: "Open Memory knowledge base",
+                            "aria-label": "Open Memory knowledge base",
+                            onClick: () => { Ii("Memory"); B("All"); },
+                            children: L.jsx(BloomIcon, { name: "arrowRight", size: 14 })
+                          })
+                        ]
+                      }),
+                      L.jsx("p", { children: "Find, understand and synthesize what you need." })
+                    ]
+                  }),
+                  L.jsxs("div", {
+                    className: "bloom-action-chips",
+                    children: [
+                      L.jsx("button", { type: "button", onClick: () => prefillPrompt("Explain clearly: "), children: "Explain" }),
+                      L.jsx("button", { type: "button", onClick: () => prefillPrompt("open browser and search for "), children: "Research" }),
+                      L.jsx("button", { type: "button", onClick: () => prefillPrompt("Compare "), children: "Compare" }),
+                      L.jsx("button", { type: "button", onClick: () => { Ii("Memory"); B("All"); }, children: "Notes" })
+                    ]
+                  })
+                ]
+              }),
+              L.jsxs("article", {
+                className: "bloom-action-card images",
+                children: [
+                  L.jsx("img", { className: "bloom-action-card__bg", src: "./assets/bloom-images.jpg", alt: "" }),
+                  L.jsxs("div", {
+                    children: [
+                      L.jsxs("div", {
+                        className: "bloom-action-card__head",
+                        children: [
+                          L.jsx(BloomIcon, { name: "image", size: 19 }),
+                          L.jsx("h3", { children: "Images" }),
+                          L.jsx("button", {
+                            type: "button",
+                            className: "bloom-action-card__go",
+                            title: "Open vision and attachments",
+                            "aria-label": "Open vision and attachments",
+                            onClick: () => v("Attach"),
+                            children: L.jsx(BloomIcon, { name: "arrowRight", size: 14 })
+                          })
+                        ]
+                      }),
+                      L.jsx("p", { children: "Analyze, capture and explore visual ideas." })
+                    ]
+                  }),
+                  L.jsxs("div", {
+                    className: "bloom-action-chips",
+                    children: [
+                      L.jsx("button", { type: "button", onClick: () => Ve(() => ui("screen")), children: "Screen" }),
+                      L.jsx("button", { type: "button", onClick: () => Ve(() => ui("camera")), children: "Camera" }),
+                      L.jsx("button", { type: "button", onClick: () => qe.current?.click(), children: "Upload" }),
+                      L.jsx("button", { type: "button", onClick: () => v("Attach"), children: "Vision" })
+                    ]
+                  })
+                ]
+              })
+            ]
+          })
+        ]
+      }),
+      composerDock
+    ]
+  });
+  const vitalsPopover = vitalsOpen && !m && L.jsxs(L.Fragment, { children: [L.jsx("div", { className: "bloom-vitals-backdrop", onMouseDown: () => setVitalsOpen(false) }), L.jsxs("aside", {
+    className: "bloom-vitals-pop",
+    "aria-label": "System vitals and quick access",
+    children: [
+      L.jsxs("div", {
+        children: [
+          L.jsx("h3", { children: "Quick access" }),
+          L.jsxs("div", {
+            className: "tool-grid",
+            children: [
+              L.jsxs("button", { type: "button", onClick: () => { setVitalsOpen(false); dn("Camera"); }, children: [L.jsx(Sd, {}), " Camera ", re && L.jsx("i", {})] }),
+              L.jsxs("button", { type: "button", onClick: () => { setVitalsOpen(false); dn("Voice"); }, children: [L.jsx(x_, {}), " Voice ", Ge && L.jsx("i", {})] }),
+              L.jsxs("button", { type: "button", onClick: () => { setVitalsOpen(false); Fe({ kind: "Reminder", text: "", due: Date.now() + 36e5 }); }, children: [L.jsx(Glyph, { kind: "bell" }), " Reminder"] }),
+              L.jsxs("button", { type: "button", onClick: () => { setVitalsOpen(false); Ve(() => ensureInAppBrowser()); }, children: [L.jsx(Glyph, { kind: "local" }), " Browser"] }),
+              L.jsxs("button", { type: "button", onClick: () => { setVitalsOpen(false); dn("Appearance"); }, children: [L.jsx(Glyph, { kind: "paint" }), " Customize"] })
+            ]
+          }),
+          re && (_ !== "Settings" || b !== "Camera") && ut()
+        ]
+      }),
+      L.jsxs("div", {
+        children: [
+          L.jsxs("h3", {
+            children: [
+              "System vitals",
+              L.jsx("button", { type: "button", "aria-label": "Open diagnostics", title: "Open diagnostics", onClick: () => { setVitalsOpen(false); dn("Diagnostics"); }, children: L.jsx(na, {}) })
+            ]
+          }),
+          [
+            [iA, "CPU", c.cpu, "violet"],
+            [SA, "Memory", c.ram, "sky"],
+            [c.charging ? BT : VT, "Battery", c.battery, "mint"]
+          ].map(([Icon, label, value, tint]) => L.jsxs("div", {
+            className: "meter " + tint,
+            children: [
+              L.jsx(Icon, {}),
+              label,
+              L.jsx("div", { children: L.jsx("i", { style: { width: (value ?? 0) + "%" } }) }),
+              L.jsx("b", { children: value == null ? "—" : Math.round(value) + "%" })
+            ]
+          }, label)),
+          L.jsxs("div", {
+            className: "media",
+            children: [
+              L.jsx(_n, { icon: XA, title: "Previous", onClick: () => Ve(() => Qi("previous")) }),
+              L.jsx(_n, { icon: FA, title: "Play or pause", onClick: () => Ve(() => Qi("play")) }),
+              L.jsx(_n, { icon: WA, title: "Next", onClick: () => Ve(() => Qi("next")) }),
+              L.jsx(_n, { icon: Pe.muted ? uw : ow, title: "Mute or unmute", onClick: () => Ve(() => Qi("mute")) }),
+              Pe.level != null
+                ? L.jsx("input", { "aria-label": "Volume", title: Pe.name, type: "range", min: "0", max: "100", value: Pe.level, onChange: (ev) => Ve(() => Qi("volume", Number(ev.target.value))) })
+                : L.jsx("button", { type: "button", onClick: () => { setVitalsOpen(false); dn("Voice"); }, children: "Audio" })
+            ]
+          })
+        ]
+      })
+    ]
+  })]});
   return L.jsxs("div", {
     className: "app " + (m ? "compact " : "") + (i.theme === "Light" || i.theme === "System" && !systemDark ? "light" : "dark") + (i.still ? " still" : ""),
     "data-accent": i.accent || "Iris",
@@ -48462,97 +49060,208 @@ function d4() {
     },
     onDragOver: (I) => I.preventDefault(),
     children: [
-      L.jsxs("header", {
+      !m && L.jsxs("aside", {
+        className: "bloom-sidebar",
+        "aria-label": "Primary navigation",
         children: [
-          L.jsxs("div", {
-            className: "brand",
-            children: [L.jsx("img", { src: f4 }), "Kai"]
-          }),
-          !m && L.jsx("nav", {
-            children: rp.map((I, _e) => {
-              const De = [mA, g_, m_][_e];
-              return L.jsxs(
-                "button",
-                {
-                  className: p === I ? "selected" : "",
-                  onClick: () => Ii(I),
-                  children: [L.jsx(De, {}), I]
-                },
-                I
-              );
-            })
-          }),
-          L.jsxs("div", {
-            className: "utilities",
+          L.jsxs("button", {
+            type: "button",
+            className: "bloom-brand",
+            onClick: () => { setBrowserOpen(false); Ii("Home"); },
+            title: "Kai home",
             children: [
-              /* @__PURE__ */ ht.createElement(
-                "button",
-                {
+              L.jsx("img", { src: "./assets/bloom-logo.svg", alt: "" }),
+              L.jsx("span", { className: "bloom-brand__word", children: "KAI" }),
+              L.jsx("span", { className: "bloom-brand__sub", children: "BLOOM ASSISTANT" })
+            ]
+          }),
+          L.jsxs("nav", {
+            className: "bloom-nav",
+            "aria-label": "Sections",
+            children: [
+              L.jsxs("button", {
+                type: "button",
+                className: p === "Home" && !browserOpen ? "selected" : "",
+                "aria-current": p === "Home" && !browserOpen ? "page" : void 0,
+                onClick: () => { setBrowserOpen(false); Ii("Home"); },
+                children: [L.jsx(BloomIcon, { name: "home" }), L.jsx("span", { children: "Home" })]
+              }),
+              L.jsxs("button", {
+                type: "button",
+                onClick: () => { setBrowserOpen(false); prefillPrompt(Y || "Help me create "); },
+                children: [L.jsx(BloomIcon, { name: "sparkle" }), L.jsx("span", { children: "Create" })]
+              }),
+              L.jsxs("button", {
+                type: "button",
+                className: p === "Memory" && w !== "Project" ? "selected" : "",
+                "aria-current": p === "Memory" && w !== "Project" ? "page" : void 0,
+                onClick: () => { B("All"); Ii("Memory"); },
+                children: [L.jsx(BloomIcon, { name: "layers" }), L.jsx("span", { children: "Knowledge" })]
+              }),
+              L.jsxs("button", {
+                type: "button",
+                onClick: () => v("Attach"),
+                children: [L.jsx(BloomIcon, { name: "image" }), L.jsx("span", { children: "Images" })]
+              }),
+              L.jsxs("button", {
+                type: "button",
+                className: p === "Memory" && w === "Project" ? "selected" : "",
+                "aria-current": p === "Memory" && w === "Project" ? "page" : void 0,
+                onClick: () => { B("Project"); Ii("Memory"); },
+                children: [L.jsx(BloomIcon, { name: "folder" }), L.jsx("span", { children: "Projects" })]
+              }),
+              L.jsxs("button", {
+                type: "button",
+                className: browserOpen ? "selected" : "",
+                onClick: () => browserOpen ? setBrowserOpen(false) : Ve(() => ensureInAppBrowser()),
+                children: [L.jsx(BloomIcon, { name: "spaces" }), L.jsx("span", { children: "Spaces" })]
+              }),
+              L.jsx("div", { className: "bloom-nav__sep", "aria-hidden": "true" }),
+              L.jsxs("button", {
+                type: "button",
+                className: p === "Activity" ? "selected" : "",
+                "aria-current": p === "Activity" ? "page" : void 0,
+                onClick: () => Ii("Activity"),
+                children: [L.jsx(BloomIcon, { name: "library" }), L.jsx("span", { children: "Library" })]
+              }),
+              L.jsxs("button", {
+                type: "button",
+                onClick: () => dn("Voice"),
+                children: [L.jsx(BloomIcon, { name: "voice" }), L.jsx("span", { children: "Voice" }), Ge && L.jsx("i", { className: "bloom-nav__badge", "aria-label": "Listening" })]
+              })
+            ]
+          }),
+          L.jsxs("div", {
+            className: "bloom-sidebar__foot",
+            children: [
+              L.jsxs("button", {
+                type: "button",
+                className: "bloom-profile",
+                onClick: () => ft("AI & Vision"),
+                title: "Manage AI model connection",
+                children: [
+                  L.jsxs("span", {
+                    className: "bloom-profile__avatar" + (services.active === "unavailable" || (!remote && !o.installed) ? " offline" : ""),
+                    children: [
+                      L.jsx("img", { src: "./assets/bloom-avatar.jpg", alt: "" }),
+                      L.jsx("i", { "aria-hidden": "true" })
+                    ]
+                  }),
+                  L.jsxs("span", {
+                    className: "bloom-profile__meta",
+                    children: [
+                      L.jsx("strong", { children: i.name || "KAI" }),
+                      L.jsx("small", { children: remote ? remote.name : "Local AI" })
+                    ]
+                  }),
+                  L.jsx(BloomIcon, { name: "down", size: 14 })
+                ]
+              }),
+              L.jsxs("div", {
+                className: "bloom-foot-icons",
+                children: [
+                  L.jsx("button", { type: "button", className: "icon", title: "Settings", "aria-label": "Settings", onClick: () => dn(), children: L.jsx(BloomIcon, { name: "settings", size: 18 }) }),
+                  L.jsx("button", { type: "button", className: "icon", title: "Commands and help", "aria-label": "Commands and help", onClick: () => { Ce(""); v("Commands"); }, children: L.jsx(BloomIcon, { name: "help", size: 18 }) })
+                ]
+              })
+            ]
+          })
+        ]
+      }),
+      L.jsxs("div", {
+        className: "bloom-main",
+        children: [
+          !m && L.jsx(BloomAurora, {}),
+          L.jsxs("header", {
+            className: m ? "bloom-compact-head" : "",
+            children: [
+              L.jsx("div", {
+                className: "bloom-topbar-left",
+                children: m && L.jsxs("div", {
+                  className: "brand",
+                  children: [L.jsx("img", { src: "./assets/bloom-logo.svg", alt: "" }), "KAI"]
+                })
+              }),
+              L.jsx("div", {
+                className: "bloom-topbar-center",
+                children: L.jsxs("button", {
+                  type: "button",
                   className: "engine " + (services.active === "unavailable" ? "offline" : remote ? "cloud" : o.installed ? "online" : "offline"),
                   title: "AI models · " + displayModel,
-                  onClick: () => ft("AI & Vision")
-                },
-                /* @__PURE__ */ ht.createElement("i", null),
-                /* @__PURE__ */ ht.createElement("span", null, services.active === "unavailable" ? "AI unavailable" : remote ? remote.name : "Local"),
-                !m && /* @__PURE__ */ ht.createElement("small", null, services.active === "unavailable" ? "Review" : remote ? remote.model : o.installed ? displayModel : o.online === void 0 ? "Checking…" : "Set up AI"),
-                /* @__PURE__ */ ht.createElement(Glyph, { kind: "down" })
-              ),
-              (re || Ge) && L.jsxs("button", {
-                className: "recording",
-                onClick: () => {
-                  ze.stopMic(), Oe.stop();
-                },
-                title: "Stop active sensors",
-                children: [re && L.jsx(Sd, {}), Ge && L.jsx(x_, {})]
+                  onClick: () => ft("AI & Vision"),
+                  children: [
+                    L.jsx(BloomIcon, { name: "sparkle", size: 14, className: "engine__sparkle" }),
+                    L.jsx("i", { "aria-hidden": "true" }),
+                    L.jsx("span", { children: "KAI" }),
+                    !m && L.jsx("small", { children: services.active === "unavailable" ? "Set up AI" : remote ? remote.name : o.installed ? displayModel : o.online === void 0 ? "Checking…" : "Multimodal" }),
+                    L.jsx(BloomIcon, { name: "down", size: 13 })
+                  ]
+                })
               }),
-              !m && L.jsxs(L.Fragment, {
+              L.jsxs("div", {
+                className: "bloom-topbar-right",
                 children: [
-                  L.jsx("button", {
+                  (re || Ge) && L.jsxs("button", {
                     type: "button",
-                    className: "icon" + (browserOpen ? " active" : ""),
-                    title: browserOpen ? "Hide built-in browser" : "Open built-in browser",
-                    "aria-label": browserOpen ? "Hide built-in browser" : "Open built-in browser",
-                    onClick: () => browserOpen ? setBrowserOpen(false) : Ve(() => ensureInAppBrowser()),
-                    children: /* @__PURE__ */ ht.createElement(Glyph, { kind: "local" })
+                    className: "recording",
+                    onClick: () => { ze.stopMic(), Oe.stop(); },
+                    title: "Stop active sensors",
+                    "aria-label": "Stop active sensors",
+                    children: [re && L.jsx(Sd, {}), Ge && L.jsx(x_, {})]
                   }),
-                  L.jsx(_n, {
-                    icon: Md,
-                    title: "Vision and attachments",
-                    disabled: It,
-                    onClick: () => v("Attach")
+                  !m && L.jsxs(L.Fragment, {
+                    children: [
+                      L.jsxs("button", {
+                        type: "button",
+                        className: "bloom-circle-btn",
+                        title: hasDueReminder ? "Reminders and activity" : "Activity log",
+                        "aria-label": hasDueReminder ? "Reminders and activity" : "Activity log",
+                        onClick: () => Ii("Activity"),
+                        children: [L.jsx(BloomIcon, { name: "bell", size: 16 }), hasDueReminder && L.jsx("i", { className: "bloom-dot", "aria-hidden": "true" })]
+                      }),
+                      L.jsx("button", {
+                        type: "button",
+                        className: "bloom-circle-btn" + (vitalsOpen ? " active" : ""),
+                        title: "System vitals and quick tools",
+                        "aria-label": "System vitals and quick tools",
+                        "aria-expanded": vitalsOpen,
+                        onClick: () => setVitalsOpen((open2) => !open2),
+                        children: L.jsx(BloomIcon, { name: "bars", size: 16 })
+                      }),
+                      L.jsx("button", {
+                        type: "button",
+                        className: "bloom-circle-btn" + (browserOpen ? " active" : ""),
+                        title: browserOpen ? "Hide built-in browser" : "Open built-in browser",
+                        "aria-label": browserOpen ? "Hide built-in browser" : "Open built-in browser",
+                        onClick: () => browserOpen ? setBrowserOpen(false) : Ve(() => ensureInAppBrowser()),
+                        children: L.jsx(BloomIcon, { name: "grid", size: 16 })
+                      })
+                    ]
                   }),
-                  L.jsx(_n, {
-                    icon: ZA,
-                    title: "Settings",
-                    onClick: () => dn()
-                  })
+                  st
                 ]
               })
             ]
           }),
-          st
-        ]
-      }),
-      L.jsx("div", {
-        className: "homeSlot",
-        hidden: !m && p !== "Home",
-        children: En
-      }),
-      m || p === "Home" ? null : p === "Memory" ? nn : L.jsxs("section", {
-        className: "page",
-        children: [
-          L.jsxs("div", {
-            className: "heading",
-            children: [
-              L.jsx("h1", { children: "Activity" }),
-              L.jsx(_n, {
-                icon: VA,
-                title: "Refresh",
-                onClick: () => Ve(ca)
-              })
-            ]
+          vitalsPopover,
+          L.jsx("div", {
+            className: "homeSlot",
+            hidden: !m && p !== "Home",
+            children: En
           }),
-          L.jsx("div", { className: "card", children: We(true) })
+          m || p === "Home" ? null : p === "Memory" ? nn : L.jsxs("section", {
+            className: "page",
+            children: [
+              L.jsxs("div", {
+                className: "heading",
+                children: [
+                  L.jsx("h1", { children: "Activity" }),
+                  L.jsx(_n, { icon: VA, title: "Refresh", onClick: () => Ve(ca) })
+                ]
+              }),
+              L.jsx("div", { className: "card", children: We(true) })
+            ]
+          })
         ]
       }),
       _ && L.jsx("div", {
@@ -48570,115 +49279,54 @@ function d4() {
             L.jsxs("div", {
               className: "heading",
               children: [
-                L.jsx("h2", {
-                  children: _ === "Edit" ? z.id ? "Edit memory" : "New memory" : _
-                }),
-                L.jsx(_n, {
-                  icon: ic,
-                  title: "Dismiss",
-                  onClick: () => v("")
-                })
+                L.jsx("h2", { children: _ === "Edit" ? z.id ? "Edit memory" : "New memory" : _ }),
+                L.jsx(_n, { icon: ic, title: "Dismiss", onClick: () => v("") })
               ]
             }),
-            _ === "Timer" ? /* @__PURE__ */ ht.createElement(
-              TimerPanel,
-              {
-                onStart: (minutes) => {
-                  v("");
-                  ci("/timer " + minutes + "m");
-                }
-              }
-            ) : _ === "Settings" ? tn : _ === "Weather" ? Ji : _ === "Edit" ? Rn : _ === "Commands" ? L.jsxs(L.Fragment, {
-              children: [
-                L.jsxs("div", {
-                  className: "search",
-                  children: [
-                    L.jsx(Ed, {}),
-                    L.jsx("input", {
-                      autoFocus: true,
-                      placeholder: "Find a command or app",
-                      value: W,
-                      onChange: (I) => Ce(I.target.value),
-                      onKeyDown: (I) => {
-                        I.key === "Enter" && He.length && ie(He[0][1]);
-                      }
-                    })
-                  ]
-                }),
-                He.map(
-                  ([I, _e]) => L.jsxs(
-                    "button",
-                    {
-                      className: "choice",
-                      onClick: () => ie(_e),
-                      children: [I, L.jsx("small", { children: _e })]
-                    },
-                    _e
-                  )
-                ),
-                !He.length && L.jsx("p", { children: "No matching commands." })
-              ]
-            }) : _ === "Attach" ? L.jsxs(L.Fragment, {
-              children: [
-                L.jsxs("button", {
-                  className: "choice",
-                  onClick: () => qe.current?.click(),
-                  children: [
-                    L.jsx(xA, {}),
-                    "Choose an image",
-                    L.jsx(na, {})
-                  ]
-                }),
-                L.jsxs("button", {
-                  className: "choice",
-                  onClick: () => Ve(() => ui("screen")),
-                  children: [
-                    L.jsx(v_, {}),
-                    "Capture screen",
-                    L.jsx(na, {})
-                  ]
-                }),
-                L.jsxs("button", {
-                  className: "choice",
-                  onClick: () => Ve(() => ui("camera")),
-                  children: [
-                    L.jsx(Sd, {}),
-                    "Take camera frame",
-                    L.jsx(na, {})
-                  ]
-                }),
-                L.jsx("p", {
-                  children: "Review the image before sending. Cloud uploads require confirmation."
-                })
-              ]
-            }) : L.jsxs(L.Fragment, {
-              children: [
-                L.jsx("p", {
-                  children: "Enable hand tracking in Camera. Show an open palm to begin."
-                }),
-                [
-                  "Pinch and drag|Rotate Kai",
-                  "Move two hands apart or together|Zoom",
-                  "Swipe left or right|Switch view",
-                  "Thumbs up|Listen",
-                  "Closed fist|Rest and stop voice",
-                  "Victory sign|Play or pause"
-                ].map(
-                  (I) => L.jsx(
-                    $u.Fragment,
-                    {
-                      children: at(
-                        I.split("|")[0],
-                        L.jsx("small", {
-                          children: I.split("|")[1]
-                        })
-                      )
-                    },
-                    I
-                  )
-                )
-              ]
-            })
+            _ === "Timer" ? /* @__PURE__ */ ht.createElement(TimerPanel, { onStart: (minutes) => { v(""); ci("/timer " + minutes + "m"); } })
+            : _ === "Settings" ? tn
+            : _ === "Weather" ? Ji
+            : _ === "Edit" ? Rn
+            : _ === "Commands" ? L.jsxs(L.Fragment, {
+                children: [
+                  L.jsxs("div", {
+                    className: "search",
+                    children: [
+                      L.jsx(Ed, {}),
+                      L.jsx("input", {
+                        autoFocus: true,
+                        placeholder: "Find a command or app",
+                        value: W,
+                        onChange: (I) => Ce(I.target.value),
+                        onKeyDown: (I) => { I.key === "Enter" && He.length && ie(He[0][1]); }
+                      })
+                    ]
+                  }),
+                  He.map(([I, _e]) => L.jsxs("button", { type: "button", className: "choice", onClick: () => ie(_e), children: [I, L.jsx("small", { children: _e })] }, _e)),
+                  !He.length && L.jsx("p", { children: "No matching commands." })
+                ]
+              })
+            : _ === "Attach" ? L.jsxs(L.Fragment, {
+                children: [
+                  L.jsxs("button", { type: "button", className: "choice", onClick: () => qe.current?.click(), children: [L.jsx(xA, {}), "Choose an image", L.jsx(na, {})] }),
+                  L.jsxs("button", { type: "button", className: "choice", onClick: () => Ve(() => ui("screen")), children: [L.jsx(v_, {}), "Capture screen", L.jsx(na, {})] }),
+                  L.jsxs("button", { type: "button", className: "choice", onClick: () => Ve(() => ui("camera")), children: [L.jsx(Sd, {}), "Take camera frame", L.jsx(na, {})] }),
+                  L.jsx("p", { children: "Review the image before sending. Cloud uploads require confirmation." })
+                ]
+              })
+            : L.jsxs(L.Fragment, {
+                children: [
+                  L.jsx("p", { children: "Enable hand tracking in Camera. Show an open palm to begin." }),
+                  [
+                    "Pinch and drag|Rotate Kai",
+                    "Move two hands apart or together|Zoom",
+                    "Swipe left or right|Switch view",
+                    "Thumbs up|Listen",
+                    "Closed fist|Rest and stop voice",
+                    "Victory sign|Play or pause"
+                  ].map((I) => L.jsx($u.Fragment, { children: at(I.split("|")[0], L.jsx("small", { children: I.split("|")[1] })) }, I))
+                ]
+              })
           ]
         })
       }),
@@ -48696,6 +49344,7 @@ function d4() {
         }
       ),
       N && L.jsxs("button", {
+        type: "button",
         role: "status",
         className: "toast",
         onClick: () => F(""),
