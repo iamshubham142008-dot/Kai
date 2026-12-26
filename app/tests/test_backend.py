@@ -39,6 +39,48 @@ class StoredMemoryTests(unittest.TestCase):
                 db.db.close()
             self.assertNotIn(row["text"].encode(), path.read_bytes())
 
+    def test_chat_session_is_encrypted_and_strips_raw_images(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "kai.sqlite"
+            db = Store(path, Fernet.generate_key())
+            try:
+                db.chat_save({
+                    "messages": [
+                        {"role": "user", "content": "play kangana tera ni", "image": "HUGE_BASE64_BLOB"},
+                        {"role": "assistant", "content": "Now playing kangana tera ni", "question": "play kangana tera ni", "engine": "browser"},
+                    ],
+                    "summary": "Discussed Punjabi songs earlier",
+                    "working": {"mediaTitle": "kangana tera ni", "playbackRate": 2, "paused": False},
+                })
+                loaded = db.chat_load()
+                self.assertEqual(len(loaded["messages"]), 2)
+                self.assertNotIn("image", loaded["messages"][0])
+                self.assertEqual(loaded["summary"], "Discussed Punjabi songs earlier")
+                self.assertEqual(loaded["working"]["playbackRate"], 2)
+                cleared = db.chat_clear()
+                self.assertEqual(cleared["messages"], [])
+                self.assertEqual(cleared["summary"], "")
+            finally:
+                db.db.close()
+            self.assertNotIn(b"kangana tera ni", path.read_bytes())
+            self.assertNotIn(b"HUGE_BASE64_BLOB", path.read_bytes())
+
+    def test_relevant_memories_prioritizes_pinned_and_keyword_matches(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db = Store(Path(folder) / "kai.sqlite", Fernet.generate_key())
+            try:
+                db.save({"kind": "Preference", "text": "User prefers concise answers", "pin": True})
+                db.save({"kind": "Note", "text": "Favorite Punjabi song is Kangana Tera Ni", "pin": False})
+                db.save({"kind": "Note", "text": "Grocery list milk bread eggs", "pin": False})
+                db.save({"kind": "Task", "text": "Completed song upload", "pin": False, "done": True})
+                res = brain.relevant_memories(db, "recommend a Punjabi song", 1600)
+                self.assertIn("User prefers concise answers", res)
+                self.assertIn("Kangana Tera Ni", res)
+                self.assertNotIn("Grocery list", res)
+                self.assertNotIn("Completed song upload", res)
+            finally:
+                db.db.close()
+
     def test_calculator_accepts_surrounding_space_and_unary_plus(self):
         self.assertEqual(brain.math_answer("  +2 + 3  "), "5")
         self.assertEqual(brain.math_answer(" 100 c to f "), "212 f")

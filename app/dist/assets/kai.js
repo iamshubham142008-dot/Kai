@@ -4,6 +4,14 @@ import {
   searchUrlFor,
   normalizeWebInput,
   planFastTask,
+  parseMediaControl,
+  formatWorkingContext,
+  summarizeDroppedTurns,
+  canRunStepsInParallel,
+  shouldUseParallelPlanner,
+  buildParallelPlanPrompt,
+  parseParallelPlan,
+  executeTaskDAG,
   shouldUseAgentPlanner,
   shouldUseIntentRouter,
   buildRoutePrompt,
@@ -45716,8 +45724,8 @@ function u4(i, e) {
 }
 function c4(i) {
   return i.filter(
-    (e) => e.role === "assistant" && e.question && !e.error && !e.proposal
-  ).slice(-6).flatMap((e) => [
+    (e) => e.role === "assistant" && e.question && !e.error && !e.proposal && typeof e.content === "string" && e.content.trim()
+  ).slice(-8).flatMap((e) => [
     { role: "user", content: e.question },
     { role: "assistant", content: e.content }
   ]);
@@ -45808,7 +45816,7 @@ function op({ value: i, onChange: e, label: n }) {
     children: L.jsx("span", {})
   });
 }
-function TaskGoals({ goals, statusText, running, onStop }) {
+function TaskGoals({ goals, statusText, running, parallel, onStop }) {
   if (!Array.isArray(goals) || !goals.length) return null;
   const doneCount = goals.filter((g) => g.status === "done").length;
   return /* @__PURE__ */ ht.createElement(
@@ -45818,7 +45826,8 @@ function TaskGoals({ goals, statusText, running, onStop }) {
       "div",
       { className: "kai-goals__head" },
       /* @__PURE__ */ ht.createElement("span", { className: "kai-goals__dot", "aria-hidden": "true" }),
-      /* @__PURE__ */ ht.createElement("strong", null, running ? "Working on task" : "Task plan"),
+      /* @__PURE__ */ ht.createElement("strong", null, running ? parallel ? "Working in parallel" : "Working on task" : "Task plan"),
+      parallel && /* @__PURE__ */ ht.createElement("span", { className: "kai-goals__badge" }, "Parallel"),
       /* @__PURE__ */ ht.createElement("small", null, statusText || `${doneCount}/${goals.length} done`),
       running && /* @__PURE__ */ ht.createElement("button", { type: "button", className: "kai-goals__stop", onClick: onStop }, "Stop")
     ),
@@ -46411,9 +46420,77 @@ function d4() {
   const webviewMapRef = ht.useRef(/* @__PURE__ */ new Map());
   const tabWaitersRef = ht.useRef(/* @__PURE__ */ new Map());
   const taskAbortRef = ht.useRef({ aborted: false });
-  const plannerReqRef = ht.useRef(null);
+  const plannerReqsRef = ht.useRef(/* @__PURE__ */ new Set());
+  const chatSummaryRef = ht.useRef("");
+  const workingRef = ht.useRef({});
+  const chatReadyRef = ht.useRef(false);
+  const chatSaveTimerRef = ht.useRef(null);
+  const messagesRef = ht.useRef([]);
+  const digestedIdsRef = ht.useRef(/* @__PURE__ */ new Set());
   const browserEngineName = () => xe.current.cfg?.browserEngine === "Edge (Bing)" ? "Edge (Bing)" : "Brave";
   const getActiveTab = () => tabsRef.current.find((t) => t.id === activeTabIdRef.current) || tabsRef.current[0] || null;
+  const updateWorking = (patch) => {
+    workingRef.current = { ...workingRef.current, ...patch, updatedAt: Date.now() };
+    scheduleChatSave();
+  };
+  const currentChatContext = () => ({
+    summary: chatSummaryRef.current || "",
+    working: formatWorkingContext(workingRef.current, tabsRef.current)
+  });
+  function stripChatImages(list) {
+    return (Array.isArray(list) ? list : []).slice(-50).map((m2) => {
+      if (!m2 || typeof m2 !== "object") return m2;
+      if (!m2.image) return m2;
+      const { image, ...rest } = m2;
+      return { ...rest, hadImage: true };
+    });
+  }
+  function scheduleChatSave(messages) {
+    if (!chatReadyRef.current) return;
+    if (chatSaveTimerRef.current) clearTimeout(chatSaveTimerRef.current);
+    chatSaveTimerRef.current = setTimeout(() => {
+      chatSaveTimerRef.current = null;
+      const payload = {
+        messages: stripChatImages(Array.isArray(messages) ? messages : messagesRef.current),
+        summary: chatSummaryRef.current || "",
+        working: workingRef.current || {}
+      };
+      vt("chatSave", payload).catch(() => {
+      });
+    }, 350);
+  }
+  async function refreshLiveMediaState(targetTab) {
+    const tab = targetTab || tabsRef.current.find((t) => t.id === activeTabIdRef.current && (siteMatchesTab("youtube", t) || siteMatchesTab("spotify", t))) || tabsRef.current.find((t) => siteMatchesTab("youtube", t) || siteMatchesTab("spotify", t)) || getActiveTab();
+    if (!tab?.wcId) return null;
+    try {
+      const st2 = await vt("inapp", { op: "media_state", wcId: tab.wcId });
+      if (st2?.ok) {
+        if (st2.hasMedia) {
+          workingRef.current = {
+            ...workingRef.current,
+            mediaTitle: st2.title || workingRef.current.mediaTitle || "",
+            mediaUrl: st2.url || workingRef.current.mediaUrl || "",
+            hasMedia: true,
+            paused: Boolean(st2.paused),
+            muted: Boolean(st2.muted),
+            playbackRate: st2.playbackRate || 1,
+            liked: st2.liked ?? workingRef.current.liked ?? null,
+            updatedAt: Date.now()
+          };
+        }
+        return { tab, state: st2 };
+      }
+    } catch {
+    }
+    return null;
+  }
+  async function pickMediaTab() {
+    const active = getActiveTab();
+    if (active?.wcId && (siteMatchesTab("youtube", active) || siteMatchesTab("spotify", active))) return active;
+    const ytOrSp = tabsRef.current.find((t) => t.wcId && (siteMatchesTab("youtube", t) || siteMatchesTab("spotify", t)));
+    if (ytOrSp) return ytOrSp;
+    return ensureInAppBrowser();
+  }
   const getActiveWebview = () => {
     const tab = getActiveTab();
     return tab ? webviewMapRef.current.get(tab.id) || null : null;
@@ -46550,7 +46627,7 @@ function d4() {
     if (image && remote && (!remote.vision || remote.textOnly?.includes(remote.model)))
       throw Error("Choose an image-capable model in AI settings for screen tasks.");
     const reqId = crypto.randomUUID();
-    plannerReqRef.current = reqId;
+    plannerReqsRef.current.add(reqId);
     try {
       return await vt(
         remote ? "cloudChat" : "chat",
@@ -46568,18 +46645,18 @@ function d4() {
         reqId
       );
     } finally {
-      if (plannerReqRef.current === reqId) plannerReqRef.current = null;
+      plannerReqsRef.current.delete(reqId);
     }
   }
-  async function summarizeCurrentPage(_taskId, abort) {
+  async function summarizeCurrentPage(_taskId, abort, targetTab = null) {
     setBrowserTaskNote("Reading current page…");
-    const tab = await ensureInAppBrowser();
+    const tab = targetTab || await ensureInAppBrowser();
     const page = await vt("inapp", { op: "read_page", wcId: tab?.wcId });
     if (abort.aborted) throw Error("Stopped");
     if (page.captcha) return { captcha: true };
     setBrowserTaskNote("Summarizing page…");
     const reqId = crypto.randomUUID();
-    plannerReqRef.current = reqId;
+    plannerReqsRef.current.add(reqId);
     let reply;
     try {
       reply = await vt(
@@ -46597,7 +46674,7 @@ ${page.text.slice(0, 3500)}`,
         reqId
       );
     } finally {
-      if (plannerReqRef.current === reqId) plannerReqRef.current = null;
+      plannerReqsRef.current.delete(reqId);
     }
     if (abort.aborted) throw Error("Stopped");
     if (i.speak && voiceOutputReady) ze.say(reply, i);
@@ -46656,9 +46733,38 @@ ${page.text.slice(0, 3500)}`,
       return { ok: true, message: "Scrolled " + step.dir + "." };
     }
     if (step.kind === "browser_media") {
-      const tab = await ensureInAppBrowser();
-      const res = await vt("inapp", { op: "media", action: step.action, wcId: tab?.wcId });
-      return { ok: Boolean(res?.ok), detail: res?.reason, message: res?.ok ? `Media: ${step.action}.` : res?.reason || "No media player found." };
+      const tab = await pickMediaTab();
+      const res = await vt("inapp", { op: "media", action: step.action, value: step.value, wcId: tab?.wcId });
+      if (res?.ok) {
+        updateWorking({
+          mediaTitle: res.title || workingRef.current.mediaTitle || "",
+          mediaUrl: res.url || tab?.url || workingRef.current.mediaUrl || "",
+          hasMedia: true,
+          ...typeof res.paused === "boolean" ? { paused: res.paused } : {},
+          ...typeof res.muted === "boolean" ? { muted: res.muted } : {},
+          ...typeof res.playbackRate === "number" ? { playbackRate: res.playbackRate } : {},
+          ...typeof res.liked === "boolean" ? { liked: res.liked } : {},
+          lastAction: `media:${step.action}`,
+          lastTarget: res.title || tab?.title || "",
+          lastError: ""
+        });
+        let msg = `Media: ${step.action}.`;
+        if (step.action === "speed" || step.action === "speed_delta") msg = `Set playback speed to **${res.playbackRate}×**${res.title ? ` on **${res.title}**` : ""}.`;
+        else if (step.action === "like") msg = res.already ? `**${res.title || "This video"}** is already liked.` : `Liked **${res.title || "this video"}** on YouTube.`;
+        else if (step.action === "unlike") msg = res.already ? `**${res.title || "This video"}** wasn’t liked.` : `Removed your like from **${res.title || "this video"}**.`;
+        else if (step.action === "dislike") msg = res.already ? `**${res.title || "This video"}** is already disliked.` : `Disliked **${res.title || "this video"}** on YouTube.`;
+        else if (step.action === "volume" || step.action === "volume_delta") msg = `Player volume set to **${res.volume}%**.`;
+        else if (step.action === "seek" || step.action === "seek_delta") {
+          const secs = Math.max(0, Math.floor(res.currentTime || 0));
+          const mm = Math.floor(secs / 60), ss = String(secs % 60).padStart(2, "0");
+          msg = `Jumped to **${mm}:${ss}**${res.title ? ` on **${res.title}**` : ""}.`;
+        } else if (step.action === "restart") msg = `Restarted **${res.title || "current media"}** from the beginning.`;
+        else if (step.action === "loop") msg = `Loop ${res.loop ? "enabled" : "disabled"}${res.title ? ` on **${res.title}**` : ""}.`;
+        else if (step.action === "captions") msg = `Captions ${res.captionsOn ? "turned on" : "turned off"}.`;
+        return { ok: true, detail: res.playbackRate && (step.action === "speed" || step.action === "speed_delta") ? `${res.playbackRate}×` : step.action, message: msg };
+      }
+      updateWorking({ lastAction: `media:${step.action}`, lastError: res?.reason || "Media control failed." });
+      return { ok: false, detail: res?.needsLogin ? "Sign in required" : res?.reason, message: res?.reason || "No media player found." };
     }
     if (step.kind === "browser_click") {
       const tab = await ensureInAppBrowser();
@@ -46692,12 +46798,24 @@ ${page.text.slice(0, 3500)}`,
       if (res?.captcha) return { ok: false, detail: "Verification required", message: res.reason };
       if (!res?.ok) {
         const reason = res?.error || res?.reason || "YouTube could not play this video.";
+        updateWorking({ lastAction: "youtube_play", lastTarget: step.query, lastError: reason });
         if (!step.newWindow) {
           const curTab = tabsRef.current.find((t) => t.wcId === targetWcId);
           if (curTab) updateTab(curTab.id, { error: reason });
         }
         return { ok: false, detail: reason, message: `YouTube reported an error while playing **${res?.title || step.query}**: ${reason}. Try **Clear cache & reload** or **Open externally** in Kai Browser.` };
       }
+      updateWorking({
+        mediaTitle: res.title || step.query,
+        mediaUrl: res.url || step.url,
+        hasMedia: true,
+        paused: !res.playing,
+        playbackRate: 1,
+        liked: null,
+        lastAction: "youtube_play",
+        lastTarget: res.title || step.query,
+        lastError: ""
+      });
       return {
         ok: true,
         detail: res.title,
@@ -46718,6 +46836,15 @@ ${page.text.slice(0, 3500)}`,
       }
       if (abort.aborted) throw Error("Stopped");
       const res = await vt("inapp", { op: "spotify_play", query: step.query, wcId: targetWcId });
+      updateWorking({
+        mediaTitle: res?.title || step.query,
+        mediaUrl: res?.url || step.url,
+        hasMedia: Boolean(res?.clicked),
+        paused: !res?.clicked,
+        lastAction: "spotify_play",
+        lastTarget: res?.title || step.query,
+        lastError: ""
+      });
       return {
         ok: true,
         detail: res?.clicked ? "Started" : "Ready",
@@ -46741,6 +46868,43 @@ ${page.text.slice(0, 3500)}`,
     try {
       sync({ content: "" });
       if (plan.kind === "sequence") {
+        if (plan.parallel && plan.steps.length >= 2) {
+          if (plan.steps.some((s) => s.kind === "browser_open" || s.kind === "new_window")) {
+            await ensureInternetPermission();
+          }
+          const dagTasks = plan.steps.map((step, idx) => ({
+            id: `s${idx + 1}`,
+            label: step.goal,
+            tool: step.kind,
+            deps: [],
+            resource: step.kind === "browser_summarize" ? "llm" : "tab-open",
+            step
+          }));
+          const dagResults = await executeTaskDAG(
+            dagTasks,
+            async (task) => {
+              if (abort.aborted) throw Error("Stopped");
+              if (task.step.kind === "browser_summarize") {
+                const sum = await summarizeCurrentPage(taskId, abort);
+                if (sum.captcha) return { ok: false, detail: "Verification required", message: "This page is showing a verification check." };
+                return { ok: true, detail: sum.title, message: sum.reply };
+              }
+              return runFastStep(task.step, taskId, abort);
+            },
+            {
+              maxConcurrency: 3,
+              maxLlmConcurrency: remote ? 3 : 1,
+              abort,
+              onUpdate: (items) => {
+                items.forEach((it, idx) => mark(idx, it.status, it.result?.detail));
+                sync({ parallel: true });
+              }
+            }
+          );
+          const msgs = dagResults.map((r2) => r2.result?.message).filter(Boolean);
+          sync({ goalRunning: false, parallel: true, content: msgs.join(" ") + ` (${elapsed()})`, engine: "browser", question: userQuestion });
+          return true;
+        }
         const messages = [];
         for (let idx = 0; idx < plan.steps.length; idx++) {
           if (abort.aborted) throw Error("Stopped");
@@ -46893,11 +47057,23 @@ ${page.text.slice(0, 3500)}`,
             res = await vt("inapp", { op: "youtube_play", query: act.query || goal, wcId: curTab?.wcId });
             history.push("youtube_play " + (res?.title || act.query));
             if (res?.ok && !res?.captcha) {
+              updateWorking({
+                mediaTitle: res.title || act.query,
+                mediaUrl: res.url || "",
+                hasMedia: true,
+                paused: !res.playing,
+                playbackRate: 1,
+                lastAction: "youtube_play",
+                lastTarget: res.title || act.query,
+                lastError: ""
+              });
               goals.forEach((g) => {
                 g.status = "done";
               });
               sync({
                 goalRunning: false,
+                engine: "browser",
+                question: rawGoal,
                 content: res.playing ? `Now playing **${res.title}** inside Kai Browser. (${elapsed()})` : `Opened **${res.title}** inside Kai Browser. Press Play if paused.`
               });
               return true;
@@ -46905,10 +47081,24 @@ ${page.text.slice(0, 3500)}`,
           } else if (act.tool === "spotify_play") {
             res = await vt("inapp", { op: "spotify_play", query: act.query || goal, wcId: curTab?.wcId });
             history.push("spotify_play " + act.query);
+            updateWorking({
+              mediaTitle: res?.title || act.query,
+              mediaUrl: res?.url || "",
+              hasMedia: Boolean(res?.clicked),
+              paused: !res?.clicked,
+              lastAction: "spotify_play",
+              lastTarget: res?.title || act.query,
+              lastError: ""
+            });
             goals.forEach((g) => {
               g.status = "done";
             });
-            sync({ goalRunning: false, content: res?.clicked ? `Started **${res.title || act.query}** in Spotify.` : res?.reason || "Opened Spotify search results." });
+            sync({
+              goalRunning: false,
+              engine: "browser",
+              question: rawGoal,
+              content: res?.clicked ? `Started **${res.title || act.query}** in Spotify.` : res?.reason || "Opened Spotify search results."
+            });
             return true;
           } else if (act.tool === "click_index") {
             res = await vt("inapp", { op: "click_index", index: Number(act.index), wcId: curTab?.wcId });
@@ -47014,6 +47204,133 @@ ${page.text.slice(0, 3500)}`,
       setBrowserTaskNote("");
       if (screenTaskStarted) await vt("taskEnd").catch(() => {
       });
+    }
+  }
+  async function runParallelPlan(rawGoal, fi, taskId) {
+    const abort = taskAbortRef.current = { aborted: false };
+    const maxLlm = remote ? 3 : 1;
+    const t0 = performance.now();
+    const elapsed = () => ((performance.now() - t0) / 1e3).toFixed(1) + "s";
+    try {
+      const planRaw = await callPlanner(
+        buildParallelPlanPrompt(rawGoal, {
+          working: workingRef.current,
+          summary: chatSummaryRef.current,
+          tabs: tabsRef.current,
+          defaultEngine: browserEngineName(),
+          maxParallel: maxLlm
+        }),
+        null,
+        taskId,
+        "parallel"
+      );
+      if (abort.aborted) throw Error("Stopped");
+      const parsed = parseParallelPlan(planRaw, browserEngineName());
+      if (!parsed.parallel || parsed.tasks.length < 2) return false;
+      if (parsed.tasks.some((t) => t.tool === "open_tab" || t.tool === "search")) {
+        await ensureInternetPermission();
+      }
+      let goals = parsed.tasks.map((t) => ({ text: t.label, status: "pending" }));
+      const sync = (extra = {}) => fi({ goals: goals.map((g) => ({ ...g })), parallel: true, goalRunning: !abort.aborted && goals.some((g) => g.status === "pending" || g.status === "active"), ...extra });
+      sync({ content: "" });
+      setBrowserTaskNote(`Running ${parsed.tasks.length} tasks in parallel…`);
+      const askSubModel = async (promptText) => {
+        const reqId = crypto.randomUUID();
+        plannerReqsRef.current.add(reqId);
+        try {
+          return await vt(
+            remote ? "cloudChat" : "chat",
+            {
+              text: promptText,
+              history: [],
+              context: currentChatContext(),
+              model: remote?.model || Je,
+              provider: services.active
+            },
+            reqId
+          );
+        } finally {
+          plannerReqsRef.current.delete(reqId);
+        }
+      };
+      const dagResults = await executeTaskDAG(
+        parsed.tasks,
+        async (task, depOutputs) => {
+          if (abort.aborted) throw Error("Stopped");
+          if (task.tool === "vitals") {
+            const s = await vt("stats");
+            const txt = `CPU ${s.cpu}% · RAM ${s.ram}% · Disk ${s.disk}% used` + (c.battery != null ? ` · Battery ${c.battery}%${c.charging ? " (charging)" : ""}` : "");
+            return { ok: true, detail: `CPU ${s.cpu}%`, message: txt };
+          }
+          if (task.tool === "weather") {
+            if (!et?.data?.current) return { ok: false, detail: "No city set", message: "No weather location configured yet. Set a city in the Weather card." };
+            const cur = et.data.current;
+            const txt = `${et.place?.name || "Current location"}: ${Ue(cur.temperature_2m)}, ${sp(cur.weather_code)}, humidity ${cur.relative_humidity_2m}%, wind ${cur.wind_speed_10m} km/h.`;
+            return { ok: true, detail: Ue(cur.temperature_2m), message: txt };
+          }
+          if (task.tool === "memory_search") {
+            const notes = await vt("contextNotes", { query: task.query || rawGoal });
+            return { ok: true, detail: notes ? "Found" : "None", message: notes || "No matching saved notes found." };
+          }
+          if (task.tool === "open_tab" || task.tool === "search") {
+            await ensureInAppBrowser(task.url, { newTab: true });
+            const lbl = task.tool === "search" ? `${task.engine} search for "${task.query}"` : task.url;
+            return { ok: true, detail: "Opened", message: `Opened **${lbl}** in a new tab.` };
+          }
+          if (task.tool === "summarize_tab") {
+            const tab = task.site ? tabsRef.current.find((t) => siteMatchesTab(task.site, t)) : getActiveTab();
+            if (!tab?.wcId) return { ok: false, detail: "Tab not open", message: `${task.site || "Target tab"} isn’t open in Kai Browser.` };
+            const sum = await summarizeCurrentPage(taskId, abort, tab);
+            if (sum.captcha) return { ok: false, detail: "Verification required", message: "Verification check detected on this tab." };
+            return { ok: true, detail: sum.title, message: sum.reply };
+          }
+          if (task.tool === "ask") {
+            const reply = await askSubModel(task.prompt);
+            return { ok: true, detail: "Done", message: reply };
+          }
+          if (task.tool === "synthesize") {
+            const joined = Object.entries(depOutputs).map(([id, res]) => `[${id}] ${res?.message || "(no result)"}`).join("\n\n");
+            const reply = await askSubModel(
+              `Combine the completed subtask results below into one clear, concise response to: ${JSON.stringify(rawGoal)}
+Instruction: ${task.prompt}
+
+Subtask results:
+${joined}`
+            );
+            return { ok: true, detail: "Combined", message: reply };
+          }
+          return { ok: false, message: "Unsupported subtask." };
+        },
+        {
+          maxConcurrency: 3,
+          maxLlmConcurrency: maxLlm,
+          abort,
+          onUpdate: (items) => {
+            goals = items.map((it) => ({
+              text: it.label,
+              status: it.status,
+              detail: it.result?.detail
+            }));
+            sync();
+          }
+        }
+      );
+      const synth = dagResults.find((r2) => r2.task.tool === "synthesize" && r2.status === "done" && r2.result?.message);
+      const finalText = synth ? synth.result.message : dagResults.filter((r2) => r2.result?.message).map((r2) => `**${r2.task.label}:** ${r2.result.message}`).join("\n\n");
+      sync({
+        goalRunning: false,
+        parallel: true,
+        content: (finalText || "Finished parallel tasks.") + ` (${elapsed()})`,
+        engine: "browser",
+        source: remote?.name || "Local",
+        question: rawGoal
+      });
+      return true;
+    } catch (err) {
+      if (String(err?.message || "").includes("Stopped") || String(err?.message || "").includes("Cancelled")) throw err;
+      return false;
+    } finally {
+      setBrowserTaskNote("");
     }
   }
   const [mailDraft, setMailDraft] = ht.useState(null);
@@ -47137,19 +47454,49 @@ ${page.text.slice(0, 3500)}`,
     }
   }
   async function li() {
-    const [I, providers] = await Promise.all([
+    const [I, providers, savedChat] = await Promise.all([
       vt("init"),
       vt("providers").catch((err) => {
         Ht(err);
         return { active: "unavailable", providers: [], unavailable: true };
-      })
+      }),
+      vt("chatLoad").catch(() => null)
     ]);
     setServices(providers);
     setLoaded(true);
+    if (savedChat && typeof savedChat === "object" && !chatReadyRef.current) {
+      chatSummaryRef.current = typeof savedChat.summary === "string" ? savedChat.summary : "";
+      workingRef.current = savedChat.working && typeof savedChat.working === "object" ? savedChat.working : {};
+      if (Array.isArray(savedChat.messages) && savedChat.messages.length) {
+        oe(savedChat.messages);
+        for (const m2 of savedChat.messages) {
+          if (m2?.id) digestedIdsRef.current.add(m2.id);
+        }
+      }
+      chatReadyRef.current = true;
+    } else if (!chatReadyRef.current) {
+      chatReadyRef.current = true;
+    }
     voiceCatalogRequest.current++;
     setVoiceCatalog(I.voiceStatus || null);
     r(I), e(I.config), V(I.forecast), await ca(), await verifyInitial(I, providers), await fa();
   }
+  ht.useEffect(() => {
+    messagesRef.current = pe;
+    if (!chatReadyRef.current || Q) return;
+    const valid = pe.filter((m2) => m2.role === "assistant" && m2.question && !m2.error && !m2.proposal && typeof m2.content === "string" && m2.content.trim());
+    if (valid.length > 8) {
+      const older = valid.slice(0, valid.length - 8).filter((m2) => {
+        const key = m2.id || m2.question;
+        return !digestedIdsRef.current.has(key);
+      });
+      if (older.length) {
+        chatSummaryRef.current = summarizeDroppedTurns(older, chatSummaryRef.current);
+        for (const m2 of older) digestedIdsRef.current.add(m2.id || m2.question);
+      }
+    }
+    scheduleChatSave(pe);
+  }, [pe, Q]);
   async function fa({ media = true } = {}) {
     if (f(await vt("stats")), media && navigator.platform.startsWith("Win"))
       try {
@@ -47197,7 +47544,8 @@ ${page.text.slice(0, 3500)}`,
   const hnCancel = (id) => Ve(() => vt("cancel", {}, id));
   function Ki() {
     taskAbortRef.current.aborted = true;
-    if (plannerReqRef.current) hnCancel(plannerReqRef.current);
+    for (const rid of [...plannerReqsRef.current]) hnCancel(rid);
+    plannerReqsRef.current.clear();
     setBrowserTaskNote("");
     vt("taskEnd").catch(() => {
     });
@@ -47489,7 +47837,7 @@ ${page.text.slice(0, 3500)}`,
     scrollLocked.current = false;
     xe.current.sending = true;
     let modelCall = false;
-    const rt = H ? void 0 : It ? { kind: "write", text: I.trim() } : wy(_e), pn = u4(_e, !!H), Qt = pn ? [] : c4(pe.filter((turn) => turn.engine === engine || turn.engine === "browser")), Jt = H;
+    const rt = H ? void 0 : It ? { kind: "write", text: I.trim() } : wy(_e), pn = u4(_e, !!H), Qt = pn ? [] : c4(pe), Jt = H;
     d("Home"), v(""), te(""), J(""), me(De), ze.stopSpeech(), oe((Dn) => [
       ...Dn.slice(-49),
       { role: "user", content: _e, image: Jt, localKey: De + "-u" },
@@ -47536,28 +47884,39 @@ ${page.text.slice(0, 3500)}`,
         return;
       }
       if (!Jt && !pn && i.inAppBrowser !== false) {
+        if (tabsRef.current.length && /\b(?:this|that|it|video|song|track|speed|\d+(?:\.\d+)?x|faster|slower|like|unlike|dislike|pause|resume|mute|unmute|skip|rewind|restart|captions|loop|volume)\b/i.test(_e)) {
+          await refreshLiveMediaState();
+        }
         const fastPlan = planFastTask(_e, {
           browserOpen,
           defaultEngine: browserEngineName(),
-          tabs: tabsRef.current
+          tabs: tabsRef.current,
+          working: workingRef.current
         });
         if (fastPlan) {
           modelCall = fastPlan.kind === "browser_summarize";
           const handled = await runFastTask(fastPlan, fi, De, _e);
           if (handled) return;
         }
+        if (services.active !== "unavailable" && shouldUseParallelPlanner(_e)) {
+          modelCall = true;
+          const handledParallel = await runParallelPlan(_e, fi, De);
+          if (handledParallel) return;
+        }
         if (shouldUseAgentPlanner(_e)) {
           modelCall = true;
           const handled = await runAgentTask(_e, fi, De);
           if (handled) return;
         }
-        if (services.active !== "unavailable" && shouldUseIntentRouter(_e, { hasHistory: Qt.length > 0 })) {
+        if (services.active !== "unavailable" && shouldUseIntentRouter(_e, { hasHistory: Qt.length > 0 || Boolean(workingRef.current?.mediaTitle) })) {
           modelCall = true;
           const routeRaw = await callPlanner(
             buildRoutePrompt(_e, {
               history: Qt,
               tabs: tabsRef.current,
-              defaultEngine: browserEngineName()
+              defaultEngine: browserEngineName(),
+              working: workingRef.current,
+              summary: chatSummaryRef.current
             }),
             null,
             De,
@@ -47566,7 +47925,7 @@ ${page.text.slice(0, 3500)}`,
           if (xe.current.cancelled === De) throw Error("Stopped");
           const routed = parseRouterResult(routeRaw, browserEngineName());
           if (routed.route === "actions" && routed.steps.length) {
-            const planObj = routed.steps.length === 1 && routed.steps[0].kind === "browser_summarize" ? { kind: "browser_summarize", goals: ["Read current page in Kai Browser", "Summarize key points"] } : { kind: "sequence", steps: routed.steps, goals: routed.goals };
+            const planObj = routed.steps.length === 1 && routed.steps[0].kind === "browser_summarize" ? { kind: "browser_summarize", goals: ["Read current page in Kai Browser", "Summarize key points"] } : { kind: "sequence", steps: routed.steps, parallel: canRunStepsInParallel(routed.steps), goals: routed.goals };
             modelCall = planObj.kind === "browser_summarize";
             const handled = await runFastTask(planObj, fi, De, _e);
             if (handled) return;
@@ -47635,6 +47994,7 @@ Playing media: ${Boolean(page?.playing)}`;
         {
           text: chatText,
           history: Qt,
+          context: pn ? void 0 : currentChatContext(),
           image: Jt,
           model: remote?.model || Je,
           provider: services.active,
@@ -48083,6 +48443,7 @@ Playing media: ${Boolean(page?.playing)}`;
                 I.goals && /* @__PURE__ */ ht.createElement(TaskGoals, {
                   goals: I.goals,
                   running: Boolean(I.goalRunning),
+                  parallel: Boolean(I.parallel),
                   onStop: Ki
                 }),
                 I.setup && L.jsxs("button", {
@@ -48261,7 +48622,7 @@ Playing media: ${Boolean(page?.playing)}`;
                 Dt("browserEngine", ["Brave", "Edge (Bing)"], "Brave")
               ),
               at("Temperature", Dt("unit", ["°C", "°F"])),
-              /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "About Kai", /* @__PURE__ */ ht.createElement("small", null, "Desktop companion")), /* @__PURE__ */ ht.createElement("small", null, "Version 1.3.4")),
+              /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "About Kai", /* @__PURE__ */ ht.createElement("small", null, "Desktop companion")), /* @__PURE__ */ ht.createElement("small", null, "Version 1.3.5")),
               L.jsx("h3", { children: "Application paths" }),
               L.jsx("p", {
                 children: "Override automatic detection for an installed app."
@@ -48746,6 +49107,11 @@ Playing media: ${Boolean(page?.playing)}`;
                 "desktopControl",
                 "Screen task control",
                 "Optional: lets Kai click and type on external windows during a confirmed task. Press Esc anytime to abort."
+              ),
+              St(
+                "cloudMemory",
+                "Share saved notes with cloud AI",
+                "Optional: send pinned and matching local notes from Memory with cloud chats. Off by default."
               ),
               /* @__PURE__ */ ht.createElement("p", null, "Cloud AI is managed separately in AI models. Selecting a cloud provider sends it the messages you submit and recent replies for that model."),
               L.jsx("p", {
@@ -49329,6 +49695,15 @@ Playing media: ${Boolean(page?.playing)}`;
             type: "button",
             onClick: () => {
               Ki();
+              if (chatSaveTimerRef.current) {
+                clearTimeout(chatSaveTimerRef.current);
+                chatSaveTimerRef.current = null;
+              }
+              chatSummaryRef.current = "";
+              workingRef.current = {};
+              digestedIdsRef.current.clear();
+              vt("chatClear").catch(() => {
+              });
               oe([]);
               pt(false);
               te("");

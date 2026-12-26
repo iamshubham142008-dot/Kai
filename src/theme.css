@@ -2656,6 +2656,7 @@ kbd { font-family: "JetBrains Mono Variable", monospace; font-size: 10.5px; line
 .kai-goals { margin-top: 10px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line-hi); background: rgba(46, 22, 36, 0.72); box-shadow: var(--spec); display: grid; gap: 9px; }
 .kai-goals__head { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .kai-goals__head strong { color: var(--ink); font-size: 12px; font-weight: 600; }
+.kai-goals__badge { padding: 1px 7px; border-radius: 999px; font-family: "JetBrains Mono Variable", monospace; font-size: 9.5px; font-weight: 600; letter-spacing: 0.03em; color: var(--aqua); background: rgba(94, 234, 212, 0.14); border: 1px solid rgba(94, 234, 212, 0.35); }
 .kai-goals__head small { margin-left: auto; font-family: "JetBrains Mono Variable", monospace; font-size: 10.5px; }
 .kai-goals__dot { width: 7px; height: 7px; border-radius: 50%; background: var(--aqua); box-shadow: 0 0 8px var(--aqua); flex: none; }
 .kai-goals.is-running .kai-goals__dot, .kai-browser__agent .kai-goals__dot { animation: bloomRadar 1.3s ease-out infinite; }
@@ -3034,6 +3035,7 @@ select option { background: var(--panel-solid); color: var(--ink); }
 }
 .app.light .kai-browser__tabs { background: #f3e9ed; }
 .app.light .kai-goals { background: rgba(255, 255, 255, 0.9); }
+.app.light .kai-goals__badge { color: #0f766e; background: rgba(15, 118, 110, 0.1); border-color: rgba(15, 118, 110, 0.3); }
 .app.light .kai-goals__stop, .app.light .kai-browser__agent button, .app.light .kai-browser__error button { color: #991b1b; }
 .app.light .kai-goals__list li.is-error { color: #991b1b; }
 .app.light .kai-browser__error { color: #991b1b; }

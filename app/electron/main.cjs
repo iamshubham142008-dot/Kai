@@ -352,6 +352,14 @@ const connections = require("./connections.cjs").createConnections({
   cloud: require("./cloud.cjs"),
   post,
   confirm,
+  getContextNotes: async (query) => {
+    if (!config.cloudMemory) return "";
+    try {
+      return await rpc("contextNotes", { query: String(query || "").slice(0, 600) });
+    } catch {
+      return "";
+    }
+  },
 });
 const providerOps = new Set([
   "providers",
@@ -367,6 +375,10 @@ const backend = new Set([
   "rows",
   "save",
   "delete",
+  "chatLoad",
+  "chatSave",
+  "chatClear",
+  "contextNotes",
   "verify",
   "probe",
   "chat",

@@ -95,6 +95,14 @@ async def main():
             db.restore(p["rows"])
         elif op == "delete":
             db.delete(p["id"])
+        elif op == "chatLoad":
+            return db.chat_load()
+        elif op == "chatSave":
+            return db.chat_save(p)
+        elif op == "chatClear":
+            return db.chat_clear()
+        elif op == "contextNotes":
+            return brain.relevant_memories(db, str(p.get("query") or ""), 1600)
         elif op == "stats":
             return await asyncio.to_thread(devices.stats, folder)
         elif op == "math":

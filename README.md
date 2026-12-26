@@ -2,7 +2,7 @@
 
 **A Windows desktop companion for local AI, notes, reminders and voice.** Ask a question using Ollama on your PC or connect your own cloud provider. The built-in calculator, conversions, notes and timers work without an AI model.
 
-[Download update 1.3.4](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.3.4/Kai-1.3.4-Update.zip) · [Release notes (v1.3.4)](https://github.com/iamshubham142008-dot/Kai/releases/tag/v1.3.4) · [Full installer (v1.2.0)](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.2.0/Kai-1.2.0-Windows-x64.zip) · [Watch the walkthrough](media/walkthrough.mp4) · [User guide](docs/User-Guide.md)
+[Download update 1.3.5](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.3.5/Kai-1.3.5-Update.zip) · [Release notes (v1.3.5)](https://github.com/iamshubham142008-dot/Kai/releases/tag/v1.3.5) · [Full installer (v1.2.0)](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.2.0/Kai-1.2.0-Windows-x64.zip) · [Watch the walkthrough](media/walkthrough.mp4) · [User guide](docs/User-Guide.md)
 
 ![Kai 1.3.2 Velvet Plum Bloom home screen with the transparent lotus companion, workspace cards, workflow shortcuts, voice waveform and glowing composer](media/home.png)
 
@@ -27,7 +27,15 @@ Expand-Archive -LiteralPath $zip -DestinationPath $dir
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir 'Install.ps1')
 ```
 
-**Upgrading to 1.3.4**. Quit Kai from the tray, extract the [update ZIP](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.3.4/Kai-1.3.4-Update.zip), and run `Install-Kai.ps1` in PowerShell. The updater verifies the files and backs up the previous app.
+**Upgrading to 1.3.5**. Quit Kai from the tray, extract the [update ZIP](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.3.5/Kai-1.3.5-Update.zip), and run `Install-Kai.ps1` in PowerShell. The updater verifies the files and backs up the previous app.
+
+## What’s new in Kai 1.3.5
+
+- **3-layer memory & encrypted chat persistence** — persists chat history, rolling summary, and live working state in encrypted `kai.sqlite` (stripping raw image blobs); expands active context to **8 exchanges (16 messages)** at up to **1,200 chars** each (`12 × 1,000` on low-RAM local Ollama); preserves history across model switches; fixes missing `question` metadata in `runAgentTask` playback returns; folds older turns into a deterministic rolling summary; and adds an opt-in **Settings → Privacy → Share saved notes with cloud AI** toggle (`cloudMemory`, off by default) fetching pinned + keyword-matched notes strictly from the main process.
+- **Context-aware media & YouTube controls (0 ms fast-path)** — fixes `"play this video in 2x"` so it changes `playbackRate` instead of searching YouTube, splits `"play <song> at 2x"` into `[youtube_play, browser_media:speed]`, and adds speed (`0.25×`–`4×`, `double`, `half`, `normal`, `faster`, `slower`), seek/skip/rewind/restart, volume (active media tab only), captions, loop, previous/next, exit fullscreen, and idempotent YouTube `like`/`dislike`/`unlike`.
+- **NVIDIA NIM JSON fallback** — retries task/router requests once without `response_format: { type: "json_object" }` when a model returns HTTP 400/422 (remembering unsupported models for the session) and includes the HTTP status code without leaking upstream error bodies or credentials.
+- **Selective parallel task execution (DAG scheduler)** — keeps simple tasks 0 ms / single-call, opens independent multi-tab requests concurrently, and splits complex multi-part requests into a cycle-free dependency graph capped at **3 parallel tasks / 3 cloud LLM calls / 1 local Ollama LLM call**, with a live **Parallel** badge and full Stop/Esc cancellation.
+- `Install-Kai.ps1` accepts upgrading from `1.0.x` through `1.3.4`.
 
 ## What’s new in Kai 1.3.3
 

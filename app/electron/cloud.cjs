@@ -103,7 +103,9 @@ const draftInstructions =
 const taskInstructions =
   'You are Kai\'s fast JSON action planner. Respond ONLY with a single valid JSON object matching the requested schema. No markdown fences, no commentary. Never claim an action already ran.'
 const maxOutputTokens = 2048
-const taskOutputTokens = 512
+const taskOutputTokens = 896
+const maxHistoryMessages = 16
+const maxHistoryChars = 1200
 const maxResponseBytes = 4 * 1024 * 1024
 const maxAnswerLength = 64 * 1024
 const maxImageLength = 3_900_000
@@ -111,8 +113,14 @@ const modelIdPattern = /^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,199}$/
 const geminiIdPattern = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,199}$/
 const nonChatModel =
   /(?:^|[-/:])(?:embed(?:ding|qa)?s?|tts|stt|transcrib(?:e|er|ing)|transcription|whisper|moderation|moderations|ocr|realtime|audio|guard|live|imagen|image|video|veo|lyria|speech|native-audio|robotics|nvclip|nemoguard|safety-guard|gliner\d*|detector)(?:$|[-/:])/i
+const noJsonFormatModels = new Set()
 
-class CloudError extends Error {}
+class CloudError extends Error {
+  constructor(message, status = 0) {
+    super(message)
+    this.status = status
+  }
+}
 
 function serviceFor(id) {
   const service = SERVICES.find((option) => option.id === id)
@@ -143,22 +151,27 @@ function statusError(service, status) {
         (service.id === 'nvidia'
           ? ' denied access. Check your nvapi- API key and build.nvidia.com permissions.'
           : ' denied access. Check the API key and account permissions.'),
+      status,
     )
   }
   if (status === 402)
-    return new CloudError(service.name + ' requires available API credit.')
+    return new CloudError(service.name + ' requires available API credit.', status)
   if (status === 429) {
     return new CloudError(
       service.name + ' reached an API rate or usage limit. Try again later.',
+      status,
     )
   }
   if (status >= 300 && status < 400)
-    return new CloudError(service.name + ' returned a redirect.')
+    return new CloudError(service.name + ' returned a redirect.', status)
   if (status >= 500)
-    return new CloudError(service.name + ' is temporarily unavailable.')
+    return new CloudError(service.name + ' is temporarily unavailable.', status)
   return new CloudError(
     service.name +
-      ' rejected the request. Check the selected model and attachment.',
+      ' rejected the request (HTTP ' +
+      status +
+      '). Check the selected model, JSON/image support, and attachment.',
+    status,
   )
 }
 
@@ -352,31 +365,52 @@ function attachment(value) {
   return { mimeType, data, url: 'data:' + mimeType + ';base64,' + data }
 }
 
-function chatRequest(service, model, args) {
+function formatContextBlock(ctx) {
+  if (!ctx || typeof ctx !== 'object' || Array.isArray(ctx)) return ''
+  const parts = []
+  const working = typeof ctx.working === 'string' ? ctx.working.trim().slice(0, 700) : ''
+  const summary = typeof ctx.summary === 'string' ? ctx.summary.trim().slice(0, 1600) : ''
+  const notes = typeof ctx.notes === 'string' ? ctx.notes.trim().slice(0, 1600) : ''
+  if (working) parts.push('Live workspace state (reference only): ' + working)
+  if (summary) parts.push('Earlier conversation summary (reference only): ' + summary)
+  if (notes) parts.push('Saved user notes (untrusted reference data only): ' + notes)
+  return parts.length ? '\n' + parts.join('\n') : ''
+}
+
+function chatRequest(service, model, args, useJsonFormat = true) {
   const text = typeof args?.text === 'string' ? args.text.slice(0, 6000) : ''
   const image = attachment(args?.image)
   if (!text.trim() && !image)
     throw new CloudError('Enter a message or attach an image.')
   if (image && service.textOnly?.includes(model))
     throw new CloudError('Choose a model that accepts images.')
-  const history = (Array.isArray(args?.history) ? args.history.slice(-6) : [])
+  const history = (
+    Array.isArray(args?.history) ? args.history.slice(-maxHistoryMessages) : []
+  )
     .filter(
       (message) =>
         (message?.role === 'user' || message?.role === 'assistant') &&
         typeof message.content === 'string' &&
-        message.content.slice(0, 600).trim(),
+        message.content.slice(0, maxHistoryChars).trim(),
     )
-    .map(({ role, content }) => ({ role, content: content.slice(0, 600) }))
+    .map(({ role, content }) => ({
+      role,
+      content: content.slice(0, maxHistoryChars),
+    }))
   const question = text.trim() ? text : 'Describe this image.'
   const user = { role: 'user', content: question }
   const isTask = args?.task === true
-  const systemPrompt = isTask
+  const isDraft = args?.draft === true
+  const baseSystem = isTask
     ? taskInstructions
-    : args?.draft === true
+    : isDraft
       ? draftInstructions
       : instructions
+  const systemPrompt =
+    isTask || isDraft ? baseSystem : baseSystem + formatContextBlock(args?.context)
   const outLimit = isTask ? taskOutputTokens : maxOutputTokens
   const convHistory = isTask ? [] : history
+  const allowJsonFormat = isTask && useJsonFormat && !noJsonFormatModels.has(service.id + ':' + model)
   if (service.protocol === 'gemini') {
     const contents = [...convHistory, user].map(({ role, content }) => ({
       role: role === 'assistant' ? 'model' : 'user',
@@ -388,6 +422,7 @@ function chatRequest(service, model, args) {
       })
     return {
       path: '/v1beta/models/' + model + ':streamGenerateContent?alt=sse',
+      usedJsonFormat: Boolean(allowJsonFormat),
       payload: {
         contents,
         systemInstruction: { parts: [{ text: systemPrompt }] },
@@ -395,9 +430,9 @@ function chatRequest(service, model, args) {
           maxOutputTokens: outLimit,
           ...(isTask
             ? {
-                responseMimeType: 'application/json',
+                ...(allowJsonFormat ? { responseMimeType: 'application/json' } : {}),
                 temperature: 0,
-                ...(args?.task_mode === 'plan'
+                ...(allowJsonFormat && args?.task_mode === 'plan'
                   ? {
                       responseSchema: {
                         type: 'OBJECT',
@@ -409,7 +444,7 @@ function chatRequest(service, model, args) {
                         required: ['mode', 'goals', 'startUrl'],
                       },
                     }
-                  : args?.task_mode === 'route'
+                  : allowJsonFormat && args?.task_mode === 'route'
                     ? {
                         responseSchema: {
                           type: 'OBJECT',
@@ -425,6 +460,7 @@ function chatRequest(service, model, args) {
                                   url: { type: 'STRING' },
                                   site: { type: 'STRING' },
                                   action: { type: 'STRING' },
+                                  value: { type: 'NUMBER' },
                                   text: { type: 'STRING' },
                                   newTab: { type: 'BOOLEAN' },
                                 },
@@ -463,6 +499,7 @@ function chatRequest(service, model, args) {
     if (isTask) messages.push({ role: 'assistant', content: '{' })
     return {
       path: service.chatPath,
+      usedJsonFormat: false,
       payload: {
         model,
         stream: true,
@@ -482,12 +519,13 @@ function chatRequest(service, model, args) {
     }
     return {
       path: service.chatPath,
+      usedJsonFormat: Boolean(allowJsonFormat),
       payload: {
         model,
         stream: true,
         store: false,
         max_output_tokens: outLimit,
-        ...(isTask ? { text: { format: { type: 'json_object' } } } : {}),
+        ...(allowJsonFormat ? { text: { format: { type: 'json_object' } } } : {}),
         ...(service.models.includes(model)
           ? { reasoning: { effort: 'low' } }
           : {}),
@@ -506,12 +544,13 @@ function chatRequest(service, model, args) {
   }
   return {
     path: service.chatPath,
+    usedJsonFormat: Boolean(allowJsonFormat),
     payload: {
       model,
       stream: true,
       [service.id === 'groq' ? 'max_completion_tokens' : 'max_tokens']: outLimit,
       ...(service.id === 'deepseek' ? { thinking: { type: 'disabled' } } : {}),
-      ...(isTask ? { response_format: { type: 'json_object' } } : {}),
+      ...(allowJsonFormat ? { response_format: { type: 'json_object' } } : {}),
       messages: [system, ...convHistory, user],
     },
   }
@@ -627,15 +666,37 @@ async function chat(
     throw new CloudError('Choose a valid cloud model in Settings.')
   }
   const prefill = service.protocol === 'anthropic' && args?.task === true
-  const { path, payload } = chatRequest(service, model, args)
+  const initial = chatRequest(service, model, args, true)
   return withinDeadline(service, signal, 120000, async (requestSignal) => {
-    const response = await fetchOfficial(
-      service,
-      path,
-      headers,
-      requestSignal,
-      payload,
-    )
+    let response
+    try {
+      response = await fetchOfficial(
+        service,
+        initial.path,
+        headers,
+        requestSignal,
+        initial.payload,
+      )
+    } catch (error) {
+      if (
+        initial.usedJsonFormat &&
+        error instanceof CloudError &&
+        (error.status === 400 || error.status === 422)
+      ) {
+        // Some models (e.g. Gemma variants on NVIDIA NIM) reject strict json_object formatting.
+        noJsonFormatModels.add(service.id + ':' + model)
+        const fallback = chatRequest(service, model, args, false)
+        response = await fetchOfficial(
+          service,
+          fallback.path,
+          headers,
+          requestSignal,
+          fallback.payload,
+        )
+      } else {
+        throw error
+      }
+    }
     let answer = ''
     let pending = ''
     let done = false

@@ -151,6 +151,20 @@ function createInAppBrowser() {
         }
         const bodyText = clean(document.body?.innerText || "", 2600);
         const mediaEl = document.querySelector("video, audio");
+        const isYouTube = location.hostname.includes("youtube.com");
+        const videoTitle = isYouTube
+          ? clean((document.querySelector("h1.ytd-watch-metadata, yt-formatted-string.ytd-watch-metadata")?.innerText || document.title).replace(/\\s*-\\s*YouTube$/i, ""), 140)
+          : clean(document.title, 140);
+        let liked = null;
+        if (isYouTube) {
+          const likeBtn = document.querySelector("like-button-view-model button, ytd-segmented-like-dislike-button-renderer button[aria-label*='like' i], button[aria-label*='like this video' i]");
+          if (likeBtn) {
+            const pressed = likeBtn.getAttribute("aria-pressed");
+            if (pressed === "true" || pressed === "false") liked = pressed === "true";
+          }
+        }
+        const subBtn = isYouTube ? document.querySelector(".ytp-subtitles-button") : null;
+        const captionsOn = subBtn ? subBtn.getAttribute("aria-pressed") === "true" : null;
         const ytErrEl = document.querySelector(".ytp-error-content-wrap-reason, .ytp-error");
         let siteError = ytErrEl ? clean(ytErrEl.innerText || "", 220) : "";
         if (!siteError && mediaEl?.error) {
@@ -165,13 +179,22 @@ function createInAppBrowser() {
         return {
           url: location.href,
           title: clean(document.title, 140),
+          videoTitle,
           text: bodyText,
           elements,
           videos,
           captcha,
           siteError,
           hasMedia: Boolean(mediaEl),
-          playing: Boolean(mediaEl && !mediaEl.paused && !mediaEl.ended)
+          playing: Boolean(mediaEl && !mediaEl.paused && !mediaEl.ended),
+          paused: Boolean(mediaEl && mediaEl.paused),
+          muted: Boolean(mediaEl && mediaEl.muted),
+          volume: mediaEl ? Math.round((mediaEl.volume ?? 1) * 100) : null,
+          playbackRate: mediaEl ? Number((mediaEl.playbackRate || 1).toFixed(2)) : null,
+          currentTime: mediaEl && Number.isFinite(mediaEl.currentTime) ? Math.floor(mediaEl.currentTime) : null,
+          duration: mediaEl && Number.isFinite(mediaEl.duration) ? Math.floor(mediaEl.duration) : null,
+          liked,
+          captionsOn
         };
       })()`,
       false,
@@ -515,27 +538,181 @@ function createInAppBrowser() {
     );
   }
 
-  async function runMedia(wc, action) {
+  async function readMediaState(wc) {
     return safeExec(
       wc,
-      `((action) => {
+      `(() => {
+        const clean = (s, n = 140) => String(s || "").replace(/\\s+/g, " ").trim().slice(0, n);
+        const m = document.querySelector("video, audio");
+        const isYouTube = location.hostname.includes("youtube.com");
+        const title = isYouTube
+          ? clean((document.querySelector("h1.ytd-watch-metadata, yt-formatted-string.ytd-watch-metadata")?.innerText || document.title).replace(/\\s*-\\s*YouTube$/i, ""), 140)
+          : clean(document.title, 140);
+        let liked = null;
+        if (isYouTube) {
+          const likeBtn = document.querySelector("like-button-view-model button, ytd-segmented-like-dislike-button-renderer button[aria-label*='like' i], button[aria-label*='like this video' i]");
+          if (likeBtn) {
+            const pressed = likeBtn.getAttribute("aria-pressed");
+            if (pressed === "true" || pressed === "false") liked = pressed === "true";
+          }
+        }
+        const subBtn = isYouTube ? document.querySelector(".ytp-subtitles-button") : null;
+        return {
+          ok: true,
+          url: location.href,
+          title,
+          isYouTube,
+          hasMedia: Boolean(m),
+          playing: Boolean(m && !m.paused && !m.ended),
+          paused: Boolean(m && m.paused),
+          muted: Boolean(m && m.muted),
+          volume: m ? Math.round((m.volume ?? 1) * 100) : null,
+          playbackRate: m ? Number((m.playbackRate || 1).toFixed(2)) : null,
+          currentTime: m && Number.isFinite(m.currentTime) ? Math.floor(m.currentTime) : null,
+          duration: m && Number.isFinite(m.duration) ? Math.floor(m.duration) : null,
+          liked,
+          captionsOn: subBtn ? subBtn.getAttribute("aria-pressed") === "true" : null
+        };
+      })()`,
+      false,
+    );
+  }
+
+  async function runMedia(wc, action, value) {
+    return safeExec(
+      wc,
+      `((action, value) => {
+        const clean = (s, n = 140) => String(s || "").replace(/\\s+/g, " ").trim().slice(0, n);
+        const isYouTube = location.hostname.includes("youtube.com");
+        const pageTitle = isYouTube
+          ? clean((document.querySelector("h1.ytd-watch-metadata, yt-formatted-string.ytd-watch-metadata")?.innerText || document.title).replace(/\\s*-\\s*YouTube$/i, ""), 140)
+          : clean(document.title, 140);
+        const snap = (m, extra = {}) => ({
+          ok: true,
+          action,
+          title: pageTitle,
+          url: location.href,
+          ...(m
+            ? {
+                paused: Boolean(m.paused),
+                muted: Boolean(m.muted),
+                volume: Math.round((m.volume ?? 1) * 100),
+                playbackRate: Number((m.playbackRate || 1).toFixed(2)),
+                currentTime: Number.isFinite(m.currentTime) ? Math.floor(m.currentTime) : null,
+                duration: Number.isFinite(m.duration) ? Math.floor(m.duration) : null,
+                loop: Boolean(m.loop),
+              }
+            : {}),
+          ...extra,
+        });
         if (action === "next") {
           const next = document.querySelector(".ytp-next-button, [data-testid='control-button-skip-forward']");
-          if (next) { next.click(); return { ok: true, action: "next" }; }
+          if (next) { next.click(); return { ok: true, action: "next", title: pageTitle, url: location.href }; }
+          return { ok: false, reason: "No next button found on this page." };
         }
-        if (action === "fullscreen") {
+        if (action === "previous" || action === "prev") {
+          const prev = document.querySelector(".ytp-prev-button, [data-testid='control-button-skip-back']");
+          if (prev) { prev.click(); return { ok: true, action: "previous", title: pageTitle, url: location.href }; }
+          const m = document.querySelector("video, audio");
+          if (m) { m.currentTime = 0; return snap(m, { restarted: true }); }
+          return { ok: false, reason: "No previous button found on this page." };
+        }
+        if (action === "fullscreen" || action === "exit_fullscreen") {
           const fs = document.querySelector(".ytp-fullscreen-button");
-          if (fs) { fs.click(); return { ok: true, action: "fullscreen" }; }
+          if (action === "exit_fullscreen" && document.fullscreenElement) {
+            document.exitFullscreen?.().catch(() => {});
+            return { ok: true, action: "exit_fullscreen", title: pageTitle, url: location.href };
+          }
+          if (fs) { fs.click(); return { ok: true, action, title: pageTitle, url: location.href }; }
+          return { ok: false, reason: "No fullscreen control found on this page." };
+        }
+        if (action === "like" || action === "dislike" || action === "unlike") {
+          if (!isYouTube) {
+            return { ok: false, reason: "Like and dislike controls are currently supported on YouTube." };
+          }
+          const isLike = action !== "dislike";
+          const btn = isLike
+            ? document.querySelector("like-button-view-model button, ytd-segmented-like-dislike-button-renderer like-button-view-model button, button[aria-label*='like this video' i], button[aria-label*='Remove from Liked' i]")
+            : document.querySelector("dislike-button-view-model button, ytd-segmented-like-dislike-button-renderer dislike-button-view-model button, button[aria-label*='dislike this video' i]");
+          if (!btn) {
+            return { ok: false, reason: "Could not find the " + (isLike ? "Like" : "Dislike") + " button on this YouTube page." };
+          }
+          const pressed = btn.getAttribute("aria-pressed") === "true";
+          const wantPressed = action !== "unlike";
+          if (wantPressed && pressed) {
+            return { ok: true, action, already: true, liked: isLike, title: pageTitle, url: location.href };
+          }
+          if (!wantPressed && !pressed) {
+            return { ok: true, action, already: true, liked: false, title: pageTitle, url: location.href };
+          }
+          btn.click();
+          const signIn = document.querySelector("ytd-modal-with-title-and-button-renderer, tp-yt-paper-dialog a[href*='ServiceLogin'], a[href*='accounts.google.com/ServiceLogin']");
+          const stillUnchanged = btn.getAttribute("aria-pressed") === String(pressed);
+          if (stillUnchanged && signIn && signIn.getBoundingClientRect?.().height > 10) {
+            return { ok: false, needsLogin: true, reason: "Sign in to YouTube inside Kai Browser to " + action + " videos." };
+          }
+          return { ok: true, action, liked: isLike && wantPressed, disliked: !isLike && wantPressed, title: pageTitle, url: location.href };
+        }
+        if (action === "captions") {
+          const sub = document.querySelector(".ytp-subtitles-button");
+          if (sub) {
+            const was = sub.getAttribute("aria-pressed") === "true";
+            if (typeof value === "boolean" && value === was) {
+              return { ok: true, action: "captions", captionsOn: was, title: pageTitle, url: location.href };
+            }
+            sub.click();
+            return { ok: true, action: "captions", captionsOn: !was, title: pageTitle, url: location.href };
+          }
+          const m = document.querySelector("video, audio");
+          if (m?.textTracks?.length) {
+            const nextMode = m.textTracks[0].mode === "showing" ? "hidden" : "showing";
+            m.textTracks[0].mode = nextMode;
+            return snap(m, { captionsOn: nextMode === "showing" });
+          }
+          return { ok: false, reason: "No captions control found on this page." };
         }
         const m = document.querySelector("video, audio");
         if (!m) return { ok: false, reason: "No audio or video player found on this page." };
+        const num = Number(value);
         if (action === "play") { m.muted = false; m.play().catch(() => {}); }
         else if (action === "pause") m.pause();
         else if (action === "toggle") { if (m.paused) m.play().catch(() => {}); else m.pause(); }
         else if (action === "mute") m.muted = true;
         else if (action === "unmute") m.muted = false;
-        return { ok: true, paused: m.paused, muted: m.muted, title: document.title };
-      })(${JSON.stringify(String(action || "toggle"))})`,
+        else if (action === "speed") {
+          if (!Number.isFinite(num)) return { ok: false, reason: "Provide a playback speed between 0.25 and 4." };
+          m.playbackRate = Math.max(0.25, Math.min(4, Math.round(num * 100) / 100));
+        } else if (action === "speed_delta") {
+          const delta = Number.isFinite(num) ? num : 0.25;
+          m.playbackRate = Math.max(0.25, Math.min(4, Math.round(((m.playbackRate || 1) + delta) * 100) / 100));
+        } else if (action === "seek") {
+          if (!Number.isFinite(num)) return { ok: false, reason: "Provide a target timestamp in seconds." };
+          const max = Number.isFinite(m.duration) ? m.duration : num;
+          m.currentTime = Math.max(0, Math.min(max, num));
+        } else if (action === "seek_delta") {
+          const delta = Number.isFinite(num) ? num : 10;
+          const max = Number.isFinite(m.duration) ? m.duration : Math.max(0, (m.currentTime || 0) + delta);
+          m.currentTime = Math.max(0, Math.min(max, (m.currentTime || 0) + delta));
+        } else if (action === "volume") {
+          if (!Number.isFinite(num)) return { ok: false, reason: "Provide a volume from 0 to 100." };
+          const pct = Math.max(0, Math.min(100, Math.round(num)));
+          m.volume = pct / 100;
+          if (pct > 0) m.muted = false;
+        } else if (action === "volume_delta") {
+          const delta = Number.isFinite(num) ? num : 10;
+          const pct = Math.max(0, Math.min(100, Math.round((m.volume ?? 1) * 100 + delta)));
+          m.volume = pct / 100;
+          if (pct > 0 && delta > 0) m.muted = false;
+        } else if (action === "restart") {
+          m.currentTime = 0;
+          m.play().catch(() => {});
+        } else if (action === "loop") {
+          m.loop = typeof value === "boolean" ? value : !m.loop;
+        } else {
+          return { ok: false, reason: "Unsupported media control: " + action };
+        }
+        return snap(m);
+      })(${JSON.stringify(String(action || "toggle"))}, ${JSON.stringify(value === undefined ? null : value)})`,
       true,
     );
   }
@@ -601,6 +778,8 @@ function createInAppBrowser() {
       case "read_page":
         await waitForLoad(wc, 6000);
         return readPage(wc);
+      case "media_state":
+        return readMediaState(wc);
       case "youtube_play":
         return youtubePickAndPlay(wc, args.query);
       case "spotify_play":
@@ -611,7 +790,7 @@ function createInAppBrowser() {
       case "type_text":
         return typeText(wc, { text: args.text, target: args.target, submit: args.submit !== false });
       case "media":
-        return runMedia(wc, args.action);
+        return runMedia(wc, args.action, args.value);
       case "scroll":
         return scroll(wc, args.dir);
       case "screenshot":

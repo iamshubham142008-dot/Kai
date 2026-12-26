@@ -261,3 +261,21 @@ test('cancels individual requests and all remaining requests at shutdown', async
   active[1].resolve(['late'])
   await assert.rejects(second, /^Error: Cancelled$/)
 })
+
+test('blocks renderer-supplied notes and only injects notes from main-process getContextNotes', async (t) => {
+  const { route, network } = fixture(t, {
+    getContextNotes: async (q) => `matched for ${q}`,
+  })
+  await route('providerSave', { provider: 'one', key })
+  await route('cloudChat', {
+    provider: 'one',
+    model: 'one-chat',
+    text: 'speed tip',
+    context: { summary: 'earlier', working: '2x speed', notes: 'sneaky renderer note' },
+  })
+  assert.deepEqual(network[0].args.context, {
+    summary: 'earlier',
+    working: '2x speed',
+    notes: 'matched for speed tip',
+  })
+})

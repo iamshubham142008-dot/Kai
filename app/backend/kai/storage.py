@@ -38,6 +38,74 @@ def validate(row):
     )
 
 
+def sanitize_chat_session(data):
+    """Keep persisted chat encrypted, bounded, and free of raw image blobs."""
+    if not isinstance(data, dict):
+        return dict(version=1, messages=[], summary="", working={})
+    raw_messages = data.get("messages")
+    messages = []
+    if isinstance(raw_messages, list):
+        for m in raw_messages[-50:]:
+            if not isinstance(m, dict):
+                continue
+            role = m.get("role")
+            if role not in ("user", "assistant"):
+                continue
+            content = str(m.get("content") or "")[:8000]
+            item = dict(role=role, content=content)
+            for key, limit in (
+                ("id", 80),
+                ("localKey", 100),
+                ("question", 4000),
+                ("engine", 160),
+                ("source", 80),
+                ("file", 300),
+            ):
+                val = m.get(key)
+                if isinstance(val, str) and val:
+                    item[key] = val[:limit]
+            for flag in ("error", "hadImage", "parallel"):
+                if m.get(flag) is True:
+                    item[flag] = True
+            started = m.get("started")
+            if type(started) in (int, float) and 0 <= started < 32503680000000:
+                item["started"] = int(started)
+            goals = m.get("goals")
+            if isinstance(goals, list) and goals:
+                clean_goals = []
+                for g in goals[:8]:
+                    if not isinstance(g, dict):
+                        continue
+                    text = str(g.get("text") or "").strip()[:160]
+                    if not text:
+                        continue
+                    status = g.get("status")
+                    if status not in ("pending", "active", "done", "error"):
+                        status = "done"
+                    entry = dict(text=text, status=status)
+                    detail = g.get("detail")
+                    if isinstance(detail, str) and detail:
+                        entry["detail"] = detail[:180]
+                    clean_goals.append(entry)
+                if clean_goals:
+                    item["goals"] = clean_goals
+            messages.append(item)
+    summary = str(data.get("summary") or "").strip()[:2500]
+    raw_working = data.get("working")
+    working = {}
+    if isinstance(raw_working, dict):
+        for k, v in list(raw_working.items())[:24]:
+            if not isinstance(k, str) or len(k) > 40:
+                continue
+            if isinstance(v, (bool, int, float)):
+                working[k] = v
+            elif isinstance(v, str):
+                working[k] = v[:320]
+    if len(json.dumps(working)) > 4000:
+        working = {}
+    return dict(version=1, messages=messages, summary=summary, working=working)
+
+
 class Store:
     def __init__(self, path, key):
         self.cipher = Fernet(key)
@@ -121,3 +189,16 @@ class Store:
                 ((self.seal(validate(row)),) for row in rows),
             )
         self.event("Imported memories")
+
+    def chat_load(self):
+        return sanitize_chat_session(self.get("chat_session"))
+
+    def chat_save(self, data):
+        session = sanitize_chat_session(data)
+        self.put("chat_session", session)
+        return session
+
+    def chat_clear(self):
+        empty = dict(version=1, messages=[], summary="", working={})
+        self.put("chat_session", empty)
+        return empty

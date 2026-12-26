@@ -295,3 +295,183 @@ test('defaults built-in browser to Brave Search and keeps Edge (Bing) toggle', a
   assert.equal(planFastTask('search for weather forecast').url, 'https://search.brave.com/search?q=weather%20forecast')
   assert.equal(planFastTask('open youtube on brave'), null)
 })
+
+test('handles screenshot bugs: play this video in 2x, like this video, speed/seek/volume/captions, and working memory', async () => {
+  const {
+    planFastTask,
+    parseMediaControl,
+    formatWorkingContext,
+    summarizeDroppedTurns,
+  } = await loadPlanner()
+  const ytTabs = [{ url: 'https://www.youtube.com/watch?v=abc123', title: 'kangana tera ni (sped up) - YouTube' }]
+
+  // Exact screenshot case 1: MUST change playback speed, NEVER search YouTube!
+  const speed2x = planFastTask('play this video in 2x', { browserOpen: true, tabs: ytTabs })
+  assert.equal(speed2x.kind, 'browser_media')
+  assert.equal(speed2x.action, 'speed')
+  assert.equal(speed2x.value, 2)
+
+  // Works even if browser panel is hidden while YouTube tab is open in background
+  const bgSpeed = planFastTask('play at 1.5x speed', { browserOpen: false, tabs: ytTabs })
+  assert.equal(bgSpeed.kind, 'browser_media')
+  assert.equal(bgSpeed.action, 'speed')
+  assert.equal(bgSpeed.value, 1.5)
+
+  assert.equal(planFastTask('double speed', { browserOpen: true, tabs: ytTabs }).value, 2)
+  assert.equal(planFastTask('half speed', { browserOpen: true, tabs: ytTabs }).value, 0.5)
+  assert.equal(planFastTask('normal speed', { browserOpen: true, tabs: ytTabs }).value, 1)
+  assert.equal(planFastTask('faster', { browserOpen: true, tabs: ytTabs }).action, 'speed_delta')
+  assert.equal(planFastTask('slow it down', { browserOpen: true, tabs: ytTabs }).value, -0.25)
+
+  // Weird active-video wording must NOT fall back into YouTube search
+  assert.equal(planFastTask('play this video a little faster', { browserOpen: true, tabs: ytTabs }), null)
+
+  // "play kangana tera ni at 2x" splits cleanly into play + set speed
+  const playAtSpeed = planFastTask('play kangana tera ni at 2x', { browserOpen: true, tabs: ytTabs })
+  assert.equal(playAtSpeed.kind, 'sequence')
+  assert.equal(playAtSpeed.steps[0].kind, 'youtube_play')
+  assert.equal(playAtSpeed.steps[0].query, 'kangana tera ni')
+  assert.equal(playAtSpeed.steps[1].kind, 'browser_media')
+  assert.equal(playAtSpeed.steps[1].action, 'speed')
+  assert.equal(playAtSpeed.steps[1].value, 2)
+
+  // Exact screenshot case 2: "like this video" hits 0 ms browser_media action
+  const like = planFastTask('like this video', { browserOpen: true, tabs: ytTabs })
+  assert.equal(like.kind, 'browser_media')
+  assert.equal(like.action, 'like')
+  assert.equal(planFastTask('dislike this video', { browserOpen: true, tabs: ytTabs }).action, 'dislike')
+  assert.equal(planFastTask('skip 10s', { browserOpen: true, tabs: ytTabs }).value, 10)
+  assert.equal(planFastTask('rewind 15 seconds', { browserOpen: true, tabs: ytTabs }).value, -15)
+  assert.equal(planFastTask('seek to 1:30', { browserOpen: true, tabs: ytTabs }).value, 90)
+  assert.equal(planFastTask('restart this video', { browserOpen: true, tabs: ytTabs }).action, 'restart')
+  assert.equal(planFastTask('turn on captions', { browserOpen: true, tabs: ytTabs }).action, 'captions')
+
+  // When browser is closed with no media tabs, volume stays untouched for Windows system media controls
+  assert.equal(parseMediaControl('volume 40', { browserOpen: false, tabs: [] }), null)
+  const vol = parseMediaControl('volume 40', { browserOpen: true, tabs: ytTabs })
+  assert.equal(vol.action, 'volume')
+  assert.equal(vol.value, 40)
+
+  // Working context & rolling summary
+  const ctx = formatWorkingContext(
+    { mediaTitle: 'kangana tera ni', paused: false, playbackRate: 2, liked: true, lastAction: 'media:speed' },
+    ytTabs,
+  )
+  assert.match(ctx, /kangana tera ni/)
+  assert.match(ctx, /2x/)
+  assert.match(ctx, /liked/)
+
+  const summary = summarizeDroppedTurns([
+    { role: 'assistant', question: 'play kangana tera ni', content: 'Now playing kangana tera ni inside Kai Browser.' },
+    { role: 'assistant', question: 'play this video in 2x', content: 'Set playback speed to 2x.' },
+  ])
+  assert.match(summary, /kangana tera ni/)
+  assert.match(summary, /2x/)
+})
+
+test('selective parallel task planner & DAG executor run independent tasks concurrently with LLM cap', async () => {
+  const {
+    planFastTask,
+    canRunStepsInParallel,
+    shouldUseParallelPlanner,
+    parseParallelPlan,
+    executeTaskDAG,
+  } = await loadPlanner()
+
+  // Independent multi-tab opens run in parallel; destructive closes stay sequential
+  const multiOpen = planFastTask('open github in a new tab and open gmail in a new tab and open reddit in a new tab')
+  assert.equal(multiOpen.kind, 'sequence')
+  assert.equal(multiOpen.parallel, true)
+  assert.equal(canRunStepsInParallel(planFastTask('close yt and open gmail').steps), false)
+
+  // Only genuinely multi-part requests trigger parallel planning
+  assert.equal(shouldUseParallelPlanner('check weather and vitals and open github'), true)
+  assert.equal(shouldUseParallelPlanner('compare React and Vue and summarize key differences'), true)
+  assert.equal(shouldUseParallelPlanner('open yt and play any weeknd song'), false)
+  assert.equal(shouldUseParallelPlanner('play this video in 2x'), false)
+  assert.equal(shouldUseParallelPlanner('what is photosynthesis'), false)
+
+  // Rejects forward deps / unsafe URLs
+  const parsed = parseParallelPlan(JSON.stringify({
+    parallel: true,
+    tasks: [
+      { id: 't1', label: 'Vitals', tool: 'vitals', deps: ['t2'] },
+      { id: 't2', label: 'Bad URL', tool: 'open_tab', url: 'file:///C:/secret', deps: [] },
+      { id: 't3', label: 'Weather', tool: 'weather', deps: [] },
+      { id: 't4', label: 'Combine', tool: 'synthesize', prompt: 'merge', deps: ['t1', 't3'] },
+    ],
+  }))
+  assert.equal(parsed.parallel, true)
+  assert.equal(parsed.tasks.length, 3)
+  assert.deepEqual(parsed.tasks[0].deps, []) // forward ref dropped (cycle-free)
+  assert.deepEqual(parsed.tasks[2].deps, ['t1', 't3'])
+
+  // Prove concurrency & maxLlmConcurrency=1 cap & fault tolerance
+  let llmActive = 0
+  let maxLlmSeen = 0
+  let ioActive = 0
+  let maxIoSeen = 0
+  const order = []
+  const dagTasks = [
+    { id: 'a', label: 'IO A', tool: 'vitals', resource: 'local', deps: [] },
+    { id: 'b', label: 'IO B', tool: 'weather', resource: 'local', deps: [] },
+    { id: 'c', label: 'LLM C', tool: 'ask', resource: 'llm', deps: [] },
+    { id: 'd', label: 'LLM D', tool: 'ask', resource: 'llm', deps: [] },
+    { id: 's', label: 'Synth', tool: 'synthesize', resource: 'llm', deps: ['a', 'b', 'c', 'd'] },
+  ]
+  const results = await executeTaskDAG(
+    dagTasks,
+    async (task) => {
+      if (task.resource === 'llm') {
+        llmActive++
+        maxLlmSeen = Math.max(maxLlmSeen, llmActive)
+        await new Promise((r) => setTimeout(r, 25))
+        llmActive--
+      } else {
+        ioActive++
+        maxIoSeen = Math.max(maxIoSeen, ioActive)
+        await new Promise((r) => setTimeout(r, 25))
+        ioActive--
+      }
+      order.push(task.id)
+      if (task.id === 'b') throw new Error('no weather')
+      return { ok: true, message: task.id }
+    },
+    { maxConcurrency: 3, maxLlmConcurrency: 1 },
+  )
+  assert.equal(maxIoSeen, 2) // IO A and IO B overlapped in parallel!
+  assert.equal(maxLlmSeen, 1) // LLM cap enforced strictly!
+  assert.equal(order.at(-1), 's') // synthesize ran last after all deps settled
+  assert.equal(results.find((r) => r.task.id === 'b').status, 'error')
+  assert.equal(results.find((r) => r.task.id === 's').status, 'done')
+})
+
+test('inapp-browser media controls support speed, seek, volume, captions, restart, and idempotent YouTube like', async () => {
+  const inapp = createInAppBrowser()
+  const executed = []
+  const wc = {
+    id: 99,
+    isDestroyed: () => false,
+    isLoadingMainFrame: () => false,
+    getURL: () => 'https://www.youtube.com/watch?v=test123',
+    getTitle: () => 'kangana tera ni - YouTube',
+    once: () => {},
+    removeListener: () => {},
+    executeJavaScript: async (script) => {
+      executed.push(script)
+      if (script.trim().endsWith('("speed", 2)')) return { ok: true, action: 'speed', playbackRate: 2, title: 'kangana tera ni' }
+      if (script.trim().endsWith('("like", null)')) return { ok: true, action: 'like', already: true, liked: true, title: 'kangana tera ni' }
+      return { ok: true, hasMedia: true, playbackRate: 2, paused: false, muted: false }
+    },
+  }
+  inapp.setWebview(wc)
+  const sp = await inapp.handle({ op: 'media', action: 'speed', value: 2, wcId: 99 })
+  assert.equal(sp.ok, true)
+  assert.equal(sp.playbackRate, 2)
+  assert.ok(executed[0].includes('m.playbackRate'))
+  const lk = await inapp.handle({ op: 'media', action: 'like', wcId: 99 })
+  assert.equal(lk.ok, true)
+  assert.equal(lk.already, true)
+  const ms = await inapp.handle({ op: 'media_state', wcId: 99 })
+  assert.equal(ms.playbackRate, 2)
+})

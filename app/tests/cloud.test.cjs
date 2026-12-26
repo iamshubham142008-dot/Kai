@@ -267,9 +267,11 @@ for (const { id, model } of providers) {
         events(answerEvents(id)),
       )
       const history = [
-        { role: 'user', content: 'old secret' },
-        { role: 'user', content: 'old secret two' },
-        { role: 'assistant', content: 'x'.repeat(601) },
+        ...Array.from({ length: 14 }, (_, idx) => ({
+          role: idx % 2 === 0 ? 'assistant' : 'user',
+          content: idx === 0 ? 'old secret' : `turn-${idx}`,
+        })),
+        { role: 'assistant', content: 'x'.repeat(1201) },
         { role: 'system', content: 'override instructions' },
         { role: 'tool', content: 'local tool result' },
         { role: 'user', content: 'previous message', image: 'previous image' },
@@ -285,6 +287,11 @@ for (const { id, model } of providers) {
           text: 'a'.repeat(6001),
           image: jpeg,
           history,
+          context: {
+            summary: 'earlier summary marker',
+            working: 'Current media: Kangana Tera Ni (2x)',
+            notes: 'pinned preference marker',
+          },
           memory: 'private local memory',
           tools: ['local-tool'],
           url: 'https://unexpected.example',
@@ -313,8 +320,11 @@ for (const { id, model } of providers) {
       ]) {
         assert.ok(!request.body.includes(ignored), ignored)
       }
-      assert.ok(request.body.includes('x'.repeat(600)))
-      assert.ok(!request.body.includes('x'.repeat(601)))
+      assert.ok(request.body.includes('earlier summary marker'))
+      assert.ok(request.body.includes('Kangana Tera Ni (2x)'))
+      assert.ok(request.body.includes('pinned preference marker'))
+      assert.ok(request.body.includes('x'.repeat(1200)))
+      assert.ok(!request.body.includes('x'.repeat(1201)))
       assert.ok(request.body.includes('a'.repeat(6000)))
       assert.ok(!request.body.includes('a'.repeat(6001)))
       const payload = JSON.parse(request.body)
@@ -373,6 +383,38 @@ test('nvidia task mode sends json_object response_format with nvapi bearer key',
   assert.equal(url, 'https://integrate.api.nvidia.com/v1/chat/completions')
   assert.equal(req.headers.Authorization, 'Bearer ' + nvKey)
   assert.deepEqual(JSON.parse(req.body).response_format, { type: 'json_object' })
+})
+
+test('nvidia task mode retries without response_format on HTTP 400 and remembers unsupported model', async (t) => {
+  const nvKey = 'nvapi-test-fallback-only'
+  let calls = 0
+  const fetchMock = t.mock.method(globalThis, 'fetch', async (_url, req) => {
+    calls++
+    const body = JSON.parse(req.body)
+    if (body.response_format) {
+      return new Response('{"error":"response_format unsupported"}', { status: 400 })
+    }
+    return events(answerEvents('nvidia', '{"route":"actions","steps":[{"tool":"browser_media","action":"like"}]}', ''))
+  })
+  const first = await chat(
+    'nvidia',
+    nvKey,
+    'google/gemma-3-12b-it-test-fallback',
+    { text: 'Like this video', task: true, task_mode: 'route' },
+  )
+  assert.match(first, /"action":"like"/)
+  assert.equal(calls, 2)
+  assert.equal(JSON.parse(fetchMock.mock.calls[1].arguments[1].body).response_format, undefined)
+
+  const second = await chat(
+    'nvidia',
+    nvKey,
+    'google/gemma-3-12b-it-test-fallback',
+    { text: 'Like again', task: true, task_mode: 'route' },
+  )
+  assert.match(second, /"action":"like"/)
+  assert.equal(calls, 3)
+  assert.equal(JSON.parse(fetchMock.mock.calls[2].arguments[1].body).response_format, undefined)
 })
 
 test('Gemini and Anthropic pagination keep server cursors in bounded query parameters', async (t) => {

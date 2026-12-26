@@ -18,7 +18,7 @@ function inputKey(value) {
   return key
 }
 
-function createConnections({ data, safeStorage, cloud, post, confirm }) {
+function createConnections({ data, safeStorage, cloud, post, confirm, getContextNotes }) {
   const file = path.join(data, 'connections.json')
   const catalog = new Map(
     cloud.providers.map((provider) => [provider.id, provider]),
@@ -220,7 +220,7 @@ function createConnections({ data, safeStorage, cloud, post, confirm }) {
             'Choose the active cloud provider and model in Connections.',
           )
         }
-        const { text = '', image, history, draft, task, task_mode, skipConfirm } = args
+        const { text = '', image, history, draft, task, task_mode, skipConfirm, context } = args
         if (
           typeof text !== 'string' ||
           (image != null && typeof image !== 'string') ||
@@ -234,6 +234,25 @@ function createConnections({ data, safeStorage, cloud, post, confirm }) {
           (!provider.vision || provider.textOnly?.includes(record.model))
         )
           throw Error('Choose a model that accepts images.')
+        let safeContext
+        if (task !== true && draft !== true) {
+          const ctxObj = {}
+          if (context && typeof context === 'object' && !Array.isArray(context)) {
+            if (typeof context.summary === 'string' && context.summary.trim()) {
+              ctxObj.summary = context.summary.slice(0, 1600)
+            }
+            if (typeof context.working === 'string' && context.working.trim()) {
+              ctxObj.working = context.working.slice(0, 700)
+            }
+          }
+          if (typeof getContextNotes === 'function') {
+            const notes = await getContextNotes(text)
+            if (typeof notes === 'string' && notes.trim()) {
+              ctxObj.notes = notes.slice(0, 1600)
+            }
+          }
+          if (Object.keys(ctxObj).length) safeContext = ctxObj
+        }
         return run(op, id, provider.id, async (signal) => {
           if (image && !(task === true && skipConfirm === true)) {
             const approved = await confirm(
@@ -254,7 +273,11 @@ function createConnections({ data, safeStorage, cloud, post, confirm }) {
               history,
               draft: draft === true,
               task: task === true,
-              ...(task === true && (task_mode === 'plan' || task_mode === 'route')
+              ...(safeContext ? { context: safeContext } : {}),
+              ...(task === true &&
+              (task_mode === 'plan' ||
+                task_mode === 'route' ||
+                task_mode === 'parallel')
                 ? { task_mode }
                 : {}),
             },

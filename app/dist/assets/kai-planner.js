@@ -256,10 +256,173 @@ function isDomain(raw) {
   return /^(?:https?:\/\/)?(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+(?:[a-z]{2,63}|xn--[a-z\d-]{2,59})(?:[/?#:\d]\S*)?$/i.test(raw);
 }
 
-function parseSingleBrowserClause(rawClause, { browserOpen = false, defaultEngine = "Brave", tabs = [] } = {}) {
+function parseDurationSeconds(raw) {
+  const s = String(raw || "").trim().toLowerCase();
+  const colon = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(s);
+  if (colon) {
+    if (colon[3] !== undefined) return Number(colon[1]) * 3600 + Number(colon[2]) * 60 + Number(colon[3]);
+    return Number(colon[1]) * 60 + Number(colon[2]);
+  }
+  let total = 0;
+  let matched = false;
+  for (const m of s.matchAll(/(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours|m|min|mins|minute|minutes|s|sec|secs|second|seconds)\b/g)) {
+    matched = true;
+    const n = Number(m[1]);
+    if (m[2].startsWith("h")) total += n * 3600;
+    else if (m[2].startsWith("m")) total += n * 60;
+    else total += n;
+  }
+  if (matched) return Math.round(total);
+  const plain = /^(\d+(?:\.\d+)?)$/.exec(s);
+  return plain ? Math.round(Number(plain[1])) : null;
+}
+
+const ACTIVE_VIDEO_REF_RE =
+  /^(?:this|that|it|the\s+(?:current\s+)?(?:video|song|track|music|clip|audio|one)|same\s+(?:video|song|track))(?:\s+(?:in|at|on|from|with|again|faster|slower|louder|quieter|normal))?\b/i;
+
+const PLAYBACK_MODIFIER_ONLY_RE =
+  /^(?:at|in)\s+\d+(?:\.\d+)?\s*(?:x|×)(?:\s+speed)?$|\b(?:playback\s+speed|double\s+speed|half\s+speed|normal\s+speed)\b|^(?:faster|slower|louder|quieter|again|over|from\s+(?:the\s+)?(?:start|beginning|\d+:\d+))\b/i;
+
+// Context-aware 0 ms controls for the currently open/playing media tab (speed, like, seek, volume, captions, etc.)
+export function parseMediaControl(rawText, { browserOpen = false, tabs = [], working = null } = {}) {
+  const cmd = normalizeLead(rawText);
+  if (!cmd) return null;
+  const lower = cmd.toLowerCase();
+  const hasMediaTab =
+    browserOpen ||
+    Boolean(working?.hasMedia || working?.mediaUrl) ||
+    tabs.some((t) => siteMatchesTab("youtube", t) || siteMatchesTab("spotify", t));
+  if (!hasMediaTab) return null;
+
+  // Explicit YouTube Like / Dislike / Unlike
+  if (/^(?:please\s+)?like\s+(?:this|the|that|current)?\s*(?:video|song|track|music|one|it)?$/i.test(cmd) || /^(?:thumbs\s*up|give\s+(?:this|it)\s+a\s+like)$/i.test(cmd)) {
+    return { kind: "browser_media", action: "like", goal: "Like current video on YouTube" };
+  }
+  if (/^(?:please\s+)?unlike\s+(?:this|the|that|current)?\s*(?:video|song|track|music|one|it)?$/i.test(cmd) || /^(?:remove\s+(?:the\s+)?like)$/i.test(cmd)) {
+    return { kind: "browser_media", action: "unlike", goal: "Remove like from current video" };
+  }
+  if (/^(?:please\s+)?dislike\s+(?:this|the|that|current)?\s*(?:video|song|track|music|one|it)?$/i.test(cmd) || /^thumbs\s*down$/i.test(cmd)) {
+    return { kind: "browser_media", action: "dislike", goal: "Dislike current video on YouTube" };
+  }
+
+  // Explicit playback speed ("play this video in 2x", "at 1.5x", "2x speed", "double speed", "faster", "slower", "normal speed")
+  const speedExact = /^(?:(?:play|set|change|put|watch|make|switch|speed)\s+)?(?:(?:this|the|that|it|current)\s+)?(?:video|song|track|music|playback|audio)?\s*(?:(?:to|at|in|on)\s+)?(?:speed\s+(?:to|at|in)?\s*)?(\d+(?:\.\d+)?)\s*(?:x|×)(?:\s+speed)?$/i.exec(cmd)
+    || /^(?:set\s+)?(?:playback\s+)?speed\s+(?:to\s+)?(\d+(?:\.\d+)?)\s*(?:x|×)?$/i.exec(cmd);
+  if (speedExact) {
+    const rate = Math.max(0.25, Math.min(4, Math.round(Number(speedExact[1]) * 100) / 100));
+    if (Number.isFinite(rate)) {
+      return { kind: "browser_media", action: "speed", value: rate, goal: `Set playback speed to ${rate}×` };
+    }
+  }
+  if (/^(?:play\s+(?:this|the|it|video|song)\s+(?:at|in)\s+|set\s+(?:speed\s+to\s+)?)?(?:double|2x|twice)(?:\s+the)?\s*speed$/i.test(cmd) || /^play\s+(?:this|it|the\s+video)\s+twice\s+as\s+fast$/i.test(cmd)) {
+    return { kind: "browser_media", action: "speed", value: 2, goal: "Set playback speed to 2×" };
+  }
+  if (/^(?:play\s+(?:this|the|it|video|song)\s+(?:at|in)\s+|set\s+(?:speed\s+to\s+)?)?half(?:\s+the)?\s*speed$/i.test(cmd)) {
+    return { kind: "browser_media", action: "speed", value: 0.5, goal: "Set playback speed to 0.5×" };
+  }
+  if (/^(?:(?:set|reset|return)\s+(?:to\s+)?)?(?:normal|default|regular|original)\s+speed$|^reset\s+(?:playback\s+)?speed$/i.test(cmd)) {
+    return { kind: "browser_media", action: "speed", value: 1, goal: "Reset playback speed to 1×" };
+  }
+  if (/^(?:speed\s+(?:it\s+|this\s+|the\s+video\s+)?up|play\s+(?:it\s+|this\s+|the\s+video\s+)?faster|make\s+(?:it|this)\s+faster|faster|increase\s+(?:the\s+)?speed)$/i.test(cmd)) {
+    return { kind: "browser_media", action: "speed_delta", value: 0.25, goal: "Increase playback speed (+0.25×)" };
+  }
+  if (/^(?:slow\s+(?:it\s+|this\s+|the\s+video\s+)?down|play\s+(?:it\s+|this\s+|the\s+video\s+)?slower|make\s+(?:it|this)\s+slower|slower|decrease\s+(?:the\s+)?speed)$/i.test(cmd)) {
+    return { kind: "browser_media", action: "speed_delta", value: -0.25, goal: "Decrease playback speed (-0.25×)" };
+  }
+
+  // Seek / Skip / Rewind / Restart
+  if (/^(?:restart|start\s+over|replay|play\s+(?:this|the|it|video|song)?\s*again|play\s+from\s+(?:the\s+)?(?:start|beginning))$/i.test(cmd) || /^(?:restart|replay)\s+(?:this|the|that)?\s*(?:video|song|track|music|it)$/i.test(cmd)) {
+    return { kind: "browser_media", action: "restart", goal: "Restart current media from beginning" };
+  }
+  const seekTo = /^(?:seek|jump|skip|go|scrub|play(?:\s+(?:this|it|the\s+video))?)\s+(?:to|from)\s+(\d{1,2}:\d{2}(?::\d{2})?|\d+(?:\.\d+)?\s*(?:h|hr|m|min|s|sec)\w*(?:\s+\d+\s*(?:m|min|s|sec)\w*)?)$/i.exec(cmd);
+  if (seekTo) {
+    const secs = parseDurationSeconds(seekTo[1]);
+    if (secs !== null) {
+      return { kind: "browser_media", action: "seek", value: secs, goal: `Jump to ${seekTo[1].trim()}` };
+    }
+  }
+  const seekFwd = /^(?:skip|jump|fast[\s-]*forward|forward|go\s+forward)\s+(?:ahead\s+|forward\s+)?(\d+(?:\.\d+)?\s*(?:h|hr|hrs|hour|hours|m|min|mins|minute|minutes|s|sec|secs|second|seconds))$/i.exec(cmd);
+  if (seekFwd) {
+    const secs = parseDurationSeconds(seekFwd[1]);
+    if (secs !== null && secs > 0) {
+      return { kind: "browser_media", action: "seek_delta", value: secs, goal: `Skip forward ${secs}s` };
+    }
+  }
+  const seekBack = /^(?:rewind|go\s+back|skip\s+back|jump\s+back|back)\s+(\d+(?:\.\d+)?\s*(?:h|hr|hrs|hour|hours|m|min|mins|minute|minutes|s|sec|secs|second|seconds))$/i.exec(cmd);
+  if (seekBack) {
+    const secs = parseDurationSeconds(seekBack[1]);
+    if (secs !== null && secs > 0) {
+      return { kind: "browser_media", action: "seek_delta", value: -secs, goal: `Rewind ${secs}s` };
+    }
+  }
+
+  // Volume (only when browser tab is actually open/playing so closed browser keeps system volume working)
+  const volSet = /^(?:set\s+)?(?:video\s+|player\s+|media\s+)?volume\s+(?:to\s+)?(\d{1,3})\s*%?$/i.exec(cmd);
+  if (volSet && (browserOpen || working?.hasMedia)) {
+    const pct = Math.max(0, Math.min(100, Number(volSet[1])));
+    return { kind: "browser_media", action: "volume", value: pct, goal: `Set player volume to ${pct}%` };
+  }
+  if (/^(?:turn\s+(?:it|the\s+volume|this)\s+up|louder|volume\s+up)$/i.test(cmd) && (browserOpen || working?.hasMedia)) {
+    return { kind: "browser_media", action: "volume_delta", value: 15, goal: "Increase player volume" };
+  }
+  if (/^(?:turn\s+(?:it|the\s+volume|this)\s+down|quieter|softer|volume\s+down)$/i.test(cmd) && (browserOpen || working?.hasMedia)) {
+    return { kind: "browser_media", action: "volume_delta", value: -15, goal: "Decrease player volume" };
+  }
+
+  // Captions / subtitles / loop / fullscreen / basic playback controls referring to current video
+  if (/^(?:turn\s+on\s+|enable\s+)(?:captions|subtitles|cc)$/i.test(cmd)) {
+    return { kind: "browser_media", action: "captions", value: true, goal: "Turn on captions" };
+  }
+  if (/^(?:turn\s+off\s+|disable\s+)(?:captions|subtitles|cc)$/i.test(cmd)) {
+    return { kind: "browser_media", action: "captions", value: false, goal: "Turn off captions" };
+  }
+  if (/^(?:toggle\s+)?(?:captions|subtitles|cc)$/i.test(cmd)) {
+    return { kind: "browser_media", action: "captions", goal: "Toggle captions" };
+  }
+  if (/^(?:turn\s+on\s+|enable\s+)?loop(?:\s+(?:this|the|it))?(?:\s+(?:video|song|track))?$/i.test(cmd)) {
+    return { kind: "browser_media", action: "loop", value: true, goal: "Loop current video" };
+  }
+  if (/^(?:turn\s+off\s+|disable\s+|stop\s+)loop(?:ing)?$/i.test(cmd)) {
+    return { kind: "browser_media", action: "loop", value: false, goal: "Stop looping current video" };
+  }
+  if (/^(?:exit|leave|close)\s+full\s*screen$/i.test(cmd)) {
+    return { kind: "browser_media", action: "exit_fullscreen", goal: "Exit fullscreen" };
+  }
+  const activeSimple = {
+    "pause this video": "pause", "pause this song": "pause", "pause this": "pause", "pause it": "pause",
+    "pause video": "pause", "pause song": "pause", "pause music": "pause", "pause playback": "pause",
+    "stop video": "pause", "stop song": "pause",
+    "resume this video": "play", "resume this song": "play", "resume it": "play", "resume video": "play", "resume song": "play", "play this video": "play", "play video": "play", "resume": "play",
+    "mute this video": "mute", "mute this": "mute", "mute it": "mute", "mute video": "mute",
+    "unmute this video": "unmute", "unmute this": "unmute", "unmute it": "unmute", "unmute video": "unmute",
+    "next video": "next", "skip video": "next", "next song": "next", "skip song": "next",
+    "previous video": "previous", "prev video": "previous", "previous song": "previous",
+    "fullscreen": "fullscreen", "fullscreen video": "fullscreen", "full screen": "fullscreen",
+  };
+  if (Object.hasOwn(activeSimple, lower)) {
+    const act = activeSimple[lower];
+    return { kind: "browser_media", action: act, goal: `Control media player (${act})` };
+  }
+  return null;
+}
+
+function splitTrailingSpeedModifier(rawTarget) {
+  const m = /^(.+?)\s+(?:at|in)\s+(\d+(?:\.\d+)?)\s*(?:x|×)(?:\s+speed)?$/i.exec(rawTarget);
+  if (!m) return null;
+  const base = m[1].trim();
+  const rate = Math.max(0.25, Math.min(4, Math.round(Number(m[2]) * 100) / 100));
+  if (!base || ACTIVE_VIDEO_REF_RE.test(base) || !Number.isFinite(rate)) return null;
+  return { query: base, speed: rate };
+}
+
+function parseSingleBrowserClause(rawClause, { browserOpen = false, defaultEngine = "Brave", tabs = [], working = null } = {}) {
   const cmd = normalizeLead(rawClause);
   if (!cmd) return null;
   const lower = cmd.toLowerCase();
+
+  // Check active media controls BEFORE any search/play regex
+  const mediaCtrl = parseMediaControl(cmd, { browserOpen, tabs, working });
+  if (mediaCtrl) return mediaCtrl;
 
   // Direct tab/window visibility commands
   if (["close browser", "hide browser", "minimize browser"].includes(lower)) {
@@ -408,31 +571,47 @@ function parseSingleBrowserClause(rawClause, { browserOpen = false, defaultEngin
   if (barePlay) {
     const rawTarget = barePlay[1].trim();
     const rawLower = rawTarget.toLowerCase();
+    // Never turn references to the currently playing video or playback modifiers into a YouTube search!
+    if (ACTIVE_VIDEO_REF_RE.test(rawLower) || PLAYBACK_MODIFIER_ONLY_RE.test(rawLower)) {
+      return null;
+    }
+    const speedTail = splitTrailingSpeedModifier(rawTarget);
+    const searchTarget = speedTail ? speedTail.query : rawTarget;
     const hasSpotify = tabs.some((t) => siteMatchesTab("spotify", t));
     const hasYouTube = tabs.some((t) => siteMatchesTab("youtube", t));
     const mediaContext = browserOpen || newTab || newWindow || hasSpotify || hasYouTube || /\b(?:song|songs|music|track|album|playlist|video|lyrics|official|audio|remix|cover|ost|bgm|artist|singer)\b/i.test(rawLower);
     // Leave ordinary conversation and single-word playback toggles to chat/media/router
-    if (mediaContext && !/^(?:music|video|song|songs|audio|playback|track|it|that|this|that\s+one|pause|or\s+pause|next|previous|the\s+video|the\s+song|the\s+music)$/i.test(rawLower) && !/^(?:with|along|around|safe|fair|nice|dumb|dead|possum|the\s+game|a\s+game|chess|football|cricket|tennis|against)\b/i.test(rawLower)) {
-      const q = cleanSongQuery(rawTarget);
+    if (mediaContext && !/^(?:music|video|song|songs|audio|playback|track|it|that|this|that\s+one|pause|or\s+pause|next|previous|the\s+video|the\s+song|the\s+music)$/i.test(searchTarget.toLowerCase()) && !/^(?:with|along|around|safe|fair|nice|dumb|dead|possum|the\s+game|a\s+game|chess|football|cricket|tennis|against)\b/i.test(searchTarget.toLowerCase())) {
+      const q = cleanSongQuery(searchTarget);
       if (/^(?:music|song|songs|video|videos|audio|track|something|anything)$/i.test(q)) return null;
-      if (hasSpotify && !hasYouTube) {
+      const playStep = hasSpotify && !hasYouTube
+        ? {
+            kind: "spotify_play",
+            query: q,
+            url: searchUrlFor("spotify", q).url,
+            newTab,
+            newWindow,
+            goal: newWindow ? `Play "${q}" on Spotify in a new window` : `Play "${q}" on Spotify`,
+          }
+        : {
+            kind: "youtube_play",
+            query: q,
+            url: searchUrlFor("youtube", q).url,
+            newTab,
+            newWindow,
+            goal: newWindow ? `Play "${q}" on YouTube in a new window` : `Play "${q}" on YouTube`,
+          };
+      if (speedTail) {
         return {
-          kind: "spotify_play",
-          query: q,
-          url: searchUrlFor("spotify", q).url,
-          newTab,
-          newWindow,
-          goal: newWindow ? `Play "${q}" on Spotify in a new window` : `Play "${q}" on Spotify`,
+          kind: "sequence",
+          steps: [
+            playStep,
+            { kind: "browser_media", action: "speed", value: speedTail.speed, goal: `Set playback speed to ${speedTail.speed}×` },
+          ],
+          goal: `${playStep.goal} at ${speedTail.speed}×`,
         };
       }
-      return {
-        kind: "youtube_play",
-        query: q,
-        url: searchUrlFor("youtube", q).url,
-        newTab,
-        newWindow,
-        goal: newWindow ? `Play "${q}" on YouTube in a new window` : `Play "${q}" on YouTube`,
-      };
+      return playStep;
     }
   }
 
@@ -492,7 +671,7 @@ function parseSingleBrowserClause(rawClause, { browserOpen = false, defaultEngin
 }
 
 // Fast-path goal planner: 0 ms, zero LLM wait.
-export function planFastTask(rawText, { browserOpen = false, defaultEngine = "Brave", tabs = [] } = {}) {
+export function planFastTask(rawText, { browserOpen = false, defaultEngine = "Brave", tabs = [], working = null } = {}) {
   const cmd = normalizeLead(rawText);
   if (!cmd || cmd.length > 600) return null;
 
@@ -515,33 +694,14 @@ export function planFastTask(rawText, { browserOpen = false, defaultEngine = "Br
     };
   }
 
-  // Active-tab media, click, type controls when browser is open
+  // Context-aware media controls work whether browser panel is shown or playing in background
+  const mediaFast = parseMediaControl(cmd, { browserOpen, tabs, working });
+  if (mediaFast) {
+    return { ...mediaFast, goals: [mediaFast.goal] };
+  }
+
+  // Active-tab click and type controls when browser is open
   if (browserOpen) {
-    const mediaMap = {
-      "pause video": "pause",
-      "pause song": "pause",
-      "pause music": "pause",
-      "pause playback": "pause",
-      "stop video": "pause",
-      "stop song": "pause",
-      "resume video": "play",
-      "resume song": "play",
-      "play video": "play",
-      "resume": "play",
-      "mute video": "mute",
-      "unmute video": "unmute",
-      "next video": "next",
-      "skip video": "next",
-      "fullscreen": "fullscreen",
-      "fullscreen video": "fullscreen",
-    };
-    if (Object.hasOwn(mediaMap, lower)) {
-      return {
-        kind: "browser_media",
-        action: mediaMap[lower],
-        goals: ["Control media player (" + mediaMap[lower] + ")"],
-      };
-    }
     const clickMatch = /^(?:click|press|tap|select)\s+(?:the\s+)?(?:button\s+|link\s+)?["'“‘]?([^"'”’]{1,80})["'”’]?$/i.exec(cmd);
     if (clickMatch) {
       return {
@@ -630,12 +790,15 @@ export function planFastTask(rawText, { browserOpen = false, defaultEngine = "Br
   }
 
   // Single-clause check (must NOT contain another chained action after "and"/"then"/";" for simple searches)
-  const single = parseSingleBrowserClause(cmd, { browserOpen, defaultEngine, tabs });
+  const single = parseSingleBrowserClause(cmd, { browserOpen, defaultEngine, tabs, working });
   if (single && !(single.kind === "browser_open" && single.url.includes("search") && /\s+(?:and|then)\s+(?:play|open|click|summarize|tell\s+me|read|compare|close)\b/i.test(cmd))) {
+    if (single.kind === "sequence" && Array.isArray(single.steps)) {
+      return { ...single, goals: single.steps.map((s) => s.goal) };
+    }
     return { ...single, goals: [single.goal] };
   }
 
-  // Multi-step sequence chaining: "close yt and open gmail", "pause yt and open g mail", "open yt in a new tab and open gmail in a new tab"
+  // Multi-step sequence chaining: "close yt and open gmail", "open github, gmail and reddit"
   const parts = cmd
     .split(/\s*(?:;\s*|,\s*(?:and\s+|then\s+)?|\s+(?:and\s+then|and\s+also|then|and)\s+)\s*/i)
     .map((p) => p.trim())
@@ -643,18 +806,268 @@ export function planFastTask(rawText, { browserOpen = false, defaultEngine = "Br
   if (parts.length >= 2 && parts.length <= 5) {
     const steps = [];
     for (const part of parts) {
-      const parsed = parseSingleBrowserClause(part, { browserOpen: true, defaultEngine, tabs });
+      const parsed = parseSingleBrowserClause(part, { browserOpen: true, defaultEngine, tabs, working });
       if (!parsed) return null;
-      steps.push(parsed);
+      if (parsed.kind === "sequence" && Array.isArray(parsed.steps)) {
+        steps.push(...parsed.steps);
+      } else {
+        steps.push(parsed);
+      }
     }
+    const parallel = canRunStepsInParallel(steps);
     return {
       kind: "sequence",
       steps,
+      parallel,
       goals: steps.map((s) => s.goal),
     };
   }
 
   return null;
+}
+
+// Compact live snapshot fed to router, planner, and chat so pronouns ("this video", "it", "faster") always resolve cleanly.
+export function formatWorkingContext(working, tabs = []) {
+  const parts = [];
+  if (working?.mediaTitle) {
+    const state = [];
+    if (working.paused === true) state.push("paused");
+    else if (working.paused === false) state.push("playing");
+    if (working.playbackRate && working.playbackRate !== 1) state.push(`${working.playbackRate}x`);
+    if (working.muted) state.push("muted");
+    if (working.liked === true) state.push("liked");
+    parts.push(`Current media: "${working.mediaTitle}"${state.length ? ` (${state.join(", ")})` : ""}${working.mediaUrl ? ` [${working.mediaUrl}]` : ""}`);
+  }
+  if (working?.lastAction) {
+    parts.push(`Last action: ${working.lastAction}${working.lastTarget ? ` -> ${working.lastTarget}` : ""}`);
+  }
+  if (working?.lastError) {
+    parts.push(`Last issue: ${working.lastError}`);
+  }
+  if (Array.isArray(tabs) && tabs.length) {
+    parts.push(`Open tabs (${tabs.length}): ${tabs.slice(0, 6).map((t) => `${t.title || t.url}${t.url && t.title ? ` (${t.url})` : ""}`).join(" | ")}`);
+  }
+  return parts.join("\n").slice(0, 700);
+}
+
+// Zero-latency deterministic rolling summary when a conversation grows beyond the active message window.
+export function summarizeDroppedTurns(turns, existingSummary = "") {
+  const lines = [];
+  if (existingSummary && existingSummary.trim()) {
+    lines.push(existingSummary.trim());
+  }
+  for (const t of turns || []) {
+    const q = String(t?.question || (t?.role === "user" ? t.content : "") || "").replace(/\s+/g, " ").trim();
+    const a = String(t?.role === "assistant" ? t.content : "").replace(/\s+/g, " ").trim();
+    if (!q && !a) continue;
+    const entry = q && a
+      ? `- User: ${q.slice(0, 120)} -> Kai: ${a.slice(0, 160)}`
+      : `- ${q ? "User: " + q.slice(0, 160) : "Kai: " + a.slice(0, 160)}`;
+    if (!lines.some((l) => l === entry)) lines.push(entry);
+  }
+  while (lines.join("\n").length > 2200 && lines.length > 1) {
+    lines.shift();
+  }
+  return lines.join("\n").slice(-2200);
+}
+
+export function canRunStepsInParallel(steps) {
+  if (!Array.isArray(steps) || steps.length < 2) return false;
+  const independentKinds = new Set([
+    "new_window",
+    "vitals",
+    "weather",
+    "memory_search",
+    "summarize_tab",
+    "ask",
+  ]);
+  const isParallelStep = (s) =>
+    independentKinds.has(s?.kind) || (s?.kind === "browser_open" && s.newTab === true);
+  // If 2+ steps are independent opens/fetches AND no step closes all tabs or mutates the same site concurrently
+  const hasDestructive = steps.some((s) => ["close_all_tabs", "close_current_tab", "close_site"].includes(s?.kind));
+  if (hasDestructive) return false;
+  return steps.filter(isParallelStep).length >= 2 && steps.every(isParallelStep);
+}
+
+export function shouldUseParallelPlanner(rawText) {
+  const cmd = normalizeLead(rawText);
+  if (!cmd || cmd.startsWith("/") || cmd.length < 18 || cmd.length > 700) return false;
+  if (/\bnotepad\b/i.test(cmd)) return false;
+  if (/^(?:write|draft|compose|prepare|email)\b.*\b(?:e-?mail|gmail|g\s+mail)\b/i.test(cmd)) return false;
+  // Require clear multi-part connectors + at least 2 distinct verb/topic tasks (never trigger on simple single requests!)
+  const hasMultiVerb = /\b(?:and\s+(?:also\s+)?|;\s*|,\s*(?:and\s+)?|\bplus\b|\bas\s+well\s+as\b|\bwhile\b)/i.test(cmd);
+  if (!hasMultiVerb) return false;
+  const verbs = cmd.match(/\b(?:check|compare|summarize|search|find|open|fetch|tell\s+me|get|show|look\s+up|research|read|list|explain|recall|calculate)\b/gi) || [];
+  const distinct = new Set(verbs.map((v) => v.toLowerCase()));
+  // Parallel planner triggers for multi-branch info/research/mixed requests (weather + vitals + search, compare A and B, etc.)
+  const hasMixedSources =
+    (/\b(?:weather|forecast|temperature)\b/i.test(cmd) && /\b(?:vitals|cpu|ram|battery|disk|memory|note|notes|reminder|project|search|open|youtube|gmail|github|wiki)\b/i.test(cmd)) ||
+    (/\b(?:vitals|cpu|ram|battery|disk)\b/i.test(cmd) && /\b(?:note|notes|reminder|project|search|open|summarize|weather)\b/i.test(cmd)) ||
+    /\bcompare\b[\s\S]{3,}\b(?:and|vs\.?|versus)\b/i.test(cmd) ||
+    (verbs.length >= 2 && (distinct.size >= 2 || /\b(?:both|all\s+tabs|multiple|each)\b/i.test(cmd)));
+  // Do NOT hijack simple dependent media playback ("open yt and play song")
+  if (/^(?:open|go\s+to|launch)\s+(?:yt|y\s*t|you\s*tube|spotify)\s+(?:and|then)\s+(?:play|search)\b/i.test(cmd) && verbs.length <= 2) {
+    return false;
+  }
+  return hasMixedSources;
+}
+
+export function buildParallelPlanPrompt(goal, { working = null, summary = "", tabs = [], defaultEngine = "Brave", maxParallel = 3 } = {}) {
+  const ctx = formatWorkingContext(working, tabs);
+  return [
+    `Decide if this user request benefits from splitting into 2-5 subtasks (with parallel independent branches) or should stay a single task.`,
+    ctx ? `Live context:\n${ctx}` : "",
+    summary ? `Earlier summary:\n${summary.slice(0, 600)}` : "",
+    `User request: ${JSON.stringify(goal)}`,
+    `Default search engine: ${defaultEngine}`,
+    `Max parallel workers: ${maxParallel}`,
+    `Allowed tools:`,
+    `- {"id":"t1","label":"...","tool":"vitals","deps":[]}`,
+    `- {"id":"t2","label":"...","tool":"weather","deps":[]}`,
+    `- {"id":"t3","label":"...","tool":"memory_search","query":"keywords","deps":[]}`,
+    `- {"id":"t4","label":"...","tool":"open_tab","url":"https://...","deps":[]}`,
+    `- {"id":"t5","label":"...","tool":"search","engine":"brave|bing|google|youtube|wikipedia|github|reddit","query":"...","newTab":true,"deps":[]}`,
+    `- {"id":"t6","label":"...","tool":"summarize_tab","site":"...","deps":[]}`,
+    `- {"id":"t7","label":"...","tool":"ask","prompt":"focused sub-question","deps":[]}`,
+    `- {"id":"t8","label":"Combine results","tool":"synthesize","prompt":"short instruction","deps":["t1","t2"]}`,
+    `Rules:`,
+    `- If the request is simple or strictly single-step, return {"parallel":false,"tasks":[]}.`,
+    `- Only put tasks with NO dependency on each other in empty deps [].`,
+    `- Never include desktop clicks, deletions, payments, or file writes.`,
+    `Return JSON ONLY:`,
+    `{"parallel":true|false,"tasks":[{"id":"t1","label":"...","tool":"...","deps":[]}]}`
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+export function parseParallelPlan(raw, defaultEngine = "Brave") {
+  const obj = parsePlannerJSON(raw);
+  if (!obj || obj.parallel !== true || !Array.isArray(obj.tasks) || obj.tasks.length < 2) {
+    return { parallel: false, tasks: [] };
+  }
+  const allowedTools = new Set(["vitals", "weather", "memory_search", "open_tab", "search", "summarize_tab", "ask", "synthesize"]);
+  const seen = new Set();
+  const tasks = [];
+  for (const item of obj.tasks.slice(0, 5)) {
+    if (!item || typeof item !== "object") continue;
+    const tool = String(item.tool || "").trim();
+    if (!allowedTools.has(tool)) continue;
+    const id = String(item.id || `t${tasks.length + 1}`).replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 16) || `t${tasks.length + 1}`;
+    if (seen.has(id)) continue;
+    const label = String(item.label || tool).trim().slice(0, 90);
+    const deps = Array.isArray(item.deps)
+      ? item.deps.map((d) => String(d)).filter((d) => seen.has(d)) // only earlier IDs allowed => guaranteed DAG (zero cycles!)
+      : [];
+    const base = { id, label, tool, deps };
+    if (tool === "open_tab") {
+      const url = typeof item.url === "string" && /^https?:\/\//i.test(item.url) ? item.url : "";
+      if (!url) continue;
+      base.url = url;
+      base.resource = "tab-open";
+    } else if (tool === "search") {
+      const q = String(item.query || "").trim().slice(0, 200);
+      if (!q) continue;
+      const target = searchUrlFor(item.engine || defaultEngine, q);
+      base.url = target.url;
+      base.query = q;
+      base.engine = target.label;
+      base.newTab = item.newTab !== false;
+      base.resource = "tab-open";
+    } else if (tool === "memory_search") {
+      base.query = String(item.query || "").trim().slice(0, 200);
+      base.resource = "local";
+    } else if (tool === "summarize_tab") {
+      base.site = String(item.site || "").trim().slice(0, 60);
+      base.resource = "llm";
+    } else if (tool === "ask" || tool === "synthesize") {
+      base.prompt = String(item.prompt || label).trim().slice(0, 1000);
+      base.resource = "llm";
+    } else {
+      base.resource = "local";
+    }
+    seen.add(id);
+    tasks.push(base);
+  }
+  if (tasks.length < 2) return { parallel: false, tasks: [] };
+  return { parallel: true, tasks };
+}
+
+// Dependency-aware parallel scheduler: caps total concurrency and LLM concurrency separately (e.g., 1 LLM on Ollama, 3 on cloud).
+export async function executeTaskDAG(tasks, runTask, { maxConcurrency = 3, maxLlmConcurrency = 1, abort = { aborted: false }, onUpdate = () => {} } = {}) {
+  const states = new Map(tasks.map((t) => [t.id, "pending"]));
+  const results = new Map();
+  let activeTotal = 0;
+  let activeLlm = 0;
+
+  const isLlm = (t) => t.resource === "llm" || t.tool === "ask" || t.tool === "summarize_tab" || t.tool === "synthesize";
+  const emit = () => onUpdate(tasks.map((t) => ({ id: t.id, label: t.label, status: states.get(t.id), result: results.get(t.id) })));
+
+  return new Promise((resolve) => {
+    const finishIfDone = () => {
+      const done = tasks.every((t) => states.get(t.id) === "done" || states.get(t.id) === "error");
+      if (done) {
+        resolve(tasks.map((t) => ({ task: t, status: states.get(t.id), result: results.get(t.id) })));
+        return true;
+      }
+      return false;
+    };
+
+    const pump = () => {
+      if (abort.aborted) {
+        for (const t of tasks) {
+          if (states.get(t.id) === "pending") {
+            states.set(t.id, "error");
+            results.set(t.id, { ok: false, message: "Stopped." });
+          }
+        }
+        if (activeTotal === 0) {
+          emit();
+          finishIfDone();
+        }
+        return;
+      }
+
+      if (finishIfDone()) return;
+
+      for (const task of tasks) {
+        if (activeTotal >= maxConcurrency) break;
+        if (states.get(task.id) !== "pending") continue;
+        const deps = Array.isArray(task.deps) ? task.deps : [];
+        const ready = deps.every((d) => states.get(d) === "done" || states.get(d) === "error");
+        if (!ready) continue;
+        const needsLlm = isLlm(task);
+        if (needsLlm && activeLlm >= maxLlmConcurrency) continue;
+
+        states.set(task.id, "active");
+        activeTotal++;
+        if (needsLlm) activeLlm++;
+        emit();
+
+        Promise.resolve()
+          .then(() => {
+            const depOutputs = Object.fromEntries(deps.map((d) => [d, results.get(d)]));
+            return runTask(task, depOutputs);
+          })
+          .then((res) => {
+            states.set(task.id, res?.ok === false ? "error" : "done");
+            results.set(task.id, res);
+          })
+          .catch((err) => {
+            states.set(task.id, "error");
+            results.set(task.id, { ok: false, message: String(err?.message || err) });
+          })
+          .finally(() => {
+            activeTotal--;
+            if (needsLlm) activeLlm--;
+            emit();
+            pump();
+          });
+      }
+    };
+
+    pump();
+  });
 }
 
 // Detect requests that should run Kai's AI Goal-Planner + Observe-Act loop.
@@ -724,18 +1137,17 @@ export function shouldUseIntentRouter(rawText, { hasHistory = false } = {}) {
   return /\b(?:play|listen|song|songs|music|track|video|watch|open|close|shut|ditch|kill|switch|pull\s+up|bring\s+up|show|tab|tabs|window|search|find|look\s+up|click|press|scroll|pause|resume|mute|unmute|skip|next|reload|refresh|go\s+back|go\s+forward|youtube|yt|spotify|gmail|g\s+mail|inbox|mail|whatsapp|github|wikipedia|reddit|instagram|facebook|browser|brave|edge|google|bing|screen|summarize|this\s+page|current\s+page|read\s+(?:the|this)\s+page)\b/i.test(cmd);
 }
 
-export function buildRoutePrompt(rawText, { history = [], tabs = [], defaultEngine = "Brave" } = {}) {
+export function buildRoutePrompt(rawText, { history = [], tabs = [], defaultEngine = "Brave", working = null, summary = "" } = {}) {
   const recent = history
-    .slice(-6)
-    .map((m) => `${m.role === "assistant" ? "Kai" : "User"}: ${String(m.content || "").slice(0, 260)}`)
+    .slice(-12)
+    .map((m) => `${m.role === "assistant" ? "Kai" : "User"}: ${String(m.content || "").slice(0, 500)}`)
     .join("\n");
-  const openTabs = tabs.length
-    ? tabs.map((t) => `${t.title || t.url} (${t.url})`).join(" | ")
-    : "none";
+  const ctx = formatWorkingContext(working, tabs);
   return [
-    `Decide if the user's latest message is a browser/media/app action request (including follow-ups like "yes do it", "play it", "open that" that refer to a song, site, or item in recent conversation), or just normal chat.`,
+    `Decide if the user's latest message is a browser/media/app action request (including follow-ups like "yes do it", "play it", "like this video", "play this video in 2x", "slower", "open that" that refer to the active video/tab or recent conversation), or just normal chat.`,
+    ctx ? `Live workspace state:\n${ctx}` : "",
+    summary ? `Earlier conversation summary:\n${summary.slice(0, 800)}` : "",
     recent ? `Recent conversation:\n${recent}` : "",
-    `Open Kai Browser tabs: ${openTabs}`,
     `Default search engine: ${defaultEngine}`,
     `Latest user message: ${JSON.stringify(rawText)}`,
     `Available step tools (choose 1-4):`,
@@ -748,15 +1160,16 @@ export function buildRoutePrompt(rawText, { history = [], tabs = [], defaultEngi
     `- {"tool":"close_all_tabs"}`,
     `- {"tool":"switch_site","site":"youtube|gmail|..."}`,
     `- {"tool":"media_site","site":"youtube|spotify","action":"play|pause|mute|unmute"}`,
-    `- {"tool":"browser_media","action":"play|pause|mute|unmute|next|fullscreen"}`,
+    `- {"tool":"browser_media","action":"play|pause|toggle|mute|unmute|next|previous|fullscreen|exit_fullscreen|speed|speed_delta|seek|seek_delta|volume|volume_delta|restart|loop|captions|like|dislike|unlike","value":2}`,
     `- {"tool":"browser_scroll","action":"down|up|top|bottom"}`,
     `- {"tool":"browser_go","action":"back|forward|reload"}`,
     `- {"tool":"browser_click","text":"visible button/link text"}`,
     `- {"tool":"browser_type","text":"text to type"}`,
     `- {"tool":"browser_summarize"}`,
+    `IMPORTANT: If a video/song is already open and the user asks to change speed (e.g. "2x", "faster", "slower"), skip/rewind, like/dislike, loop, restart, mute, or adjust volume, ALWAYS use "browser_media" on the current player — NEVER search YouTube for "this video in 2x"!`,
     `Return JSON ONLY with exact keys:`,
     `{"route":"actions"|"agent"|"chat","steps":[...]}`,
-    `Use "actions" when you can map the request directly to the steps above (for example, after mentioning "Kangana Tera Ni" if user says "yes do it", return {"route":"actions","steps":[{"tool":"youtube_play","query":"Kangana Tera Ni","newTab":false}]}). Use "agent" only for complex multi-step reading/browsing or screen tasks. Use "chat" for normal conversation or questions.`,
+    `Use "actions" when you can map the request directly to the steps above. Use "agent" only for complex multi-step reading/browsing or screen tasks. Use "chat" for normal conversation or questions.`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -823,8 +1236,23 @@ export function parseRouterResult(raw, defaultEngine = "Brave") {
     } else if (tool === "media_site" && s.site && ["play", "pause", "mute", "unmute"].includes(String(s.action))) {
       const resolved = lookupSite(s.site);
       if (resolved) steps.push({ kind: "media_site", action: String(s.action), site: resolved.label, match: resolved.match, goal: `${String(s.action)} ${resolved.label}` });
-    } else if (tool === "browser_media" && ["play", "pause", "mute", "unmute", "next", "fullscreen"].includes(String(s.action))) {
-      steps.push({ kind: "browser_media", action: String(s.action), goal: `Control media (${s.action})` });
+    } else if (
+      tool === "browser_media" &&
+      [
+        "play", "pause", "toggle", "mute", "unmute", "next", "previous", "prev",
+        "fullscreen", "exit_fullscreen", "speed", "speed_delta", "seek",
+        "seek_delta", "volume", "volume_delta", "restart", "loop", "captions",
+        "like", "dislike", "unlike",
+      ].includes(String(s.action))
+    ) {
+      const action = String(s.action) === "prev" ? "previous" : String(s.action);
+      const val = typeof s.value === "number" && Number.isFinite(s.value) ? s.value : typeof s.value === "boolean" ? s.value : undefined;
+      steps.push({
+        kind: "browser_media",
+        action,
+        ...(val !== undefined ? { value: val } : {}),
+        goal: action === "speed" && val !== undefined ? `Set playback speed to ${val}×` : `Control media (${action})`,
+      });
     } else if (tool === "browser_scroll" && ["down", "up", "top", "bottom"].includes(String(s.action))) {
       steps.push({ kind: "browser_scroll", dir: String(s.action), goal: `Scroll ${s.action}` });
     } else if (tool === "browser_go" && ["back", "forward", "reload"].includes(String(s.action))) {
