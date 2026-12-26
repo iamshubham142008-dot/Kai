@@ -45103,6 +45103,60 @@ function Ey(i, e) {
     i.state === "closed" && (clearInterval(o), ds.level = 0, ds.bins.fill(0));
   });
 }
+const VOICE_LANGS = [
+  ["auto", "Auto-detect (99 languages)"],
+  ["en", "English"],
+  ["hi", "Hindi (हिन्दी)"],
+  ["hinglish", "Hinglish (Hindi + English)"],
+  ["pa", "Punjabi (ਪੰਜਾਬੀ)"],
+  ["ur", "Urdu (اردو)"],
+  ["bn", "Bengali (বাংলা)"],
+  ["ta", "Tamil (தமிழ்)"],
+  ["te", "Telugu (తెలుగు)"],
+  ["mr", "Marathi (मराठी)"],
+  ["gu", "Gujarati (ગુજરાતી)"],
+  ["es", "Spanish (Español)"],
+  ["fr", "French (Français)"],
+  ["de", "German (Deutsch)"],
+  ["ar", "Arabic (العربية)"],
+  ["pt", "Portuguese (Português)"],
+  ["ru", "Russian (Русский)"],
+  ["it", "Italian (Italiano)"],
+  ["ja", "Japanese (日本語)"],
+  ["ko", "Korean (한국어)"],
+  ["zh", "Chinese (中文)"],
+  ["nl", "Dutch (Nederlands)"],
+  ["tr", "Turkish (Türkçe)"],
+  ["id", "Indonesian"]
+];
+const VOICE_PRESETS = {
+  Natural: { pitch: 0, warmth: 0, brightness: 0, expressiveness: 0.67, cadence: 0.8 },
+  Warm:    { pitch: -1, warmth: 4, brightness: -1.5, expressiveness: 0.72, cadence: 0.85 },
+  Crisp:   { pitch: 0, warmth: -1, brightness: 4.5, expressiveness: 0.6, cadence: 0.75 },
+  Soft:    { pitch: 1, warmth: 1.5, brightness: -3, expressiveness: 0.55, cadence: 0.7 },
+  Deep:    { pitch: -3, warmth: 5, brightness: -2, expressiveness: 0.62, cadence: 0.78 },
+  Bright:  { pitch: 2, warmth: -1.5, brightness: 3.5, expressiveness: 0.82, cadence: 0.9 }
+};
+const VOICE_SAMPLES = {
+  "hi-IN": "नमस्ते! मैं काई हूँ। बताइए, आज मैं आपकी क्या मदद कर सकती हूँ?",
+  "en-GB": "Hello! I am Kai. Lovely to speak with you today. How can I help?",
+  "en-US": "Hello! I am Kai. This is how my voice sounds with your current tone settings."
+};
+function resampleTo16k(samples, srcRate) {
+  if (!srcRate || srcRate === 16000) return samples;
+  const ratio = srcRate / 16000;
+  const outLen = Math.max(1, Math.round(samples.length / ratio));
+  const out = new Float32Array(outLen);
+  for (let i = 0; i < outLen; i++) {
+    const pos = i * ratio;
+    const idx = Math.floor(pos);
+    const frac = pos - idx;
+    const a = samples[idx] || 0;
+    const b = samples[Math.min(samples.length - 1, idx + 1)] || a;
+    out[i] = a + (b - a) * frac;
+  }
+  return out;
+}
 class r4 {
   constructor(e, n, r, getConfig) {
     this.update = e, this.heard = n, this.error = r, this.getConfig = getConfig;
@@ -45122,8 +45176,10 @@ class r4 {
   talking = false;
   wake = false;
   testing = false;
+  previewMode = false;
+  onPreview = null;
   stopMic() {
-    clearTimeout(this.wakeTimer), this.wakeTimer = null, this.session++, this.wake = false, this.testing = false, this.input?.getTracks().forEach((e) => e.stop()), this.input = void 0, this.record?.close().catch(() => {
+    clearTimeout(this.wakeTimer), this.wakeTimer = null, this.session++, this.wake = false, this.testing = false, this.previewMode = false, this.input?.getTracks().forEach((e) => e.stop()), this.input = void 0, this.record?.close().catch(() => {
     }), this.record = void 0, vt("device", { name: "microphone", on: false }).catch(() => {
     }), this.update("Resting");
   }
@@ -45137,7 +45193,7 @@ class r4 {
     }), this.output = void 0, this.talking = false, this.queue = Promise.resolve();
   }
   cleanSpeech(e) {
-    return e.replace(/```[\s\S]*?```/g, " ").replace(/\[([^\]]+)\]\((?:https?:\/\/|mailto:)[^)]+\)/g, "$1").replace(/https?:\/\/\S+/g, "").replace(/[*_`#|<>]+/g, "").replace(/\s+/g, " ").trim();
+    return String(e || "").replace(/```[\s\S]*?```/g, " ").replace(/\[([^\]]+)\]\((?:https?:\/\/|mailto:)[^)]+\)/g, "$1").replace(/https?:\/\/\S+/g, "").replace(/[*_`#|<>]+/g, "").replace(/\s+/g, " ").trim();
   }
   splitSpeech(e, limit = 700) {
     const parts = [];
@@ -45153,37 +45209,83 @@ class r4 {
     return parts;
   }
   say(e, n) {
+    const cfg = n || this.getConfig?.() || {};
     const chunks = this.splitSpeech(e);
     if (!chunks.length) return;
     const r = this.playId;
+    const pitch = Number(cfg.pitch ?? 0);
+    const warmth = Number(cfg.warmth ?? 0);
+    const brightness = Number(cfg.brightness ?? 0);
+    const speed = Number(cfg.speed ?? 1);
+    const voiceId = cfg.voiceId || "en_US-lessac-medium";
+    const expressiveness = Number(cfg.expressiveness ?? 0.667);
+    const cadence = Number(cfg.cadence ?? 0.8);
     this.queue = this.queue.then(async () => {
       for (const chunk of chunks) {
         if (r !== this.playId) return;
         const o = await vt("tts", {
           text: chunk,
-          speed: n.speed || 1
+          speed,
+          voiceId,
+          pitch,
+          expressiveness,
+          cadence
         });
         if (r !== this.playId) return;
-        const l = this.output = new AudioContext(), c = await l.decodeAudioData(
+        const l = this.output = new AudioContext();
+        if (cfg.speaker && typeof l.setSinkId === "function") {
+          try { await l.setSinkId(cfg.speaker); } catch {}
+        }
+        const c = await l.decodeAudioData(
           Uint8Array.from(atob(o), (d) => d.charCodeAt(0)).buffer
         );
         if (r !== this.playId) {
-          l.close().catch(() => {
-          });
+          l.close().catch(() => {});
           return;
         }
-        const f = this.source = l.createBufferSource(), p = l.createGain();
-        p.gain.value = n.loudness ?? 0.8, f.buffer = c, f.connect(p), p.connect(l.destination), Ey(l, p), this.talking = true, this.update("Speaking"), await new Promise((d) => {
-          f.onended = () => d(), f.start();
-        }), r === this.playId && (this.source = void 0, this.output = void 0, await l.close().catch(() => {
-        }));
+        const f = this.source = l.createBufferSource();
+        f.buffer = c;
+        // True independent pitch shift (backend length_scale compensates duration!)
+        f.playbackRate.value = Math.pow(2, Math.max(-5, Math.min(5, pitch)) / 12);
+        const lowEq = l.createBiquadFilter();
+        lowEq.type = "lowshelf";
+        lowEq.frequency.value = 220;
+        lowEq.gain.value = Math.max(-8, Math.min(8, warmth));
+        const highEq = l.createBiquadFilter();
+        highEq.type = "highshelf";
+        highEq.frequency.value = 3600;
+        highEq.gain.value = Math.max(-8, Math.min(8, brightness));
+        const p = l.createGain();
+        p.gain.value = cfg.loudness ?? 0.8;
+        f.connect(lowEq);
+        lowEq.connect(highEq);
+        highEq.connect(p);
+        p.connect(l.destination);
+        Ey(l, p);
+        this.talking = true;
+        this.update("Speaking");
+        await new Promise((d) => {
+          f.onended = () => d();
+          f.start();
+        });
+        if (r === this.playId) {
+          this.source = void 0;
+          this.output = void 0;
+          await l.close().catch(() => {});
+        }
       }
-      r === this.playId && (this.talking = false, this.update(this.wake ? "Listening" : "Resting"));
+      if (r === this.playId) {
+        this.talking = false;
+        this.update(this.wake ? "Listening" : "Resting");
+      }
     }).catch((o) => {
-      r === this.playId && (this.stopSpeech(), this.error(o));
+      if (r === this.playId) {
+        this.stopSpeech();
+        this.error(o);
+      }
     });
   }
-  async listen(e, n = "once") {
+  async listen(e, n = "once", onPreview = null) {
     this.stopMic(), this.stopSpeech();
     const r = this.session;
     await vt("device", { name: "microphone", on: true });
@@ -45200,11 +45302,21 @@ class r4 {
       o.getTracks().forEach((b) => b.stop());
       return;
     }
-    this.input = o, this.wake = n === "wake", this.testing = n === "test", o.getTracks()[0].onended = () => this.stopMic();
-    const l = this.record = new AudioContext({ sampleRate: 16e3 }), c = l.createMediaStreamSource(o), f = l.createScriptProcessor(2048, 1, 1);
+    this.input = o, this.wake = n === "wake", this.testing = n === "test", this.previewMode = n === "preview", this.onPreview = onPreview;
+    o.getTracks()[0].onended = () => this.stopMic();
+    // Honor OS native rate safely and resample cleanly to 16 kHz mono for Whisper
+    let l;
+    try { l = new AudioContext({ sampleRate: 16e3 }); } catch { l = new AudioContext(); }
+    this.record = l;
+    const actualRate = l.sampleRate || 16e3;
+    const c = l.createMediaStreamSource(o), f = l.createScriptProcessor(2048, 1, 1);
     c.connect(f), f.connect(l.destination), Ey(l, c), this.update("Listening");
     let p = [], d = 0, m = false, x = false, _ = false, v = 0;
-    const maxFrames = 270, endFrames = 8, preRoll = 6;
+    const framesPerSec = actualRate / 2048;
+    const preRoll = Math.max(8, Math.round(framesPerSec * 1.15));
+    const endFrames = Math.max(8, Math.round(framesPerSec * 1.25));
+    const maxFrames = Math.round(framesPerSec * 35);
+    const silentLimit = Math.round(framesPerSec * 13);
     f.onaudioprocess = async (b) => {
       if (this.testing || x || this.talking || r !== this.session) {
         p = [], m = false;
@@ -45212,31 +45324,59 @@ class r4 {
       }
       const cfg = this.getConfig?.() || e;
       const E = b.inputBuffer.getChannelData(0);
-      if (Math.sqrt(E.reduce((O, T) => O + T * T, 0) / E.length) > (cfg.threshold ?? 0.016) ? (m = true, d = 0) : d++, p.push(Int16Array.from(E, (O) => Math.round(X1(O, -1, 1) * 32767))), !m && p.length > preRoll && p.shift(), v++, !m && !this.wake && v > 95) {
-        this.stopMic(), this.error(Error("No speech detected."));
+      let sumSq = 0;
+      for (let idx = 0; idx < E.length; idx++) sumSq += E[idx] * E[idx];
+      const rms = Math.sqrt(sumSq / E.length);
+      const thr = cfg.threshold ?? 0.014;
+      if (rms > thr) { m = true; d = 0; } else d++;
+      p.push(Float32Array.from(E));
+      if (!m && p.length > preRoll) p.shift();
+      v++;
+      if (!m && !this.wake && v > silentLimit) {
+        this.stopMic(), this.error(Error("No speech detected. Try lowering Silence threshold in Settings → Voice."));
         return;
       }
       if (!m || d < endFrames && p.length < maxFrames) return;
       x = true;
-      const y = new Int16Array(p.length * 2048);
-      p.forEach((O, T) => y.set(O, T * 2048)), p = [], m = false, d = v = 0;
+      const total = p.reduce((acc, ch) => acc + ch.length, 0);
+      const flat = new Float32Array(total);
+      let off = 0;
+      for (const ch of p) { flat.set(ch, off); off += ch.length; }
+      p = [], m = false, d = v = 0;
+      const resampled = resampleTo16k(flat, actualRate);
+      const pcm = Int16Array.from(resampled, (val) => Math.round(X1(val, -1, 1) * 32767));
       try {
-        let O = await vt("stt", { data: a4(new Uint8Array(y.buffer)) });
+        const res = await vt("stt", {
+          data: a4(new Uint8Array(pcm.buffer)),
+          language: cfg.sttLang || "auto",
+          task: cfg.sttTask || "transcribe",
+          sttModel: cfg.sttModel || "small",
+          meta: true
+        });
         if (r !== this.session) return;
+        let text = typeof res === "string" ? res : (res?.text || "");
+        const detectedLang = typeof res === "object" ? (res?.language || "") : "";
+        const prob = typeof res === "object" ? (res?.probability || 0) : 0;
+        if (this.previewMode) {
+          this.stopMic();
+          if (typeof this.onPreview === "function") this.onPreview({ text: text.trim(), language: detectedLang, probability: prob });
+          return;
+        }
         if (this.wake && !_) {
           const liveCfg = this.getConfig?.() || e;
-          const T = (liveCfg.wakeWord || "Kai").trim().toLowerCase(), z = O.trim().toLowerCase().replace(/^hey[ ,]+/, "");
+          const T = (liveCfg.wakeWord || "Kai").trim().toLowerCase(), z = text.trim().toLowerCase().replace(/^hey[ ,]+/, "");
           if (!T || !z.startsWith(T) || /[a-z]/.test(z.charAt(T.length))) return;
-          O = z.slice(T.length).replace(/^[ ,.!?]+/, "");
+          text = z.slice(T.length).replace(/^[ ,.!?]+/, "");
           const G = l.createOscillator(), w = l.createGain();
-          if (G.frequency.value = 740, w.gain.value = 0.05, G.connect(w), w.connect(l.destination), G.start(), G.stop(l.currentTime + 0.12), !O) {
+          if (G.frequency.value = 740, w.gain.value = 0.05, G.connect(w), w.connect(l.destination), G.start(), G.stop(l.currentTime + 0.12), !text) {
             clearTimeout(this.wakeTimer), _ = true, this.wakeTimer = setTimeout(() => {
               _ = false, this.wakeTimer = null;
             }, 8e3);
             return;
           }
         }
-        clearTimeout(this.wakeTimer), this.wakeTimer = null, _ = false, this.wake || this.stopMic(), O.trim() && this.heard(O.trim());
+        clearTimeout(this.wakeTimer), this.wakeTimer = null, _ = false, this.wake || this.stopMic();
+        if (text.trim()) this.heard(text.trim(), detectedLang);
       } catch (O) {
         r === this.session && (this.stopMic(), this.error(O));
       } finally {
@@ -45245,6 +45385,7 @@ class r4 {
     };
   }
 }
+
 const Ty = (i, e) => Math.hypot(i[0] - e[0], i[1] - e[1]);
 class s4 {
   constructor(e, n, r) {
@@ -45560,7 +45701,7 @@ function wy(i) {
   const c = /^(?:"([^"]*)"|“([^”]*)”|'([^']*)')[.!?]?$/.exec(l);
   return c && (l = c[1] ?? c[2] ?? c[3]), { kind: "write", text: l };
 }
-const f4 = "data:image/svg+xml,%3csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20128%20128'%20width='128'%20height='128'%3e%3ccircle%20cx='64'%20cy='64'%20r='52'%20fill='%237393FA'/%3e%3cellipse%20cx='64'%20cy='66'%20rx='62'%20ry='21'%20fill='none'%20stroke='%23486CE0'%20stroke-width='5'%20transform='rotate(-20%2064%2066)'/%3e%3cpath%20d='M14%2073%20A51%2051%200%200%201%20109%2040%20L92%2056%2060%2072%2029%2081Z'%20fill='%237393FA'/%3e%3crect%20x='44'%20y='45'%20rx='6'%20width='11'%20height='23'%20fill='white'/%3e%3crect%20x='73'%20y='45'%20rx='6'%20width='11'%20height='23'%20fill='white'/%3e%3ccircle%20cx='108'%20cy='24'%20r='12'%20fill='%23ffb18e'/%3e%3c/svg%3e", h4 = [
+const f4 = "./assets/bloom-logo.svg", h4 = [
   "General",
   "AI & Vision",
   "Voice",
@@ -46110,6 +46251,8 @@ function d4() {
   const [browserExpanded, setBrowserExpanded] = ht.useState(false);
   const [browserTaskNote, setBrowserTaskNote] = ht.useState("");
   const [vitalsOpen, setVitalsOpen] = ht.useState(false);
+  const [voiceCatalog, setVoiceCatalog] = ht.useState(null);
+  const [sttTestResult, setSttTestResult] = ht.useState(null);
   const tabsRef = ht.useRef([]);
   const activeTabIdRef = ht.useRef("");
   const webviewMapRef = ht.useRef(/* @__PURE__ */ new Map());
@@ -46903,6 +47046,27 @@ function d4() {
     xe.current.cancelled = xe.current.busy;
     xe.current.busy && hnCancel(xe.current.busy), ze.stopSpeech(), ze.stopMic(), k("Resting");
   }
+  async function refreshVoiceCatalog() {
+    try {
+      const cat = await vt("voiceCatalog");
+      if (cat?.sttModels && cat?.ttsVoices) setVoiceCatalog(cat);
+    } catch {}
+  }
+  async function downloadVoiceAsset(kind, assetId) {
+    const _e = crypto.randomUUID();
+    yt({ op: "voiceAsset", id: _e, status: "Preparing…" });
+    try {
+      const cat = await vt("voiceAsset", { kind, id: assetId }, _e);
+      if (cat?.sttModels) setVoiceCatalog(cat);
+      const anyStt = cat?.sttModels?.some((m2) => m2.installed);
+      const anyTts = cat?.ttsVoices?.some((v2) => v2.installed);
+      if (anyStt && anyTts) r((De) => ({ ...De, voice: true }));
+      await Mi("Installed voice asset: " + assetId);
+      tt("Installed " + assetId);
+    } finally {
+      yt(null);
+    }
+  }
   async function ni(I) {
     const _e = crypto.randomUUID();
     yt({ op: I, id: _e, status: "Preparing…" });
@@ -47339,7 +47503,8 @@ function d4() {
   }
   Object.assign(xe.current, {
     submit: ci,
-    heard: (I) => {
+    heard: (I, lang = "") => {
+      if (lang && lang !== "en") tt("Heard (" + lang.toUpperCase() + "): " + I.slice(0, 48));
       if (mailDraft) return;
       if (_ === "Settings" && b === "AI & Vision") {
         tt("Close AI settings before dictating.");
@@ -47413,7 +47578,7 @@ function d4() {
   }, []), ht.useEffect(() => {
     !scrollLocked.current && ke.current && (ke.current.scrollTop = ke.current.scrollHeight);
   }, [pe, p]), ht.useEffect(() => {
-    _ === "Settings" ? navigator.mediaDevices.enumerateDevices().then(xt).catch(Ht) : ze.testing && ze.stopMic();
+    _ === "Settings" ? (navigator.mediaDevices.enumerateDevices().then(xt).catch(Ht), b === "Voice" && refreshVoiceCatalog()) : (ze.testing || ze.previewMode) && ze.stopMic();
   }, [_, b]);
   ht.useEffect(() => {
     if (!_) {
@@ -47859,7 +48024,7 @@ function d4() {
                 Dt("browserEngine", ["Brave", "Edge (Bing)"], "Brave")
               ),
               at("Temperature", Dt("unit", ["°C", "°F"])),
-              /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "About Kai", /* @__PURE__ */ ht.createElement("small", null, "Desktop companion")), /* @__PURE__ */ ht.createElement("small", null, "Version 1.3.2")),
+              /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "About Kai", /* @__PURE__ */ ht.createElement("small", null, "Desktop companion")), /* @__PURE__ */ ht.createElement("small", null, "Version 1.3.3")),
               L.jsx("h3", { children: "Application paths" }),
               L.jsx("p", {
                 children: "Override automatic detection for an installed app."
@@ -48006,72 +48171,257 @@ function d4() {
             }
           )
           ),
-          b === "Voice" && L.jsxs(L.Fragment, {
-            children: [
-              L.jsx("p", {
-                children: "Whisper small.en and Piper Lessac run locally. The 549 MB voice pack downloads from Hugging Face."
-              }),
-              at(
-                n.voice ? "Voice pack installed" : "Voice pack",
-                Kt("voice", n.voice ? "Verify files" : "Download")
-              ),
-              at("Microphone", ot("mic", "audioinput")),
-              at("Input level", L.jsx("progress", { value: ae, max: 1 })),
-              L.jsxs("div", {
-                className: "actions",
-                children: [
-                  L.jsx("button", {
-                    className: "soft",
-                    onClick: () => Ve(() => ln("test")),
-                    children: Ge ? "Stop microphone" : "Test microphone"
-                  }),
-                  L.jsx("button", {
-                    className: "soft",
-                    onClick: () => Ve(async () => {
-                      const I = new AudioContext(), _e = I.createOscillator(), De = I.createGain();
-                      De.gain.value = 0.07, _e.connect(De), De.connect(I.destination), _e.start(), _e.stop(I.currentTime + 0.32), _e.onended = () => I.close();
-                    }),
-                    children: "Test speakers"
-                  }),
-                  L.jsx("button", {
-                    className: "soft",
-                    onClick: () => Ve(
-                      async () => xt(await navigator.mediaDevices.enumerateDevices())
-                    ),
-                    children: "Refresh"
-                  })
-                ]
-              }),
-              St("speak", "Speak replies", "Uses the local voice pack."),
-              at("Voice speed", Vt("speed", 0.65, 1.5, 0.05, 1)),
-              at("Voice volume", Vt("loudness", 0, 1, 0.02, 0.8)),
-              at(
-                "Wake phrase",
-                L.jsx("input", {
-                  value: i.wakeWord ?? "Kai",
-                  maxLength: 24,
-                  onChange: (I) => ti({ wakeWord: I.target.value })
-                })
-              ),
-              at(
-                "Silence threshold",
-                Vt("threshold", 4e-3, 0.065, 2e-3, 0.016),
-                "Lower values detect quieter sounds."
-              ),
-              at(
-                "Wake listening",
-                L.jsx("button", {
-                  className: "soft",
-                  onClick: () => Ve(() => ln("wake")),
-                  children: Ge ? "Stop" : "Start"
+          b === "Voice" && (() => {
+            const sttList = voiceCatalog?.sttModels || [
+              { id: "small", label: "Small · Multilingual (99 langs)", sizeMB: 464, installed: false },
+              { id: "base", label: "Base · Multilingual (Fast)", sizeMB: 141, installed: false },
+              { id: "medium", label: "Medium · Multilingual (Best)", sizeMB: 1460, installed: false },
+              { id: "base.en", label: "Base.en · Legacy English", sizeMB: 141, installed: n.voice }
+            ];
+            const ttsList = voiceCatalog?.ttsVoices || [
+              { id: "en_US-lessac-medium", label: "Lessac · US Female (Clear & Balanced)", lang: "en-US", sizeMB: 60, installed: n.voice }
+            ];
+            const selStt = i.sttModel || "small";
+            const selSttInfo = sttList.find((m2) => m2.id === selStt) || sttList[0];
+            const selTts = i.voiceId || "en_US-lessac-medium";
+            const selTtsInfo = ttsList.find((v2) => v2.id === selTts) || ttsList[0];
+            const curPreset = i.voicePreset || "Natural";
+            const fmtVal = (val, unit = "") => L.jsx("small", { className: "bloom-val", children: val + unit });
+            return L.jsxs("div", {
+              className: "bloom-voice-settings",
+              children: [
+                L.jsx("h3", { children: "Voice input · Multilingual speech recognition" }),
+                L.jsx("p", {
+                  children: "Use a multilingual Whisper model so Kai accurately understands English, Hindi, Hinglish, and 90+ languages offline. Audio is automatically resampled to 16 kHz and normalized."
                 }),
-                "Say the phrase before a command. Stops when hidden."
-              ),
-              L.jsx("p", {
-                children: "Press Ctrl + Shift + Space for one utterance. Press again to stop."
-              })
-            ]
-          }),
+                at(
+                  "Input language",
+                  L.jsx("select", {
+                    value: i.sttLang || "auto",
+                    onChange: (ev) => ti({ sttLang: ev.target.value }),
+                    children: VOICE_LANGS.map(([code, label]) => L.jsx("option", { value: code, children: label }, code))
+                  }),
+                  "Auto-detect works across languages automatically."
+                ),
+                at(
+                  "Recognition mode",
+                  L.jsx("select", {
+                    value: i.sttTask || "transcribe",
+                    onChange: (ev) => ti({ sttTask: ev.target.value }),
+                    children: [
+                      L.jsx("option", { value: "transcribe", children: "Keep spoken language" }, "transcribe"),
+                      L.jsx("option", { value: "translate", children: "Translate speech to English" }, "translate")
+                    ]
+                  }),
+                  "Translate converts Hindi, Spanish, French, etc. into English text."
+                ),
+                at(
+                  "Whisper model",
+                  L.jsxs("div", {
+                    className: "bloom-inline-ctrl",
+                    children: [
+                      L.jsx("select", {
+                        value: selStt,
+                        onChange: (ev) => ti({ sttModel: ev.target.value }),
+                        children: sttList.map((m2) => L.jsx("option", { value: m2.id, children: m2.label + (m2.installed ? " ✓" : ` (${m2.sizeMB} MB)`) }, m2.id))
+                      }),
+                      L.jsx("button", {
+                        type: "button",
+                        className: selSttInfo?.installed ? "soft" : "primary",
+                        disabled: !!lt,
+                        onClick: () => Ve(() => downloadVoiceAsset("stt", selStt)),
+                        children: selSttInfo?.installed ? "Verify" : "Download"
+                      })
+                    ]
+                  }),
+                  selSttInfo?.installed ? "Installed locally and isolated in its own folder." : `Requires ${selSttInfo?.sizeMB || 0} MB download from Hugging Face.`
+                ),
+                at("Microphone", ot("mic", "audioinput")),
+                at("Input level", L.jsx("progress", { value: ae, max: 1 })),
+                at(
+                  "Silence threshold",
+                  L.jsxs("div", {
+                    className: "bloom-slider-row",
+                    children: [Vt("threshold", 4e-3, 0.06, 2e-3, 0.014), fmtVal(Number(i.threshold ?? 0.014).toFixed(3))]
+                  }),
+                  "Lower detects softer speech; raise slightly in noisy rooms."
+                ),
+                L.jsxs("div", {
+                  className: "actions",
+                  children: [
+                    L.jsx("button", {
+                      type: "button",
+                      className: "soft",
+                      onClick: () => Ve(() => ln("test")),
+                      children: Ge ? "Stop microphone" : "Test microphone"
+                    }),
+                    L.jsx("button", {
+                      type: "button",
+                      className: "primary",
+                      disabled: !n.voice && !sttList.some((m2) => m2.installed),
+                      onClick: () => Ve(async () => {
+                        if (ze.input) { ze.stopMic(); return; }
+                        if (!i.microphone) { dn("Privacy"), tt("Allow microphone access first."); return; }
+                        setSttTestResult({ status: "Listening… speak naturally now." });
+                        await ze.listen(i, "preview", (res) => {
+                          setSttTestResult(res);
+                          tt(res.text ? `Heard (${(res.language || "en").toUpperCase()})` : "No clear speech heard.");
+                        });
+                      }),
+                      children: ze.previewMode ? "Stop test" : "Test transcript"
+                    }),
+                    L.jsx("button", {
+                      type: "button",
+                      className: "soft",
+                      onClick: () => Ve(async () => {
+                        xt(await navigator.mediaDevices.enumerateDevices());
+                        refreshVoiceCatalog();
+                      }),
+                      children: "Refresh"
+                    })
+                  ]
+                }),
+                sttTestResult && L.jsxs("div", {
+                  className: "bloom-stt-result",
+                  role: "status",
+                  children: [
+                    sttTestResult.status
+                      ? L.jsx("span", { children: sttTestResult.status })
+                      : sttTestResult.text
+                        ? L.jsxs(L.Fragment, {
+                            children: [
+                              L.jsx("strong", { children: (sttTestResult.language || "auto").toUpperCase() + (sttTestResult.probability ? ` · ${Math.round(sttTestResult.probability * 100)}%` : "") }),
+                              L.jsx("span", { children: sttTestResult.text })
+                            ]
+                          })
+                        : L.jsx("span", { children: "Nothing recognized — speak closer to the mic or lower the threshold." })
+                  ]
+                }),
+                at(
+                  "Wake phrase",
+                  L.jsx("input", {
+                    value: i.wakeWord ?? "Kai",
+                    maxLength: 24,
+                    onChange: (I) => ti({ wakeWord: I.target.value })
+                  })
+                ),
+                at(
+                  "Wake listening",
+                  L.jsx("button", {
+                    type: "button",
+                    className: "soft",
+                    onClick: () => Ve(() => ln("wake")),
+                    children: Ge ? "Stop" : "Start"
+                  }),
+                  "Say the phrase before a command. Stops when hidden. Hotkey: Ctrl + Shift + Space."
+                ),
+                L.jsx("h3", { children: "Voice output · Voices & tone customization" }),
+                St("speak", "Speak replies", "Reads Kai’s responses aloud locally with your chosen voice & tone."),
+                at(
+                  "Output voice",
+                  L.jsxs("div", {
+                    className: "bloom-inline-ctrl",
+                    children: [
+                      L.jsx("select", {
+                        value: selTts,
+                        onChange: (ev) => ti({ voiceId: ev.target.value }),
+                        children: ttsList.map((v2) => L.jsx("option", { value: v2.id, children: v2.label + (v2.installed ? " ✓" : ` (${v2.sizeMB} MB)`) }, v2.id))
+                      }),
+                      L.jsx("button", {
+                        type: "button",
+                        className: selTtsInfo?.installed ? "soft" : "primary",
+                        disabled: !!lt,
+                        onClick: () => Ve(() => downloadVoiceAsset("tts", selTts)),
+                        children: selTtsInfo?.installed ? "Verify" : "Download"
+                      })
+                    ]
+                  }),
+                  selTtsInfo?.installed ? `Ready · ${selTtsInfo.lang}` : `Download ${selTtsInfo?.sizeMB || 60} MB Piper neural voice.`
+                ),
+                at(
+                  "Tone preset",
+                  L.jsx("div", {
+                    className: "bloom-preset-pills",
+                    role: "group",
+                    "aria-label": "Voice tone presets",
+                    children: Object.entries(VOICE_PRESETS).map(([presetName, vals]) =>
+                      L.jsx("button", {
+                        type: "button",
+                        className: curPreset === presetName ? "is-active" : "",
+                        "aria-pressed": curPreset === presetName,
+                        onClick: () => ti({ voicePreset: presetName, ...vals }),
+                        children: presetName
+                      }, presetName)
+                    )
+                  })
+                ),
+                at(
+                  "Voice speed",
+                  L.jsxs("div", { className: "bloom-slider-row", children: [Vt("speed", 0.65, 1.5, 0.05, 1), fmtVal(Number(i.speed ?? 1).toFixed(2), "×")] })
+                ),
+                at(
+                  "Pitch / tone",
+                  L.jsxs("div", { className: "bloom-slider-row", children: [Vt("pitch", -4, 4, 0.5, 0), fmtVal((Number(i.pitch ?? 0) > 0 ? "+" : "") + Number(i.pitch ?? 0).toFixed(1), " st")] }),
+                  "Shifts vocal pitch independently without changing speed."
+                ),
+                at(
+                  "Expressiveness",
+                  L.jsxs("div", { className: "bloom-slider-row", children: [Vt("expressiveness", 0.25, 1.0, 0.05, 0.67), fmtVal(Number(i.expressiveness ?? 0.67).toFixed(2))] }),
+                  "Lower is calm & steady; higher is livelier and more animated."
+                ),
+                at(
+                  "Cadence / rhythm",
+                  L.jsxs("div", { className: "bloom-slider-row", children: [Vt("cadence", 0.3, 1.2, 0.05, 0.8), fmtVal(Number(i.cadence ?? 0.8).toFixed(2))] }),
+                  "Adjusts pacing variation between syllables and phrases."
+                ),
+                at(
+                  "Warmth (low EQ)",
+                  L.jsxs("div", { className: "bloom-slider-row", children: [Vt("warmth", -6, 6, 0.5, 0), fmtVal((Number(i.warmth ?? 0) > 0 ? "+" : "") + Number(i.warmth ?? 0).toFixed(1), " dB")] })
+                ),
+                at(
+                  "Brightness (high EQ)",
+                  L.jsxs("div", { className: "bloom-slider-row", children: [Vt("brightness", -6, 6, 0.5, 0), fmtVal((Number(i.brightness ?? 0) > 0 ? "+" : "") + Number(i.brightness ?? 0).toFixed(1), " dB")] })
+                ),
+                at(
+                  "Voice volume",
+                  L.jsxs("div", { className: "bloom-slider-row", children: [Vt("loudness", 0, 1, 0.02, 0.8), fmtVal(Math.round(Number(i.loudness ?? 0.8) * 100), "%")] })
+                ),
+                at("Output speaker", ot("speaker", "audiooutput")),
+                L.jsxs("div", {
+                  className: "actions",
+                  children: [
+                    L.jsx("button", {
+                      type: "button",
+                      className: "primary",
+                      disabled: !selTtsInfo?.installed && !n.voice,
+                      onClick: () => {
+                        const sample = VOICE_SAMPLES[selTtsInfo?.lang] || VOICE_SAMPLES["en-US"];
+                        ze.stopSpeech();
+                        ze.say(sample, i);
+                      },
+                      children: "Preview voice"
+                    }),
+                    L.jsx("button", {
+                      type: "button",
+                      className: "soft",
+                      onClick: () => ze.stopSpeech(),
+                      children: "Stop speech"
+                    }),
+                    L.jsx("button", {
+                      type: "button",
+                      className: "soft",
+                      onClick: () => Ve(async () => {
+                        const I = new AudioContext(), _e = I.createOscillator(), De = I.createGain();
+                        if (i.speaker && typeof I.setSinkId === "function") { try { await I.setSinkId(i.speaker); } catch {} }
+                        De.gain.value = 0.07, _e.connect(De), De.connect(I.destination), _e.start(), _e.stop(I.currentTime + 0.32), _e.onended = () => I.close();
+                      }),
+                      children: "Test speakers"
+                    })
+                  ]
+                })
+              ]
+            });
+          })(),
           b === "Camera" && L.jsxs(L.Fragment, {
             children: [
               at("Camera", ot("cam", "videoinput")),

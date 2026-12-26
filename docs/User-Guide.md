@@ -1,4 +1,4 @@
-# Kai 1.3.2 for Windows
+# Kai 1.3.3 for Windows
 
 Open Kai from the existing desktop shortcut. This upgrade uses the installed Electron and Python runtimes. Windows file properties and the original uninstaller may still show 1.0.0. Check **Settings → General → About Kai** for the app version.
 

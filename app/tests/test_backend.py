@@ -172,6 +172,30 @@ class ModelTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(devices.ready(folder))
             self.assertEqual((folder / "model.bin").read_bytes(), content)
 
+    def test_voice_catalog_and_sample_normalization(self):
+        import numpy as np
+
+        with tempfile.TemporaryDirectory() as folder:
+            cat = devices.voice_catalog(Path(folder))
+            stt_ids = {m["id"] for m in cat["sttModels"]}
+            tts_ids = {v["id"] for v in cat["ttsVoices"]}
+            self.assertIn("small", stt_ids)
+            self.assertIn("base", stt_ids)
+            self.assertIn("medium", stt_ids)
+            self.assertIn("en_US-lessac-medium", tts_ids)
+            self.assertIn("en_US-ryan-medium", tts_ids)
+            self.assertIn("hi_IN-priyamvada-medium", tts_ids)
+
+        quiet = np.full(16000, 0.05, dtype=np.float32)
+        normed, rms, peak = devices._normalize_samples(quiet)
+        self.assertGreater(float(abs(normed).max()), 0.25)
+        self.assertAlmostEqual(peak, 0.05, places=3)
+
+        silence = np.zeros(16000, dtype=np.float32)
+        normed_s, _, peak_s = devices._normalize_samples(silence)
+        self.assertEqual(peak_s, 0.0)
+        self.assertEqual(float(abs(normed_s).max()), 0.0)
+
 
 class HandTests(unittest.IsolatedAsyncioTestCase):
     async def test_cancelling_frame_restarts_hand_process_before_next_request(self):

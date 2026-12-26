@@ -2,7 +2,7 @@
 
 **A Windows desktop companion for local AI, notes, reminders and voice.** Ask a question using Ollama on your PC or connect your own cloud provider. The built-in calculator, conversions, notes and timers work without an AI model.
 
-[Download update 1.3.2](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.3.2/Kai-1.3.2-Update.zip) · [Release notes (v1.3.2)](https://github.com/iamshubham142008-dot/Kai/releases/tag/v1.3.2) · [Full installer (v1.2.0)](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.2.0/Kai-1.2.0-Windows-x64.zip) · [Watch the walkthrough](media/walkthrough.mp4) · [User guide](docs/User-Guide.md)
+[Download update 1.3.3](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.3.3/Kai-1.3.3-Update.zip) · [Release notes (v1.3.3)](https://github.com/iamshubham142008-dot/Kai/releases/tag/v1.3.3) · [Full installer (v1.2.0)](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.2.0/Kai-1.2.0-Windows-x64.zip) · [Watch the walkthrough](media/walkthrough.mp4) · [User guide](docs/User-Guide.md)
 
 ![Kai 1.3.2 Velvet Plum Bloom home screen with the transparent lotus companion, workspace cards, workflow shortcuts, voice waveform and glowing composer](media/home.png)
 
@@ -27,7 +27,18 @@ Expand-Archive -LiteralPath $zip -DestinationPath $dir
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir 'Install.ps1')
 ```
 
-**Already using Kai 1.0.x, 1.1.0, 1.2.0, 1.3.0, or 1.3.1?** Quit Kai from the tray. Download the [Kai 1.3.2 update ZIP](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.3.2/Kai-1.3.2-Update.zip) (SHA-256: `efbab89ad4738da9def56a90f5c0346d2b58d78a3d8002cac77ff598f45b3b16`), extract it and run `Install-Kai.ps1`. It keeps the previous app files for recovery. If **Settings → General → About Kai** already shows `Version 1.3.2`, you are current.
+**Already using Kai 1.0.x, 1.1.0, 1.2.0, 1.3.0, 1.3.1, or 1.3.2?** Quit Kai from the tray. Download the [Kai 1.3.3 update ZIP](https://github.com/iamshubham142008-dot/Kai/releases/download/v1.3.3/Kai-1.3.3-Update.zip) (SHA-256: `af55e5281f24ff8107ee9df840801e98af8a0073327da40b6e419d6510f628f6`), extract it and run `Install-Kai.ps1`. It keeps the previous app files for recovery. If **Settings → General → About Kai** already shows `Version 1.3.3`, you are current.
+
+## What’s new in Kai 1.3.3
+
+- **Multilingual Voice Input & accuracy fixes** — replaced the English-only `base.en` / `language="en"` / `beam_size=1` pipeline with isolated per-model storage (`voice/stt/<id>/`), verified Hugging Face multilingual Whisper models (`small` recommended / 99 languages, `base`, `medium`, legacy `base.en`), 16 kHz linear resampling for Windows audio drivers, peak audio normalization, `beam_size=5` + `best_of=5`, softer Silero VAD, silence hallucination filtering, 24 language choices (including **Auto-detect**, **Hindi**, and **Hinglish**), **Translate speech to English** mode, and a live **`Test transcript`** button.
+- **Voice Output Studio (8 voices + real-time DSP customization)** — added downloadable Piper neural voices (`Lessac`, `Amy`, `Ryan`, `Joe`, `Alba`, `Alan`, `Pratham` Hindi male, `Priyamvada` Hindi female), 6 one-click **Tone Presets** (`Natural`, `Warm`, `Crisp`, `Soft`, `Deep`, `Bright`), independent **Pitch/Tone** (`-4` to `+4 st` with backend `length_scale` compensation so speed stays constant), **Expressiveness** (`noise_scale`), **Cadence** (`noise_w_scale`), **Warmth** low-shelf EQ (`220 Hz`), **Brightness** high-shelf EQ (`3600 Hz`), speaker selector (`setSinkId`), and **`Preview voice`**.
+- **New Bloom Lotus App Logo** — replaced the legacy blue planet icon across `kai.svg`, `kai.png`, multi-size `kai.ico` (`16–256px`), window/tray icon, and inline UI avatars with a matching Velvet Plum Bloom lotus badge.
+- `Install-Kai.ps1` accepts upgrading from `1.0.x` through `1.3.2`.
+
+| Voice Input (Multilingual STT) | Voice Output Studio & Tone DSP | App Logo |
+| --- | --- | --- |
+| ![Kai 1.3.3 multilingual voice input settings](media/voice-input.png) | ![Kai 1.3.3 voice output studio with presets and EQ sliders](media/voice-output.png) | ![Kai 1.3.3 Velvet Plum Bloom lotus app icon](media/app-logo.png) |
 
 ## What’s new in Kai 1.3.2
 
@@ -124,4 +135,4 @@ If local chat is offline, start Ollama and check that the selected model appears
 
 [Build and test instructions](docs/Development.md) · [Third-party notices](Third-Party-Notices.md) · [Renderer licenses](Renderer-Licenses.txt)
 
-The source was recovered from the packaged Windows app. It includes the editable renderer, Electron integration, Python worker and tests. The 1.3.2 checks covered 52 JavaScript tests, 9 Python tests, WCAG contrast checks (`7.22:1–17.26:1`), and Chrome CDP captures of Dark/Light home, Vitals popover, Memory, Chat, Gmail draft, Appearance, NVIDIA NIM settings, and 3 demo MP4 clips. Authenticated cloud calls with a user `nvapi-` key, live Electron `<webview>` playback, physical devices, and power actions were not verified live.
+The source was recovered from the packaged Windows app. It includes the editable renderer, Electron integration, Python worker and tests. The 1.3.3 checks covered 52 JavaScript tests, 10 Python tests, live Piper↔Whisper EN/HI auto-detect & translation round-trips, WCAG contrast checks (`7.22:1–17.26:1`), and Chrome CDP captures of Dark/Light home, Vitals popover, Memory, Chat, Gmail draft, Appearance, NVIDIA NIM settings, and 3 demo MP4 clips. Authenticated cloud calls with a user `nvapi-` key, live Electron `<webview>` playback, physical devices, and power actions were not verified live.

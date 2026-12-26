@@ -6,7 +6,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$version = '1.3.2'
+$version = '1.3.3'
 if ([Environment]::OSVersion.Platform -ne 'Win32NT' -or ![Environment]::Is64BitOperatingSystem) {
     throw 'Kai requires 64-bit Windows.'
 }

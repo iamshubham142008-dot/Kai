@@ -374,6 +374,8 @@ const backend = new Set([
   "math",
   "event",
   "voice",
+  "voiceCatalog",
+  "voiceAsset",
   "weather",
   "clearWeather",
   "diagnostics",

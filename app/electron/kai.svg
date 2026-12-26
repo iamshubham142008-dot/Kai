@@ -1,7 +1,79 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
-<circle cx="64" cy="64" r="52" fill="#7393FA"/>
-<ellipse cx="64" cy="66" rx="62" ry="21" fill="none" stroke="#486CE0" stroke-width="5" transform="rotate(-20 64 66)"/>
-<path d="M14 73 A51 51 0 0 1 109 40 L92 56 60 72 29 81Z" fill="#7393FA"/>
-<rect x="44" y="45" rx="6" width="11" height="23" fill="white"/>
-<rect x="73" y="45" rx="6" width="11" height="23" fill="white"/>
-<circle cx="108" cy="24" r="12" fill="#ffb18e"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Kai">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3a192c"/>
+      <stop offset="52%" stop-color="#220e1b"/>
+      <stop offset="100%" stop-color="#140710"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffd9c8" stop-opacity="0.72"/>
+      <stop offset="48%" stop-color="#e586a8" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#6ee2dc" stop-opacity="0.58"/>
+    </linearGradient>
+    <radialGradient id="halo-warm" cx="50%" cy="56%" r="44%">
+      <stop offset="0%" stop-color="#ffd0b4" stop-opacity="0.62"/>
+      <stop offset="42%" stop-color="#de6f9a" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#de6f9a" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="halo-aqua" cx="72%" cy="76%" r="36%">
+      <stop offset="0%" stop-color="#67e2dc" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#67e2dc" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="outer-l" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#d57ca8"/>
+      <stop offset="100%" stop-color="#5d254c"/>
+    </linearGradient>
+    <linearGradient id="outer-r" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#7cded9"/>
+      <stop offset="32%" stop-color="#e89cb4"/>
+      <stop offset="100%" stop-color="#682952"/>
+    </linearGradient>
+    <linearGradient id="mid-l" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#ffc3ad"/>
+      <stop offset="62%" stop-color="#df769d"/>
+      <stop offset="100%" stop-color="#7c2f59"/>
+    </linearGradient>
+    <linearGradient id="mid-r" x1="80%" y1="0%" x2="20%" y2="100%">
+      <stop offset="0%" stop-color="#ffd8c7"/>
+      <stop offset="58%" stop-color="#eb82a5"/>
+      <stop offset="100%" stop-color="#87335d"/>
+    </linearGradient>
+    <linearGradient id="center-p" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#fff5eb"/>
+      <stop offset="34%" stop-color="#ffc7aa"/>
+      <stop offset="76%" stop-color="#ef829c"/>
+      <stop offset="100%" stop-color="#a23d6c"/>
+    </linearGradient>
+    <clipPath id="sq"><rect x="10" y="10" width="236" height="236" rx="58"/></clipPath>
+    <linearGradient id="base-line" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f5b6a0" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#ffe2d4" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#6ee2dc" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <!-- Rounded squircle badge -->
+  <rect x="10" y="10" width="236" height="236" rx="58" fill="url(#bg)"/>
+  <rect x="11.5" y="11.5" width="233" height="233" rx="56.5" fill="none" stroke="url(#rim)" stroke-width="3"/>
+  <!-- Soft internal ambient blooms clipped cleanly to squircle -->
+  <g clip-path="url(#sq)">
+    <circle cx="128" cy="142" r="98" fill="url(#halo-warm)"/>
+    <circle cx="168" cy="178" r="76" fill="url(#halo-aqua)"/>
+  </g>
+  <!-- Outer horizontal petals -->
+  <path d="M128 190 C92 190 54 172 40 138 C64 126 98 136 128 168 Z" fill="url(#outer-l)" opacity="0.94"/>
+  <path d="M128 190 C164 190 202 172 216 138 C192 126 158 136 128 168 Z" fill="url(#outer-r)" opacity="0.94"/>
+  <!-- Mid blooming petals -->
+  <path d="M128 188 C84 182 54 144 62 96 C94 98 118 132 128 172 Z" fill="url(#mid-l)" opacity="0.96"/>
+  <path d="M128 188 C172 182 202 144 194 96 C162 98 138 132 128 172 Z" fill="url(#mid-r)" opacity="0.96"/>
+  <!-- Translucent inner crown petals -->
+  <path d="M128 186 C96 162 84 114 96 76 C116 86 126 116 128 166 Z" fill="#ffe1d1" opacity="0.52"/>
+  <path d="M128 186 C160 162 172 114 160 76 C140 86 130 116 128 166 Z" fill="#ffe1d1" opacity="0.48"/>
+  <!-- Radiant center lotus petal -->
+  <path d="M128 188 C94 156 92 94 128 48 C164 94 162 156 128 188 Z" fill="url(#center-p)"/>
+  <!-- Specular inner light curve -->
+  <path d="M128 62 C110 96 110 138 128 170" fill="none" stroke="#fff8f2" stroke-width="3.2" stroke-linecap="round" opacity="0.72"/>
+  <!-- Delicate glowing sparkle dot at crown -->
+  <path d="M128 28 Q129.8 34 135 35.5 Q129.8 37 128 43 Q126.2 37 121 35.5 Q126.2 34 128 28 Z" fill="#ffe9dc" opacity="0.88"/>
+  <!-- Base radiant line -->
+  <ellipse cx="128" cy="194" rx="64" ry="3.2" fill="url(#base-line)"/>
+</svg>

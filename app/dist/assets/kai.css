@@ -2919,3 +2919,95 @@ select option { background: var(--panel-solid); color: var(--ink); }
   min-height: 58px;
 }
 .bloom-home.is-chat .bloom-orb-shell { width: 62px; }
+
+/* --- Bloom Voice Studio (Multilingual STT + Voices & Tone DSP) --- */
+.bloom-voice-settings h3 {
+  font-family: "JetBrains Mono Variable", monospace;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--blue);
+  margin: 18px 0 6px;
+}
+.bloom-voice-settings h3:first-child { margin-top: 2px; }
+.bloom-inline-ctrl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 68%;
+  min-width: 0;
+}
+.bloom-inline-ctrl select {
+  flex: 1;
+  min-width: 0;
+  max-width: none !important;
+}
+.bloom-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.bloom-slider-row input[type="range"] { width: 120px; }
+.bloom-val {
+  font-family: "JetBrains Mono Variable", monospace;
+  font-size: 11px;
+  color: var(--ink);
+  min-width: 48px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.bloom-preset-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+  max-width: 62%;
+}
+.bloom-preset-pills button {
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 540;
+  color: var(--ink-dim);
+  background: var(--stone);
+  border: 1px solid var(--line);
+}
+.bloom-preset-pills button:hover {
+  background: var(--stone-hover);
+  color: var(--ink);
+}
+.bloom-preset-pills button.is-active {
+  background: linear-gradient(135deg, rgba(255, 209, 188, 0.34), rgba(226, 134, 163, 0.28));
+  border-color: rgba(255, 212, 198, 0.56);
+  color: var(--ink);
+}
+.light .bloom-preset-pills button.is-active {
+  background: rgba(184, 88, 102, 0.14);
+  border-color: rgba(184, 88, 102, 0.44);
+  color: var(--ink);
+}
+.bloom-stt-result {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 13px;
+  border-radius: 12px;
+  background: rgba(110, 226, 220, 0.10);
+  border: 1px solid rgba(110, 226, 220, 0.28);
+  color: var(--ink);
+  font-size: 12.5px;
+  margin: 8px 0;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.bloom-stt-result strong {
+  font-family: "JetBrains Mono Variable", monospace;
+  font-size: 10.5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(110, 226, 220, 0.22);
+  color: var(--aqua);
+  white-space: nowrap;
+}
+.light .bloom-stt-result strong { color: #0f766e; }

@@ -107,15 +107,37 @@ async def main():
         elif op == "voice":
             async with voice_download:
                 return await devices.download(voice, emit)
+        elif op == "voiceCatalog":
+            return devices.voice_catalog(voice)
+        elif op == "voiceAsset":
+            async with voice_download:
+                return await devices.download_asset(
+                    voice, str(p.get("kind", "")), str(p.get("id", "")), emit
+                )
         elif op in ("stt", "tts"):
             if not devices.ready(voice):
                 raise ValueError("Download the voice pack in Settings first.")
             if op == "stt":
                 return await loop.run_in_executor(
-                    audio, speech.transcribe, voice, p["data"]
+                    audio,
+                    speech.transcribe,
+                    voice,
+                    p["data"],
+                    p.get("language", "auto"),
+                    p.get("task", "transcribe"),
+                    p.get("sttModel", "small"),
+                    bool(p.get("meta", False)),
                 )
             return await loop.run_in_executor(
-                audio, speech.speak, voice, p["text"], p["speed"]
+                audio,
+                speech.speak,
+                voice,
+                p["text"],
+                p.get("speed", 1.0),
+                p.get("voiceId", "en_US-lessac-medium"),
+                p.get("pitch", 0.0),
+                p.get("expressiveness", 0.667),
+                p.get("cadence", 0.8),
             )
         elif op == "frame":
             return await tracker.frame(p["data"])
@@ -178,7 +200,12 @@ async def main():
     send(ready=True)
     try:
         while line := await asyncio.to_thread(sys.stdin.buffer.readline):
-            m = json.loads(line)
+            try:
+                m = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(m, dict) or "op" not in m:
+                continue
             if m["op"] == "cancel":
                 task = jobs.get(m["id"])
                 if task and not task.cancelling():
