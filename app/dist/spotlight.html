@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self' data:; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Kai Spotlight</title>
+    <link rel="stylesheet" href="./assets/spotlight.css" />
+    <script type="module" src="./assets/spotlight.js"></script>
+  </head>
+  <body>
+    <main class="spot-shell" role="dialog" aria-label="Kai Spotlight">
+      <header class="spot-head">
+        <div class="spot-brand">
+          <img src="./assets/bloom-logo.svg" alt="" />
+          <span>KAI</span>
+        </div>
+        <div class="spot-modes" role="tablist" aria-label="Spotlight mode">
+          <button type="button" role="tab" data-mode="command" class="active">Command</button>
+          <button type="button" role="tab" data-mode="screen">Screen</button>
+          <button type="button" role="tab" data-mode="selection">Text AI</button>
+          <button type="button" role="tab" data-mode="files">Files</button>
+        </div>
+        <div class="spot-badges">
+          <span id="spot-mode-badge" class="spot-pill local">Local</span>
+          <button id="spot-sensor-pill" type="button" class="spot-pill sensor" hidden title="Stop all active sensors">
+            ● Sensor
+          </button>
+        </div>
+      </header>
+
+      <div class="spot-input-row">
+        <input
+          id="spot-input"
+          type="text"
+          autocomplete="off"
+          placeholder="Ask Kai, search files, run a routine, or type 24 * 7…"
+          aria-label="Spotlight command"
+        />
+        <button id="spot-capture-btn" type="button" class="spot-chip-btn" title="Ask about your screen (Alt+Shift+Space)">
+          Screen
+        </button>
+        <button id="spot-run-btn" type="button" class="spot-primary-btn">Run</button>
+      </div>
+
+      <section id="spot-screen-bar" class="spot-context-box" hidden>
+        <img id="spot-screen-img" alt="Captured display preview" />
+        <div class="spot-context-meta">
+          <strong id="spot-screen-label">Active display ready for review</strong>
+          <small>Nothing leaves this PC unless you approve a cloud upload.</small>
+          <div class="spot-quick-chips">
+            <button type="button" data-prompt="Explain what is on my screen clearly.">Explain</button>
+            <button type="button" data-prompt="Explain this error and how to fix it step by step.">Fix error</button>
+            <button type="button" data-prompt="Summarize the key points visible on my screen.">Summarize</button>
+            <button type="button" data-prompt="Create 3 quick revision notes from this screen.">Study notes</button>
+          </div>
+        </div>
+        <button id="spot-screen-clear" type="button" class="spot-icon-btn" aria-label="Remove screenshot">✕</button>
+      </section>
+
+      <section id="spot-selection-bar" class="spot-context-box column" hidden>
+        <div class="spot-sel-head">
+          <strong>Selected / pasted text</strong>
+          <span id="spot-redact-note" class="spot-pill warn" hidden></span>
+          <select id="spot-tone" aria-label="Tone">
+            <option value="concise">Concise</option>
+            <option value="friendly">Casual</option>
+            <option value="formal">Formal</option>
+            <option value="hinglish">Hinglish</option>
+            <option value="study">Study notes</option>
+          </select>
+          <button id="spot-sel-grab" type="button" class="spot-chip-btn">Grab selection</button>
+        </div>
+        <textarea id="spot-selection-text" rows="3" placeholder="Highlight text in any app and press Alt+Shift+S, or paste here…"></textarea>
+        <div class="spot-quick-chips">
+          <button type="button" data-sel="rewrite">Rewrite</button>
+          <button type="button" data-sel="explain">Explain</button>
+          <button type="button" data-sel="translate">Translate EN↔HI</button>
+          <button type="button" data-sel="summarize">Summarize</button>
+          <button type="button" data-sel="review">Review code</button>
+          <button type="button" data-sel="error">Explain error</button>
+        </div>
+      </section>
+
+      <section id="spot-body" class="spot-body">
+        <div id="spot-status" class="spot-status" role="status"></div>
+        <div id="spot-results" class="spot-results"></div>
+        <pre id="spot-answer" class="spot-answer" hidden></pre>
+      </section>
+
+      <footer class="spot-foot">
+        <span><kbd>Enter</kbd> Run · <kbd>Esc</kbd> Hide · <kbd>Alt+Space</kbd> Toggle</span>
+        <div class="spot-foot-actions">
+          <button id="spot-copy-btn" type="button" class="spot-link-btn" hidden>Copy</button>
+          <button id="spot-workspace-btn" type="button" class="spot-link-btn">Open Workspace ↗</button>
+        </div>
+      </footer>
+    </main>
+  </body>
+</html>

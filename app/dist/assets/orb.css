@@ -1,0 +1,117 @@
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 96px;
+  height: 96px;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  font-family: "DM Sans", "Segoe UI", sans-serif;
+}
+.orb {
+  position: relative;
+  width: 78px;
+  height: 78px;
+  margin: 9px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  cursor: pointer;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  outline: none;
+}
+.orb-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 214, 198, 0.45);
+  box-shadow: 0 0 22px rgba(242, 154, 184, 0.35), inset 0 0 12px rgba(92, 226, 216, 0.25);
+  transition: transform 0.16s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.orb-core {
+  width: 60px;
+  height: 60px;
+  border-radius: 999px;
+  background:
+    radial-gradient(circle at 30% 25%, #ffe6d8, #f29ab8 48%, #5b2c5c 85%, #1d0c19 100%);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45), inset 0 1px 6px rgba(255, 255, 255, 0.55);
+  display: grid;
+  place-items: center;
+  animation: orbFloat 3.6s ease-in-out infinite;
+}
+.orb-face {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.eye {
+  display: block;
+  width: 6px;
+  height: 9px;
+  border-radius: 999px;
+  background: rgba(255, 252, 250, 0.94);
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.7);
+  transition: height 0.18s ease, width 0.18s ease, transform 0.18s ease;
+}
+.orb[data-state="Listening"] .orb-ring {
+  border-color: #5ce2d8;
+  box-shadow: 0 0 28px rgba(92, 226, 216, 0.7);
+  animation: orbPulse 1.1s ease-in-out infinite;
+}
+.orb[data-state="Thinking"] .orb-ring {
+  border-color: #ffc2a1;
+  border-style: dashed;
+  animation: orbSpin 2.6s linear infinite;
+}
+.orb[data-state="Speaking"] .orb-ring {
+  border-color: #f29ab8;
+  box-shadow: 0 0 30px rgba(242, 154, 184, 0.85);
+}
+.orb[data-state="Speaking"] .eye { height: 5px; width: 8px; }
+.orb[data-state="Offline"] .orb-core {
+  background: radial-gradient(circle at 30% 25%, #ffe5b4, #c58d39 60%, #3a2310 100%);
+}
+.orb-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #ff5b73;
+  border: 2px solid #180a14;
+  box-shadow: 0 0 8px rgba(255, 91, 115, 0.85);
+}
+.orb-badge[hidden] { display: none; }
+@keyframes orbFloat { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-2.5px); } }
+@keyframes orbPulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.09); } }
+@keyframes orbSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+.orb-menu {
+  position: fixed;
+  inset: 4px;
+  border-radius: 14px;
+  background: rgba(24, 10, 20, 0.96);
+  border: 1px solid rgba(255, 224, 215, 0.18);
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  gap: 2px;
+  overflow: hidden;
+}
+.orb-menu[hidden] { display: none; }
+.orb-menu button {
+  flex: 1;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #fbf2ef;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0 4px;
+}
+.orb-menu button:hover { background: rgba(255, 194, 161, 0.22); }

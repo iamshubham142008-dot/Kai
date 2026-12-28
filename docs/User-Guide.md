@@ -1,51 +1,44 @@
-# Kai 1.3.4 for Windows
+# Kai 1.5.0 for Windows
 
-Open Kai from the existing desktop shortcut. This upgrade uses the installed Electron and Python runtimes. Windows file properties and the original uninstaller may still show 1.0.0. Check **Settings → General → About Kai** for the app version.
+> **Kai — Your personal AI, right on your desktop.**
+> Ask about your screen. Find your files. Automate your work. Keep your data private.
 
-## Open sites and draft mail
+Open Kai from your existing desktop shortcut after running `Install-Kai.ps1` (quit Kai from its tray menu first). This update keeps your previous build as a rollback backup inside `%LOCALAPPDATA%\Programs\Kai\resources\app-backup-<id>`.
 
-Type one request at a time in Home. You can also open **Commands** to choose a shortcut. With voice input, check the transcript and press Send. Kai recognizes supported commands before asking a model. A general chat reply cannot execute an action. These actions need no screenshot or camera access.
+## What's New in 1.5.0
 
-| Try this | What happens |
-| --- | --- |
-| `open youtube on google chrome` | Review the destination. Kai asks Chrome to open YouTube. Edge and your default browser are supported too. |
-| `search YouTube for watercolor tutorials` | Opens YouTube search results. |
-| `open Gmail` | Opens Gmail in the browser. Sign in there if needed. |
-| `write an email to alex@example.com asking for an update` | Opens the editor. Select **Write with Kai**, check the suggested wording and edit it. |
-| `open Gmail and write an email to alex@example.com saying See you tomorrow!` | Fills the message directly. No AI call is needed. |
-| `play morning jazz on Spotify` | Opens Spotify search results. Choose the track and press Play in Spotify. Kai cannot start a particular track automatically. |
+### Three Bloom Modes
+- **Spotlight (`Alt + Space`)** — Lightweight floating command bar over any app for instant math/conversions, natural-language file search, Ask my screen, AI text selection, routines, and quick chat.
+- **Floating Orb** — Compact draggable animated companion with live `Resting`, `Listening`, `Thinking`, `Speaking`, `Offline`, and sensor indicator states. Click for Spotlight, right-click for quick menu.
+- **Workspace** — Full Bloom desktop app with **Home**, **Knowledge**, **Files**, **Routines**, **Briefing**, **Meeting**, **Memory**, **Projects**, **Browser**, and **Activity**.
 
-**Permissions.** Approve **Weather and web** for links and **Apps and folders** when requesting a specific browser. You can turn them off in **Settings → Privacy**. If Chrome or Edge is missing, Kai asks before using the default browser. Check the destination in the confirmation before continuing.
+### Top Capabilities
+1. **Ask my screen (`Alt + Shift + Space`)** — Captures the display under your cursor, shows a visible capture badge and preview thumbnail, and explains errors, code, or study questions locally (or via cloud with separate provider-named consent).
+2. **Universal File Search & Safe Organizer** — Natural-language queries (`"pdf in Downloads"`, `"yesterday"`, `"last Tuesday"`, `"python scripts"`), local encrypted index over approved folders, plus **Preview & Undo** Downloads organization.
+3. **Personal Knowledge** — Index PDFs, DOCX, PPTX, XLSX, Markdown, TXT, and code folders (pure-Python, encrypted locally). Chat with cited `[1] Title · Page X` excerpts and run 1-click **Revision notes**, **Mock test**, **Study schedule**, **Summarize**, and **Code review**. Scanned PDFs are flagged `Needs OCR`.
+4. **AI Text Selection (`Alt + Shift + S`)** — Non-destructive clipboard snapshot/restore reads highlighted text from any app for **Rewrite**, **Explain**, **Translate EN↔HI**, **Summarize**, **Review code**, or **Explain error**.
+5. **Smart Routines** — Starter templates (`Student Study Mode`, `Developer Morning Setup`, `Morning Briefing`, `Organize Downloads (Preview)`, `Focus Reset`) plus a visual routine builder with 11 safe step types (no arbitrary shell execution).
+6. **Daily Briefing** — Tasks, overdue/upcoming reminders, unfinished projects, weather, proactive local highlights, and AI summary.
+7. **Meeting Assistant** — Consent-gated local Whisper live transcription (in-memory audio, never saved to disk), editable segments, Summary/Decisions/Action Items, Save to Tasks, and Markdown export.
+8. **Personality & Continuous Voice** — 5 presets (`Calm Mentor`, `Crisp Pro`, `Friendly Buddy`, `Hinglish Dost`, `Study Coach`), tone/length/language mode (`Auto`, `English`, `Hinglish`, `Hindi`), custom wake word, and optional hands-free **Continuous Voice** (local AI only — cloud dictation always pauses for manual send).
+9. **60-Second Onboarding** — Auto-detects RAM, CPU threads, disk, and GPU/VRAM, recommends the best local Ollama model, and lets you start immediately without an API key.
 
-**Drafts.** You can type everything manually. The optional **Write with Kai** button sends instructions, subject and message to the model shown in the editor. Names alone do not supply an address. Check the To field, subject and message, mark the review box, then select **Open Gmail**. Confirm the handoff, check the signed-in Google account, and send from Gmail yourself. The compose link includes the draft and can remain in your browser history. Avoid sensitive details. For a long message, copy it and paste it into Gmail. Closing the editor discards unsaved edits. Kai does not read your inbox or send email.
+### Trust & Privacy Center
+- **Complete Offline Mode** — Master kill-switch blocking outbound browser, weather, news, and cloud AI requests immediately.
+- **Automatic Sensitive-Info Redaction** — Strips API keys (`sk-`, `nvapi-`, `AIza`, `ghp_`, etc.), JWTs, passwords, Luhn payment cards, SSNs, and Aadhaar numbers before cloud sends (optional email/phone toggle).
+- **Privacy & Access Log** — Encrypted audit trail in **Activity** covering screen, mic, camera, clipboard, files, Knowledge, apps, routines, offline toggles, and cloud calls with redaction counts.
+- **Per-Application Permissions** — Set each approved Windows app to **Allow**, **Ask**, or **Deny**.
+- **Active Sensor Indicators** — Visible Mic / Camera / Screen badges across Workspace, Spotlight, and Orb with 1-click **Stop all active sensors**.
+- **Global Shortcut Conflict Detection** — View live registration status for `Alt+Space`, `Alt+Shift+Space`, `Alt+Shift+S`, and `Ctrl+Shift+Space` inside Settings → Privacy.
 
-## Choose an AI model
+### Honest Scope Notes
+- **Cross-device mobile sync** requires an external relay server and mobile client and is deferred to a future release (encrypted JSON Memory Export/Import is available today).
+- **Signed auto-updates & Authenticode `.exe` installer** require your own code-signing certificate and update feed URL. Use `build-installer.ps1` to package a standalone Windows x64 ZIP and **Settings → Voice → Verify update manifest** to check update SHA-256 manifests locally.
+- **Scanned image-only PDFs** require OCR before text extraction.
+- **Meeting Assistant** captures microphone input (no OS system-audio loopback driver is bundled).
 
-Click the model name at the top or go to **Settings → AI models**.
-
-- **Local** uses Ollama on this PC. Choose Qwen 2.5 VL 3B for lower memory use or 7B for a larger model. Kai preserves a saved model choice. If the connection is offline, click **Start or install** and then **Verify**. Use **Test reply** to check actual generation. The local test sends a short prompt without history, images or saved memories.
-- **Cloud** supports OpenAI, Google Gemini, Anthropic Claude, DeepSeek, xAI Grok, Mistral, Groq and NVIDIA NIM (`build.nvidia.com`, `nvapi-...` keys). Choose the provider first, paste its API key, and click **Load models / test key**. Choose an available chat model or enter its model ID, then click **Save & activate**. The provider can charge for API usage. Listing models checks account access. A model may have additional access or image restrictions. A saved key alone does not prove it works.
-- To switch back, select **Local → Use local**. To delete a saved key, select its provider in **Cloud → Remove key** and confirm. Removing a key from Kai does not revoke it at the provider.
-
-## Privacy
-
-- Keys are encrypted for the current Windows user through Electron safeStorage. Keep keys out of chat and the model ID field. The app never needs your API key in a chat message.
-- Cloud requests send the current prompt and up to three recent successful text turns from that provider and model. Switching models separates context. New chat clears the current conversation. Pinned memory is added only to local AI when enabled. Text you paste or type is part of the prompt.
-- Images appear for review before you send them. An additional prompt names the provider before a cloud upload. Cloud dictation waits for a manual send. A provider receives the transcript, not the microphone recording.
-- Weather searches and forecasts use Open-Meteo. Browser links, screen capture, app launches, media and power controls have separate permissions in **Settings → Privacy**. Cloud AI is controlled separately on the AI models tab. Local AI does not turn off weather or other network features you enable.
-- Memory, preferences and protected keys are separate from the app files under %LOCALAPPDATA%\Kai\config. Keep storage.key with kai.sqlite. Memory exports are unencrypted JSON. Import adds entries and can duplicate them.
-
-## Everyday controls
-
-- Enter sends a message. Shift + Enter adds a line. Reverse them in General. Use **Commands** or type / outside a text field. Try **24 * 7**, **10 km to mi**, **/note Review chapter 3**, **/reminder 20m Stretch**, or **/vitals**.
-- Use **Take a note**, **Set timer**, or **Reminder** from Home. Keep Kai running for scheduled alerts. You can enable closing to the tray in General. Use the tray menu to quit.
-- Use the plus button, paste, or drop an image. Drag the companion to rotate it, scroll to zoom, and double-click to reset. Use Appearance to choose light, dark or system mode, five accents, chat text size, motion, panel visibility, clock and opacity. In a small window, open Workspace for your projects, reminders and workflow cards. Use Browser to browse the web and Activity to view recent events.
-- Ctrl + Shift + Space starts voice input. In Voice settings, check microphone and speaker readiness independently. Use Test transcript for input and Preview voice for output. Camera settings include hand tracking and a gesture guide. Hiding the preview keeps the camera on. Use the active sensor button to stop, or minimize Kai.
-- **Settings → Diagnostics → Run checks** verifies local dependencies. If the worker stops, use **Restart backend**. For an answer that failed, use **Edit & retry**.
-- Local **/suggest** can propose supported commands. Review them carefully. Cloud text cannot trigger these proposals. Notepad asks before saving a new file under Documents\Kai Notes.
-
-## Upgrade and recovery
-
-The Windows x64 ZIP includes the application and its runtimes for a new installation. Extract it and run Install.ps1. The separate update ZIP requires a working Kai 1.0.0–1.0.2, 1.1.0, 1.2.0, or 1.3.0–1.3.3 installation. Quit Kai through Settings → General → Quit Kai, extract the entire update and run Install-Kai.ps1 in PowerShell. Neither package includes Ollama model weights, optional voice downloads or account keys.
-
-The updater verifies the files and keeps your previous app directory under %LOCALAPPDATA%\Programs\Kai\resources as app-backup- followed by a unique ID. To undo an update, quit Kai, rename the current app directory to a spare name and rename the matching backup to app. Keep the config folder intact.
+## Upgrade from 1.0.0–1.4.1
+1. Quit Kai from its tray menu (**Quit Kai**).
+2. Extract `Kai-1.5.0-Update.zip`.
+3. Run `.\Install-Kai.ps1` in PowerShell.
+4. Launch Kai from your desktop shortcut. To undo, quit Kai and restore the `app-backup-<id>` folder in `%LOCALAPPDATA%\Programs\Kai\resources`.

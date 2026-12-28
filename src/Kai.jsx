@@ -144,21 +144,41 @@ function a4(i) {
 function Ey(i, e, onLevel) {
   const n = i.createAnalyser();
   n.fftSize = 128, n.smoothingTimeConstant = 0.68, e.connect(n);
-  const r = new Uint8Array(64), o = setInterval(() => {
+  const r = new Uint8Array(64);
+  let stopped = false;
+  const o = setInterval(() => {
+    if (stopped) return;
     n.getByteFrequencyData(r), ds.bins.set(r), ds.level = Math.min(1, r.reduce((l, c) => l + c, 0) / 4e3);
     onLevel?.(ds.level);
   }, 34);
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    clearInterval(o);
+    try { e.disconnect(n); } catch {}
+    try { n.disconnect(); } catch {}
+    ds.level = 0, ds.bins.fill(0);
+  };
   i.addEventListener("statechange", () => {
-    i.state === "closed" && (clearInterval(o), ds.level = 0, ds.bins.fill(0));
+    if (i.state === "closed") stop();
   });
+  return stop;
 }
-async function selectSpeaker(context, speaker) {
-  if (!speaker || speaker === "default") return;
-  if (typeof context.setSinkId !== "function")
+async function selectSpeaker(context, speaker, opts = {}) {
+  if (!speaker || speaker === "default") return false;
+  if (typeof context.setSinkId !== "function") {
+    if (opts.fallback) { opts.onWarn?.("Using system default speaker (device selection unsupported)."); return false; }
     throw Error("This app cannot select an output device. Choose System default.");
+  }
   try {
     await context.setSinkId(speaker);
+    return true;
   } catch {
+    if (opts.fallback) {
+      opts.onWarn?.("Saved speaker unavailable — switched to System default.");
+      try { await context.setSinkId(""); } catch {}
+      return false;
+    }
     throw Error("The selected speaker is unavailable. Refresh devices or choose System default.");
   }
 }
@@ -205,10 +225,30 @@ const VOICE_SAMPLES = {
   "en-US": "Hello! I am Kai. This is how my voice sounds with your current tone settings."
 };
 function resampleTo16k(samples, srcRate) {
-  if (!srcRate || srcRate === 16000) return samples;
+  if (!srcRate || srcRate === 16000 || !samples.length) return samples;
   const ratio = srcRate / 16000;
   const outLen = Math.max(1, Math.round(samples.length / ratio));
   const out = new Float32Array(outLen);
+  if (ratio > 1) {
+    // Anti-aliased windowed-average downsampling preserves crisp consonants (s/t/k/f)
+    for (let i = 0; i < outLen; i++) {
+      const start = i * ratio;
+      const end = Math.min(samples.length, (i + 1) * ratio);
+      const i0 = Math.floor(start);
+      const i1 = Math.min(samples.length - 1, Math.ceil(end) - 1);
+      let sum = 0;
+      let weight = 0;
+      for (let j = i0; j <= i1; j++) {
+        const left = Math.max(start, j);
+        const right = Math.min(end, j + 1);
+        const w = Math.max(0, right - left);
+        sum += (samples[j] || 0) * w;
+        weight += w;
+      }
+      out[i] = weight > 0 ? sum / weight : (samples[i0] || 0);
+    }
+    return out;
+  }
   for (let i = 0; i < outLen; i++) {
     const pos = i * ratio;
     const idx = Math.floor(pos);
@@ -218,6 +258,14 @@ function resampleTo16k(samples, srcRate) {
     out[i] = a + (b - a) * frac;
   }
   return out;
+}
+function isSpeakableSentenceEnd(buf) {
+  const s = String(buf || "");
+  if (s.length < 36) return false;
+  if (!/[.!?](?:\s+|$)/.test(s)) return false;
+  const tail = s.trimEnd();
+  if (/(?:\b(?:Mr|Mrs|Ms|Dr|Prof|St|Sr|Jr|vs|etc|e\.g|i\.e|U\.S|U\.K)|\b\d{1,2})\.$/i.test(tail)) return false;
+  return /[.!?]$/.test(tail);
 }
 class r4 {
   constructor(e, n, r, getConfig) {
@@ -229,13 +277,21 @@ class r4 {
   getConfig;
   input;
   record;
+  micSource;
+  processor;
+  micSink;
+  stopMicAnalyser;
   output;
+  outSpeaker = "default";
+  stopOutAnalyser;
   source;
   wakeTimer = null;
   session = 0;
   playId = 0;
   queue = Promise.resolve();
   talking = false;
+  echoUntil = 0;
+  fallbackWarned = false;
   wake = false;
   testing = false;
   previewMode = false;
@@ -246,31 +302,52 @@ class r4 {
     this.micMode = null;
     this.micLevel = 0;
     this.micPeak = 0;
-    clearTimeout(this.wakeTimer), this.wakeTimer = null, this.session++, this.wake = false, this.testing = false, this.previewMode = false, this.input?.getTracks().forEach((e) => e.stop()), this.input = void 0, this.record?.close().catch(() => {
+    clearTimeout(this.wakeTimer), this.wakeTimer = null, this.session++, this.wake = false, this.testing = false, this.previewMode = false;
+    try { this.stopMicAnalyser?.(); } catch {}
+    this.stopMicAnalyser = void 0;
+    try { if (this.processor) { this.processor.onaudioprocess = null; this.processor.disconnect(); } } catch {}
+    this.processor = void 0;
+    try { this.micSource?.disconnect(); } catch {}
+    this.micSource = void 0;
+    try { this.micSink?.disconnect(); } catch {}
+    this.micSink = void 0;
+    this.input?.getTracks().forEach((e) => e.stop()), this.input = void 0, this.record?.close().catch(() => {
     }), this.record = void 0, vt("device", { name: "microphone", on: false }).catch(() => {
     }), this.update(this.talking ? "Speaking" : "Resting");
   }
   stopSpeech() {
     const wasTalking = this.talking;
     this.playId++;
-    try {
-      this.source?.stop();
-    } catch {
-    }
-    this.source = void 0, this.output?.close().catch(() => {
-    }), this.output = void 0, this.talking = false, this.queue = Promise.resolve();
+    try { this.source?.stop(); } catch {}
+    try { this.source?.disconnect(); } catch {}
+    this.source = void 0;
+    try { this.stopOutAnalyser?.(); } catch {}
+    this.stopOutAnalyser = void 0;
+    this.output?.close().catch(() => {});
+    this.output = void 0;
+    this.outSpeaker = "default";
+    this.talking = false;
+    this.echoUntil = 0;
+    this.queue = Promise.resolve();
     if (wasTalking) this.update(this.input ? "Listening" : "Resting");
   }
   cleanSpeech(e) {
-    return String(e || "").replace(/```[\s\S]*?```/g, " ").replace(/\[([^\]]+)\]\((?:https?:\/\/|mailto:)[^)]+\)/g, "$1").replace(/https?:\/\/\S+/g, "").replace(/[*_`#|<>]+/g, "").replace(/\s+/g, " ").trim();
+    return String(e || "")
+      .replace(/```[\s\S]*?```/g, " ")
+      .replace(/\[([^\]]+)\]\((?:https?:\/\/|mailto:)[^)]+\)/g, "$1")
+      .replace(/https?:\/\/\S+/g, "")
+      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, " ")
+      .replace(/[*_`#|<>•·—]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
   }
-  splitSpeech(e, limit = 700) {
+  splitSpeech(e, limit = 680) {
     const parts = [];
     let rest = this.cleanSpeech(e);
     while (rest.length > limit) {
       let cut = rest.lastIndexOf(". ", limit);
-      if (cut < 200) cut = rest.lastIndexOf(" ", limit);
-      if (cut < 100) cut = limit;
+      if (cut < 180) cut = rest.lastIndexOf(" ", limit);
+      if (cut < 80) cut = limit;
       parts.push(rest.slice(0, cut + 1).trim());
       rest = rest.slice(cut + 1).trim();
     }
@@ -289,32 +366,55 @@ class r4 {
     const voiceId = cfg.voiceId || "en_US-lessac-medium";
     const expressiveness = Number(cfg.expressiveness ?? 0.667);
     const cadence = Number(cfg.cadence ?? 0.8);
+    const speaker = cfg.speaker || "default";
+    const fetchChunk = (chunk) => vt("tts", {
+      text: chunk,
+      speed,
+      voiceId,
+      pitch,
+      expressiveness,
+      cadence
+    });
     this.queue = this.queue.then(async () => {
-      for (const chunk of chunks) {
+      if (r !== this.playId) return;
+      let nextPromise = fetchChunk(chunks[0]);
+      for (let idx = 0; idx < chunks.length; idx++) {
+        const o = await nextPromise;
         if (r !== this.playId) return;
-        const o = await vt("tts", {
-          text: chunk,
-          speed,
-          voiceId,
-          pitch,
-          expressiveness,
-          cadence
-        });
-        if (r !== this.playId) return;
-        const l = this.output = new AudioContext();
-        await selectSpeaker(l, cfg.speaker);
-        if (r !== this.playId) return;
-        const c = await l.decodeAudioData(
-          Uint8Array.from(atob(o), (d) => d.charCodeAt(0)).buffer
-        );
-        if (r !== this.playId) {
-          l.close().catch(() => {});
-          return;
+        // Prefetch the next chunk while the current one plays to eliminate inter-sentence gaps
+        if (idx + 1 < chunks.length) {
+          nextPromise = fetchChunk(chunks[idx + 1]);
+          nextPromise.catch(() => {});
         }
+        let l = this.output;
+        if (!l || l.state === "closed" || this.outSpeaker !== speaker) {
+          try { this.stopOutAnalyser?.(); } catch {}
+          this.stopOutAnalyser = void 0;
+          try { l?.close().catch(() => {}); } catch {}
+          l = this.output = new AudioContext();
+          this.outSpeaker = speaker;
+          await selectSpeaker(l, speaker, {
+            fallback: true,
+            onWarn: (msg) => {
+              if (!this.fallbackWarned) {
+                this.fallbackWarned = true;
+                this.error(Error(msg));
+              }
+            }
+          });
+          if (r !== this.playId) return;
+        }
+        if (l.state === "suspended") {
+          await l.resume().catch(() => {});
+        }
+        const bytes = Uint8Array.from(atob(o), (d) => d.charCodeAt(0)).buffer;
+        const c = await l.decodeAudioData(bytes);
+        if (r !== this.playId) return;
         const f = this.source = l.createBufferSource();
         f.buffer = c;
+        const rate = Math.pow(2, Math.max(-5, Math.min(5, pitch)) / 12);
         // True independent pitch shift (backend length_scale compensates duration!)
-        f.playbackRate.value = Math.pow(2, Math.max(-5, Math.min(5, pitch)) / 12);
+        f.playbackRate.value = rate;
         const lowEq = l.createBiquadFilter();
         lowEq.type = "lowshelf";
         lowEq.frequency.value = 220;
@@ -324,26 +424,36 @@ class r4 {
         highEq.frequency.value = 3600;
         highEq.gain.value = Math.max(-8, Math.min(8, brightness));
         const p = l.createGain();
-        p.gain.value = cfg.loudness ?? 0.8;
+        p.gain.value = Math.max(0, Math.min(1, Number(cfg.loudness ?? 0.8)));
         f.connect(lowEq);
         lowEq.connect(highEq);
         highEq.connect(p);
         p.connect(l.destination);
-        Ey(l, p);
+        try { this.stopOutAnalyser?.(); } catch {}
+        this.stopOutAnalyser = Ey(l, p);
         this.talking = true;
         this.update("Speaking");
-        await new Promise((d) => {
-          f.onended = () => d();
-          f.start();
+        const maxWait = Math.max(4000, Math.ceil((c.duration / Math.max(0.25, rate)) * 1000) + 4000);
+        await new Promise((resolve) => {
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            clearTimeout(guard);
+            resolve();
+          };
+          const guard = setTimeout(finish, maxWait);
+          f.onended = finish;
+          try { f.start(); } catch { finish(); }
         });
-        if (r === this.playId) {
-          this.source = void 0;
-          this.output = void 0;
-          await l.close().catch(() => {});
-        }
+        try { f.disconnect(); lowEq.disconnect(); highEq.disconnect(); p.disconnect(); } catch {}
+        if (r === this.playId) this.source = void 0;
       }
       if (r === this.playId) {
+        try { this.stopOutAnalyser?.(); } catch {}
+        this.stopOutAnalyser = void 0;
         this.talking = false;
+        this.echoUntil = Date.now() + 260;
         this.update(this.input ? "Listening" : "Resting");
       }
     }).catch((o) => {
@@ -361,15 +471,24 @@ class r4 {
     try {
       await vt("device", { name: "microphone", on: true });
       if (r !== this.session) return;
-      o = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          deviceId: e.mic ? { exact: e.mic } : void 0,
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-          channelCount: { ideal: 1 }
+      const baseAudio = {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+        channelCount: { ideal: 1 }
+      };
+      try {
+        o = await navigator.mediaDevices.getUserMedia({
+          audio: e.mic ? { ...baseAudio, deviceId: { exact: e.mic } } : baseAudio
+        });
+      } catch (devErr) {
+        if (e.mic && ["OverconstrainedError", "NotFoundError"].includes(devErr?.name)) {
+          o = await navigator.mediaDevices.getUserMedia({ audio: baseAudio });
+          onTestError(Error("Saved microphone unavailable — using System default."));
+        } else {
+          throw devErr;
         }
-      });
+      }
     } catch (error) {
       if (r !== this.session) return;
       this.stopMic();
@@ -385,20 +504,19 @@ class r4 {
       this.stopMic();
       onTestError(Error("The microphone disconnected."));
     };
-    // Honor OS native rate safely and resample cleanly to 16 kHz mono for Whisper
-    let l, f;
+    // Open at native hardware rate (avoids Intel SST 16 kHz glitches), route to silent sink, retain node refs against GC
+    let l, f, source, muteSink;
     try {
-      try { l = new AudioContext({ sampleRate: 16e3 }); } catch { l = new AudioContext(); }
+      l = new AudioContext();
       this.record = l;
-      const source = l.createMediaStreamSource(o);
-      f = l.createScriptProcessor(2048, 1, 1);
+      source = this.micSource = l.createMediaStreamSource(o);
+      f = this.processor = l.createScriptProcessor(2048, 1, 1);
+      muteSink = this.micSink = l.createGain();
+      muteSink.gain.value = 0;
       source.connect(f);
-      f.connect(l.destination);
-      Ey(l, source, (level) => {
-        if (r !== this.session) return;
-        this.micLevel = level;
-        this.micPeak = Math.max(this.micPeak, level);
-      });
+      f.connect(muteSink);
+      muteSink.connect(l.destination);
+      this.stopMicAnalyser = Ey(l, source);
       await l.resume();
     } catch (error) {
       if (r !== this.session) return;
@@ -407,78 +525,117 @@ class r4 {
     }
     if (r !== this.session) return;
     this.update("Listening");
-    const actualRate = l.sampleRate || 16e3;
-    let p = [], d = 0, m = false, x = false, _ = false, v = 0;
+    const actualRate = l.sampleRate || 48e3;
+    let p = [], d = 0, voiced = 0, m = false, x = false, _ = false, v = 0, noiseFloor = 0.004;
     const framesPerSec = actualRate / 2048;
-    const preRoll = Math.max(8, Math.round(framesPerSec * 1.15));
-    const endFrames = Math.max(8, Math.round(framesPerSec * 1.25));
-    const maxFrames = Math.round(framesPerSec * 35);
-    const silentLimit = Math.round(framesPerSec * 13);
-    f.onaudioprocess = async (b) => {
-      if (this.testing || x || this.talking || r !== this.session) {
-        p = [], m = false;
-        return;
-      }
-      const cfg = this.getConfig?.() || e;
+    const preRoll = Math.max(8, Math.round(framesPerSec * 0.9));
+    const endFrames = Math.max(8, Math.round(framesPerSec * 1.1));
+    const maxFrames = Math.round(framesPerSec * 32);
+    const silentLimit = Math.round(framesPerSec * 14);
+    f.onaudioprocess = (b) => {
+      if (r !== this.session) return;
       const E = b.inputBuffer.getChannelData(0);
       let sumSq = 0;
       for (let idx = 0; idx < E.length; idx++) sumSq += E[idx] * E[idx];
       const rms = Math.sqrt(sumSq / E.length);
-      const thr = cfg.threshold ?? 0.014;
-      if (rms > thr) { m = true; d = 0; } else d++;
+      // Drive responsive RMS level meter for Settings → Voice input bar & orb
+      const uiLevel = Math.min(1, rms * 11);
+      this.micLevel = Math.max(uiLevel, this.micLevel * 0.65);
+      this.micPeak = Math.max(this.micPeak, rms);
+      if (this.testing || x || this.talking || Date.now() < this.echoUntil) {
+        p = [], m = false, voiced = 0, d = 0;
+        return;
+      }
+      const cfg = this.getConfig?.() || e;
+      const userThr = Number(cfg.threshold ?? 0.014);
+      const effThr = Math.min(0.08, Math.max(0.0045, Math.max(noiseFloor * 2.6, userThr * 0.55)));
+      if (rms > effThr) {
+        m = true;
+        voiced++;
+        d = 0;
+      } else {
+        if (!m) noiseFloor = noiseFloor * 0.94 + rms * 0.06;
+        d++;
+      }
       p.push(Float32Array.from(E));
       if (!m && p.length > preRoll) p.shift();
       v++;
       if (!m && !this.wake && v > silentLimit) {
-        this.stopMic(), onTestError(Error("No speech detected. Try lowering Silence threshold in Settings → Voice."));
+        this.stopMic(), onTestError(Error("No speech detected. Speak closer to the mic or lower Silence threshold in Settings → Voice."));
         return;
       }
       if (!m || d < endFrames && p.length < maxFrames) return;
+      // Ignore single-frame clicks / pops so they don't stall Whisper for seconds
+      if (voiced < 2 && p.length < maxFrames) {
+        p = [], m = false, voiced = 0, d = 0;
+        return;
+      }
       x = true;
       const total = p.reduce((acc, ch) => acc + ch.length, 0);
       const flat = new Float32Array(total);
       let off = 0;
-      for (const ch of p) { flat.set(ch, off); off += ch.length; }
-      p = [], m = false, d = v = 0;
+      let dcSum = 0;
+      for (const ch of p) {
+        flat.set(ch, off);
+        for (let i = 0; i < ch.length; i++) dcSum += ch[i];
+        off += ch.length;
+      }
+      const dcMean = total > 0 ? dcSum / total : 0;
+      if (Math.abs(dcMean) > 1e-4) {
+        for (let i = 0; i < total; i++) flat[i] -= dcMean;
+      }
+      p = [], m = false, voiced = 0, d = 0, v = 0;
       const resampled = resampleTo16k(flat, actualRate);
       const pcm = Int16Array.from(resampled, (val) => Math.round(X1(val, -1, 1) * 32767));
-      try {
-        const res = await vt("stt", {
-          data: a4(new Uint8Array(pcm.buffer)),
-          language: cfg.sttLang || "auto",
-          task: cfg.sttTask || "transcribe",
-          sttModel: cfg.sttModel || "small",
-          meta: true
-        });
-        if (r !== this.session) return;
-        let text = typeof res === "string" ? res : (res?.text || "");
-        const detectedLang = typeof res === "object" ? (res?.language || "") : "";
-        const prob = typeof res === "object" ? (res?.probability || 0) : 0;
-        if (this.previewMode) {
-          this.stopMic();
-          onPreview?.({ text: text.trim(), language: detectedLang, probability: prob });
-          return;
-        }
-        if (this.wake && !_) {
-          const liveCfg = this.getConfig?.() || e;
-          const T = (liveCfg.wakeWord || "Kai").trim().toLowerCase(), z = text.trim().toLowerCase().replace(/^hey[ ,]+/, "");
-          if (!T || !z.startsWith(T) || /[a-z]/.test(z.charAt(T.length))) return;
-          text = z.slice(T.length).replace(/^[ ,.!?]+/, "");
-          const G = l.createOscillator(), w = l.createGain();
-          if (G.frequency.value = 740, w.gain.value = 0.05, G.connect(w), w.connect(l.destination), G.start(), G.stop(l.currentTime + 0.12), !text) {
-            clearTimeout(this.wakeTimer), _ = true, this.wakeTimer = setTimeout(() => {
-              _ = false, this.wakeTimer = null;
-            }, 8e3);
+      if (this.previewMode) onPreview?.({ status: "Transcribing…" });
+      this.update("Transcribing");
+      (async () => {
+        try {
+          const res = await vt("stt", {
+            data: a4(new Uint8Array(pcm.buffer)),
+            language: cfg.sttLang || "auto",
+            task: cfg.sttTask || "transcribe",
+            sttModel: cfg.sttModel || "small",
+            meta: true
+          });
+          if (r !== this.session) return;
+          let text = typeof res === "string" ? res : (res?.text || "");
+          const detectedLang = typeof res === "object" ? (res?.language || "") : "";
+          const prob = typeof res === "object" ? (res?.probability || 0) : 0;
+          if (this.previewMode) {
+            this.stopMic();
+            onPreview?.({ text: text.trim(), language: detectedLang, probability: prob });
             return;
           }
+          if (this.wake && !_) {
+            const liveCfg = this.getConfig?.() || e;
+            const T = (liveCfg.wakeWord || "Kai").trim().toLowerCase();
+            const z = text.trim().toLowerCase().replace(/^(?:hey|hi|ok|okay)[ ,.!]+/, "").replace(/^[,.:;!?]+/, "").trim();
+            if (!T || !z.startsWith(T) || /[a-z]/.test(z.charAt(T.length))) {
+              this.update("Listening");
+              return;
+            }
+            text = z.slice(T.length).replace(/^[ ,.!?:;]+/, "");
+            const G = l.createOscillator(), w = l.createGain();
+            if (G.frequency.value = 740, w.gain.value = 0.05, G.connect(w), w.connect(l.destination), G.start(), G.stop(l.currentTime + 0.12), !text) {
+              clearTimeout(this.wakeTimer), _ = true, this.wakeTimer = setTimeout(() => {
+                _ = false, this.wakeTimer = null;
+              }, 8e3);
+              this.update("Listening");
+              return;
+            }
+          }
+          clearTimeout(this.wakeTimer), this.wakeTimer = null, _ = false;
+          if (!this.wake) this.stopMic();
+          else this.update("Listening");
+          if (text.trim()) this.heard(text.trim(), detectedLang);
+          else if (!this.wake) onTestError(Error("Didn’t catch that — speak a bit closer or lower Silence threshold."));
+        } catch (O) {
+          r === this.session && (this.stopMic(), onTestError(O));
+        } finally {
+          x = false;
         }
-        clearTimeout(this.wakeTimer), this.wakeTimer = null, _ = false, this.wake || this.stopMic();
-        if (text.trim()) this.heard(text.trim(), detectedLang);
-      } catch (O) {
-        r === this.session && (this.stopMic(), onTestError(O));
-      } finally {
-        x = false;
-      }
+      })();
     };
     return true;
   }
@@ -2733,6 +2890,7 @@ function d4() {
         }
         I.camera === false && Oe.stop(), I.microphone === false && stopMicrophone(), I.speak === false && ze.stopSpeech();
         if (Object.hasOwn(I, "sttModel") || Object.hasOwn(I, "voiceId")) await refreshVoiceCatalog();
+        if (Object.hasOwn(I, "voiceId")) ze.stopSpeech();
         if (Object.hasOwn(I, "mic")) {
           ze.stopMic();
           setMicTestResult("");
@@ -2858,8 +3016,16 @@ function d4() {
       oscillator.connect(gain);
       gain.connect(context.destination);
       await new Promise((resolve) => {
-        session.stop = resolve;
-        oscillator.onended = resolve;
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(guard);
+          resolve();
+        };
+        const guard = setTimeout(finish, 3000);
+        session.stop = finish;
+        oscillator.onended = finish;
         oscillator.start();
         oscillator.stop(time + 0.32);
       });
@@ -3412,7 +3578,7 @@ function d4() {
       (rt) => rt.map(
         (pn) => pn.id === I.id ? { ...pn, content: pn.content + I.delta } : pn
       )
-    ), /^\s*(\{|```)/.test(De.buf) && (De.json = true), i.speak && voiceOutputReady && !De.json && /[.!?]\s*$/.test(De.buf) && (ze.say(De.buf, i), De.buf = ""));
+    ), /^\s*(\{|```)/.test(De.buf) && (De.json = true), i.speak && voiceOutputReady && !De.json && isSpeakableSentenceEnd(De.buf) && (ze.say(De.buf, i), De.buf = ""));
   }
   Object.assign(xe.current, {
     submit: ci,
@@ -3659,6 +3825,7 @@ function d4() {
         children: [
           L.jsx("i", { "aria-hidden": "true" }),
           C === "Listening" ? "Voice mode · Listening"
+            : C === "Transcribing" ? "Voice mode · Transcribing…"
             : C === "Speaking" ? "Voice mode · Speaking"
             : C === "Thinking" ? "Kai · Thinking…"
             : C === "Looking" ? "Kai · Looking…"
@@ -4330,7 +4497,7 @@ function d4() {
                       className: "primary",
                       disabled: !voiceOutputReady,
                       onClick: () => {
-                        const sample = VOICE_SAMPLES[activeVoice?.lang] || VOICE_SAMPLES["en-US"];
+                        const sample = VOICE_SAMPLES[selTtsInfo?.lang] || VOICE_SAMPLES[activeVoice?.lang] || VOICE_SAMPLES["en-US"];
                         ze.stopSpeech();
                         ze.say(sample, i);
                       },

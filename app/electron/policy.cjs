@@ -72,4 +72,17 @@ function appName(value) {
     throw Error('Application is outside the approved list.')
   return value
 }
-module.exports = { apps, webTarget, appName }
+function appPermission(config, name) {
+  const valid = appName(name)
+  const mode = config?.appPermissions?.[valid]
+  if (mode === 'deny' || mode === 'ask' || mode === 'allow') return mode
+  return 'allow'
+}
+function isOffline(config) {
+  return config?.offlineMode === true
+}
+const DANGEROUS_OPEN_EXTENSIONS = new Set([
+  '.exe', '.bat', '.cmd', '.com', '.ps1', '.psm1', '.vbs', '.vbe', '.js', '.jse',
+  '.wsf', '.wsh', '.msi', '.msp', '.scr', '.pif', '.reg', '.hta', '.jar', '.lnk',
+])
+module.exports = { apps, webTarget, appName, appPermission, isOffline, DANGEROUS_OPEN_EXTENSIONS }

@@ -2429,7 +2429,7 @@ progress {
   transition: background 0.45s ease;
 }
 .bloom-orb-shell[data-state="Listening"] .bloom-orb-halo { background: radial-gradient(circle, rgba(110, 226, 220, 0.46) 0%, rgba(238, 128, 168, 0.26) 44%, transparent 72%); }
-.bloom-orb-shell[data-state="Thinking"] .bloom-orb-halo { background: radial-gradient(circle, rgba(255, 198, 130, 0.48) 0%, rgba(218, 108, 160, 0.28) 44%, transparent 72%); }
+.bloom-orb-shell[data-state="Thinking"] .bloom-orb-halo, .bloom-orb-shell[data-state="Transcribing"] .bloom-orb-halo { background: radial-gradient(circle, rgba(255, 198, 130, 0.48) 0%, rgba(218, 108, 160, 0.28) 44%, transparent 72%); }
 .bloom-orb-shell[data-state="Speaking"] .bloom-orb-halo { background: radial-gradient(circle, rgba(255, 186, 174, 0.48) 0%, rgba(110, 226, 220, 0.30) 48%, transparent 72%); }
 .bloom-orb-shell[data-state="Error"] .bloom-orb-halo { background: radial-gradient(circle, rgba(251, 139, 153, 0.45) 0%, rgba(158, 42, 74, 0.24) 48%, transparent 72%); }
 
@@ -2457,7 +2457,7 @@ progress {
   filter: hue-rotate(var(--orbHue)) saturate(1.18) brightness(0.96) contrast(1.05) drop-shadow(0 18px 34px rgba(132, 54, 92, 0.32));
 }
 .bloom-orb-shell[data-state="Listening"] .bloom-orb-img { filter: hue-rotate(calc(var(--orbHue) - 10deg)) saturate(1.18) brightness(1.1); }
-.bloom-orb-shell[data-state="Thinking"] .bloom-orb-img { filter: hue-rotate(calc(var(--orbHue) + 12deg)) saturate(1.18) brightness(1.08); animation-duration: 3.4s; }
+.bloom-orb-shell[data-state="Thinking"] .bloom-orb-img, .bloom-orb-shell[data-state="Transcribing"] .bloom-orb-img { filter: hue-rotate(calc(var(--orbHue) + 12deg)) saturate(1.18) brightness(1.08); animation-duration: 3.4s; }
 .bloom-orb-shell[data-state="Speaking"] .bloom-orb-img { animation-duration: 2.6s; }
 .bloom-orb-fallback { width: 72%; height: 72%; border-radius: 50%; background: radial-gradient(circle at 42% 38%, #fff1df, #f5b3a0 34%, #dc6b9c 66%, #59c8c8 92%); box-shadow: 0 0 60px rgba(244, 152, 162, 0.55); }
 
@@ -2495,7 +2495,7 @@ progress {
 }
 .bloom-voice-pill i { width: 7px; height: 7px; border-radius: 50%; background: var(--aqua); box-shadow: 0 0 8px var(--aqua); }
 .bloom-voice-pill[data-state="Listening"] i, .bloom-voice-pill[data-state="Speaking"] i { animation: bloomRadar 1.4s ease-out infinite; }
-.bloom-voice-pill[data-state="Thinking"] i { background: var(--warn); box-shadow: 0 0 8px var(--warn); }
+.bloom-voice-pill[data-state="Thinking"] i, .bloom-voice-pill[data-state="Transcribing"] i { background: var(--warn); box-shadow: 0 0 8px var(--warn); }
 .bloom-voice-pill[data-state="Error"] i { background: var(--danger); box-shadow: 0 0 8px var(--danger); }
 
 /* --------------------------------------------------------------------------

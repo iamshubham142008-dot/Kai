@@ -20,9 +20,15 @@ const { spawn, execFile } = require("node:child_process"),
   { promisify } = require("node:util");
 const exec = promisify(execFile);
 const { openNotepad } = require("./notepad.cjs");
-const { apps, webTarget, appName } = require("./policy.cjs");
+const { apps, webTarget, appName, appPermission, isOffline, DANGEROUS_OPEN_EXTENSIONS } = require("./policy.cjs");
 const { createInAppBrowser } = require("./inapp-browser.cjs");
-const inAppBrowser = createInAppBrowser();
+const { createSpotlight } = require("./spotlight.cjs");
+const { createOrb } = require("./orb.cjs");
+const { captureSelection } = require("./selection.cjs");
+const { redactText, detectSensitive } = require("./redact.cjs");
+const { DEFAULT_ROUTINES, validateRoutine } = require("./routines.cjs");
+const inAppBrowser = createInAppBrowser({ requireInternet: () => requirePermission("internet") });
+const BROWSER_PARTITION = "persist:kai-browser";
 const AUTH_POPUP_HOSTS = /^(?:accounts\.google\.com|login\.microsoftonline\.com|login\.live\.com|appleid\.apple\.com|accounts\.spotify\.com|auth\.openai\.com|github\.com)$/i;
 function cleanBrowserUA(rawUA) {
   return String(rawUA || "")
@@ -54,6 +60,7 @@ async function safeLoadURL(wc, url) {
 let taskScreenActive = false;
 let taskControlActive = false;
 const browserWindows = new Map();
+const browserContents = new Set();
 function popupChildOptions() {
   return {
     width: 1024,
@@ -64,7 +71,7 @@ function popupChildOptions() {
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
-      partition: "persist:kai-browser",
+      partition: BROWSER_PARTITION,
     },
   };
 }
@@ -99,16 +106,62 @@ let window,
   quitting = false,
   restarting = false,
   config = {},
-  devices = new Set();
+  devices = new Set(),
+  spotlight,
+  orb,
+  capturePreviewActive = false,
+  shortcutStatus = {},
+  orbStateText = "Resting",
+  orbAudioLevel = 0;
 const pending = new Map();
 const post = (obj) => {
   if (window && !window.isDestroyed()) window.webContents.send("update", obj);
+  spotlight?.post(obj);
+  orb?.post(obj);
 };
 const log = (text) =>
   fs.appendFileSync(
     path.join(logs, "kai.log"),
     new Date().toISOString() + " " + text + "\n",
   );
+function sensorState() {
+  return {
+    mic: devices.has("microphone"),
+    camera: devices.has("camera"),
+    screen: Boolean(taskScreenActive || capturePreviewActive),
+    control: Boolean(taskControlActive),
+    offline: isOffline(config),
+    state: orbStateText,
+    level: orbAudioLevel,
+  };
+}
+function broadcastSensors() {
+  post({ event: "sensors", sensors: sensorState() });
+}
+function logAccess(entry) {
+  if (!worker) return;
+  const payload = {
+    category: String(entry?.category || "system").slice(0, 24),
+    target: String(entry?.target || "").slice(0, 120),
+    detail: String(entry?.detail || "").slice(0, 240),
+    local: entry?.local !== false,
+    redacted: Number(entry?.redacted || 0),
+  };
+  worker.stdin.write(JSON.stringify({ id: crypto.randomUUID(), op: "accessLogAdd", args: payload }) + "\n");
+}
+async function checkAppPolicy(name, actionLabel = "open") {
+  const mode = appPermission(config, name);
+  if (mode === "deny") {
+    logAccess({ category: "app", target: name, detail: `Blocked ${actionLabel} by per-app permission`, local: true });
+    throw Error(`${name} is blocked in Settings → Privacy → Per-app permissions.`);
+  }
+  if (mode === "ask") {
+    await confirm(
+      `Allow Kai to ${actionLabel} ${name}?`,
+      "This app is set to “Ask every time” in Privacy → Per-app permissions.",
+    );
+  }
+}
 function key() {
   const f = path.join(data, "storage.key");
   if (win && !safeStorage.isEncryptionAvailable())
@@ -225,7 +278,7 @@ async function rpc(op, args = {}, id = crypto.randomUUID()) {
     worker.stdin.write(JSON.stringify({ id, op, args }) + "\n");
   });
 }
-async function confirm(message, detail = "") {
+async function confirm(message, detail = "", signal) {
   const res = await dialog.showMessageBox(window, {
     type: "question",
     message,
@@ -233,6 +286,7 @@ async function confirm(message, detail = "") {
     buttons: ["Cancel", "Allow"],
     defaultId: 0,
     cancelId: 0,
+    signal,
   });
   if (res.response !== 1) throw Error("Cancelled");
 }
@@ -321,8 +375,73 @@ async function locate(name) {
   throw Error("App not found. Choose its executable in Settings.");
 }
 function requirePermission(group) {
-  if (!config[group])
+  if (group === "internet" && isOffline(config))
+    throw Error("Offline mode is enabled. Turn it off in Privacy settings to use web features.");
+  const allowed = group === "internet" ? isInternetEnabled() : Boolean(config[group]);
+  if (!allowed)
     throw Error("Enable " + group + " in Privacy settings first.");
+}
+function isInternetEnabled() {
+  return config.internet === true && !isOffline(config);
+}
+function allowedBrowserTarget(url) {
+  if (!isInternetEnabled()) return null;
+  try {
+    return webTarget(url);
+  } catch {
+    return null;
+  }
+}
+function protectBrowserContents(contents) {
+  browserContents.add(contents);
+  contents.once("destroyed", () => browserContents.delete(contents));
+  const isGuest = contents.getType() === "webview";
+  if (isGuest) {
+    inAppBrowser.setWebview(contents);
+    contents.on("render-process-gone", () => {
+      post({
+        event: "browserError",
+        wcId: contents.id,
+        message: "This page stopped responding. Reload or clear browser cache.",
+      });
+    });
+  }
+  contents.setWindowOpenHandler(({ url }) => {
+    const target = allowedBrowserTarget(url);
+    if (target && (!isGuest || isAuthPopupUrl(target))) {
+      return { action: "allow", overrideBrowserWindowOptions: popupChildOptions() };
+    }
+    if (target) post({ event: "browserNewTab", url: target });
+    return { action: "deny" };
+  });
+  contents.on("will-navigate", (event, legacyUrl) => {
+    const url = event.url ?? legacyUrl;
+    if (url !== "about:blank" && !allowedBrowserTarget(url)) event.preventDefault();
+  });
+  contents.on("will-redirect", (event, legacyUrl, _isInPlace, legacyIsMainFrame) => {
+    if ((event.isMainFrame ?? legacyIsMainFrame) === false) return;
+    if (!allowedBrowserTarget(event.url ?? legacyUrl)) event.preventDefault();
+  });
+  contents.on("will-prevent-unload", (event) => {
+    if (!isInternetEnabled()) event.preventDefault();
+  });
+}
+function revokeBrowserInternet() {
+  for (const contents of browserContents) {
+    if (contents.isDestroyed()) continue;
+    if (contents.getType() !== "webview") {
+      const popup = BrowserWindow.fromWebContents(contents);
+      if (popup) popup.destroy();
+      else contents.close();
+      continue;
+    }
+    contents.stop();
+    // Replace the document so active scripts and media stop, then discard offline history entries.
+    safeLoadURL(contents, "about:blank").then(() => {
+      if (!isInternetEnabled() && !contents.isDestroyed()) contents.navigationHistory.clear();
+    }).catch(() => {});
+  }
+  session.fromPartition(BROWSER_PARTITION).closeAllConnections().catch(() => {});
 }
 const runBrowserAction = require("./browser-actions.cjs").browserActions({
   requirePermission, confirm, locate, launch, openExternal: url => shell.openExternal(url),
@@ -344,6 +463,8 @@ function applySettings() {
     appliedStartup = config.startup;
   }
   for (const d of devices) if (!config[d]) devices.delete(d);
+  if (!isInternetEnabled()) revokeBrowserInternet();
+  broadcastSensors();
 }
 const testing = process.env.KAI_TEST_MODE === "1";
 const connections = require("./connections.cjs").createConnections({
@@ -352,8 +473,13 @@ const connections = require("./connections.cjs").createConnections({
   cloud: require("./cloud.cjs"),
   post,
   confirm,
+  canShareContextNotes: () => config.cloudMemory === true,
+  isOffline: () => isOffline(config),
+  canRedact: () => config.redactSensitive !== false,
+  canRedactContacts: () => config.redactContacts === true,
+  logAccess,
   getContextNotes: async (query) => {
-    if (!config.cloudMemory) return "";
+    if (config.cloudMemory !== true) return "";
     try {
       return await rpc("contextNotes", { query: String(query || "").slice(0, 600) });
     } catch {
@@ -401,8 +527,88 @@ const backend = new Set([
   "frame",
   "media",
   "desktop",
+  "filesIndex",
+  "filesSearch",
+  "filesListRoots",
+  "filesPreviewOrganize",
+  "filesApplyOrganize",
+  "filesUndoOrganize",
+  "filesListUndo",
+  "knowledgeList",
+  "knowledgeAdd",
+  "knowledgeAddFolder",
+  "knowledgeRemove",
+  "knowledgeSearch",
+  "knowledgeRead",
+  "accessLog",
+  "accessLogClear",
+  "routinesLoad",
+  "routinesSave",
+  "routinesDelete",
+  "briefingData",
 ]);
-async function route(op, a, id) {
+function registerShortcuts() {
+  if (!globalShortcut?.register) return;
+  try { globalShortcut.unregisterAll?.(); } catch {}
+  const tryReg = (accel, label, handler) => {
+    if (!accel) {
+      shortcutStatus[label] = { accel: "", registered: false };
+      return;
+    }
+    try {
+      const ok = Boolean(globalShortcut.register(accel, handler));
+      shortcutStatus[label] = { accel, registered: ok };
+    } catch {
+      shortcutStatus[label] = { accel, registered: false };
+    }
+  };
+  tryReg("CommandOrControl+Shift+Space", "voice", () => {
+    show();
+    post({ event: "listen" });
+  });
+  tryReg(config.spotlightShortcut || "Alt+Space", "spotlight", () => {
+    spotlight?.toggle();
+  });
+  tryReg(config.screenShortcut || "Alt+Shift+Space", "screen", () => {
+    spotlight?.show({ mode: "screen" });
+  });
+  tryReg(config.selectionShortcut || "Alt+Shift+S", "selection", async () => {
+    const sel = await captureSelection({ clipboard: require("electron").clipboard });
+    if (sel.ok) {
+      logAccess({ category: "clipboard", target: "Selected text", detail: `Read ${sel.text.length} chars on explicit shortcut`, local: true });
+    }
+    spotlight?.show({ mode: "selection", text: sel.text || "", reason: sel.reason || "" });
+  });
+}
+async function captureDisplayAtCursor(quality = 86, maxSize = 1440) {
+  const cursor = screen.getCursorScreenPoint ? screen.getCursorScreenPoint() : { x: 0, y: 0 };
+  const targetDisplay = screen.getDisplayNearestPoint ? screen.getDisplayNearestPoint(cursor) : screen.getPrimaryDisplay();
+  const list = await desktopCapturer.getSources({
+    types: ["screen"],
+    thumbnailSize: { width: maxSize, height: maxSize },
+  });
+  const src =
+    list.find((x) => x.display_id === String(targetDisplay.id)) ||
+    list.find((x) => x.display_id === String(screen.getPrimaryDisplay().id)) ||
+    (list.length === 1 ? list[0] : null);
+  if (!src || src.thumbnail.isEmpty()) throw Error("Display unavailable.");
+  return src.thumbnail.toJPEG(quality).toString("base64");
+}
+const ORB_ALLOWED_OPS = new Set([
+  "init",
+  "orbHide",
+  "orbMove",
+  "orbState",
+  "spotlightShow",
+  "workspaceShow",
+  "killSensors",
+  "listenTrigger",
+  "briefingOpen",
+]);
+async function route(op, a = {}, id, senderRole = "workspace") {
+  if (senderRole === "orb" && !ORB_ALLOWED_OPS.has(op)) {
+    throw Error("Operation not permitted from Orb window.");
+  }
   if (providerOps.has(op)) return connections.route(op, a, id);
   if (op === "cancel") {
     connections.cancel(id);
@@ -411,12 +617,17 @@ async function route(op, a, id) {
   }
   if (op === "init") {
     const state = await rpc(op);
-    config = state.config;
+    config = state.config || {};
     applySettings();
+    if (config.orbEnabled && !testing && orb) orb.show(config.orbBounds);
     return {
       ...state,
       apps: Object.keys(apps),
-      hotkey: globalShortcut.isRegistered("CommandOrControl+Shift+Space"),
+      hotkey: globalShortcut.isRegistered?.("CommandOrControl+Shift+Space") ?? false,
+      shortcuts: shortcutStatus,
+      sensors: sensorState(),
+      defaultRoutines: DEFAULT_ROUTINES,
+      version: app.getVersion?.() || "1.5.0",
     };
   }
   if (op === "config") {
@@ -439,9 +650,22 @@ async function route(op, a, id) {
           "Kai will remember this choice. You can turn it off in Privacy.",
         );
     }
+    if (next.offlineMode && !config.offlineMode) {
+      logAccess({ category: "offline", target: "Offline mode", detail: "Enabled complete offline mode", local: true });
+    } else if (!next.offlineMode && config.offlineMode) {
+      logAccess({ category: "offline", target: "Offline mode", detail: "Disabled offline mode", local: true });
+    }
     await rpc("config", next);
     config = next;
     applySettings();
+    if (a.spotlightShortcut !== undefined || a.screenShortcut !== undefined || a.selectionShortcut !== undefined) {
+      registerShortcuts();
+    }
+    if (a.orbEnabled !== undefined && orb) {
+      if (next.orbEnabled) orb.show(next.orbBounds);
+      else orb.hide();
+    }
+    post({ event: "configChanged", config: next, shortcuts: shortcutStatus });
     return config;
   }
   if (op === "restart") {
@@ -449,6 +673,7 @@ async function route(op, a, id) {
     restarting = true;
     try {
       devices.clear();
+      broadcastSensors();
       await shutdown();
       boot();
       await ready;
@@ -463,7 +688,172 @@ async function route(op, a, id) {
     if (a.on) {
       requirePermission(a.name);
       devices.add(a.name);
-    } else devices.delete(a.name);
+      logAccess({ category: a.name === "microphone" ? "mic" : "camera", target: a.name, detail: `${a.name} activated`, local: true });
+    } else {
+      devices.delete(a.name);
+    }
+    broadcastSensors();
+    return true;
+  }
+  if (op === "killSensors") {
+    devices.clear();
+    taskScreenActive = false;
+    taskControlActive = false;
+    capturePreviewActive = false;
+    try { globalShortcut.unregister?.("Escape"); } catch {}
+    broadcastSensors();
+    post({ event: "stopTask" });
+    post({ event: "hide" });
+    logAccess({ category: "privacy", target: "All sensors", detail: "Stopped active mic, camera, and screen access", local: true });
+    return true;
+  }
+  if (op === "orbShow") {
+    if (orb) orb.show(config.orbBounds);
+    return true;
+  }
+  if (op === "orbHide") {
+    orb?.hide();
+    return false;
+  }
+  if (op === "orbToggle") {
+    const shown = orb ? orb.toggle(config.orbBounds) : false;
+    config = { ...config, orbEnabled: shown };
+    rpc("config", config).catch(() => {});
+    return shown;
+  }
+  if (op === "orbMove") {
+    orb?.moveBy(a.dx, a.dy);
+    return true;
+  }
+  if (op === "orbState") {
+    if (typeof a.state === "string") orbStateText = a.state.slice(0, 24);
+    if (typeof a.level === "number") orbAudioLevel = Math.max(0, Math.min(1, a.level));
+    broadcastSensors();
+    return true;
+  }
+  if (op === "spotlightShow") {
+    spotlight?.show(a?.mode ? { mode: a.mode, text: a.text || "" } : null);
+    return true;
+  }
+  if (op === "spotlightHide") {
+    spotlight?.hide();
+    return true;
+  }
+  if (op === "workspaceShow") {
+    spotlight?.hide();
+    show();
+    if (a?.view || a?.prompt) {
+      post({ event: "navigate", view: a.view || "", prompt: a.prompt || "", run: Boolean(a.run), image: a.image || "" });
+    }
+    return true;
+  }
+  if (op === "listenTrigger") {
+    spotlight?.hide();
+    show();
+    post({ event: "listen" });
+    return true;
+  }
+  if (op === "briefingOpen") {
+    spotlight?.hide();
+    show();
+    post({ event: "navigate", view: "Briefing" });
+    return true;
+  }
+  if (op === "selectionRead") {
+    const sel = await captureSelection({ clipboard: require("electron").clipboard });
+    if (sel.ok) {
+      logAccess({ category: "clipboard", target: "Selected text", detail: `Read ${sel.text.length} chars`, local: true });
+    }
+    return sel;
+  }
+  if (op === "redactPreview") {
+    return redactText(String(a?.text || ""), {
+      strictPii: true,
+      redactContacts: config.redactContacts === true,
+    });
+  }
+  if (op === "detectSensitive") {
+    return detectSensitive(String(a?.text || ""), {
+      strictPii: true,
+      redactContacts: config.redactContacts === true,
+    });
+  }
+  if (op === "routinesSave") {
+    const clean = validateRoutine(a);
+    logAccess({ category: "routine", target: clean.name, detail: `Saved routine (${clean.steps.length} steps)`, local: true });
+    return rpc("routinesSave", clean, id);
+  }
+  if (op === "pickFolder") {
+    spotlight?.setPinned(true);
+    try {
+      const r = await dialog.showOpenDialog(window, { properties: ["openDirectory"] });
+      if (r.canceled || !r.filePaths[0]) return null;
+      return r.filePaths[0];
+    } finally {
+      spotlight?.setPinned(false);
+    }
+  }
+  if (op === "pickDocuments") {
+    spotlight?.setPinned(true);
+    try {
+      const r = await dialog.showOpenDialog(window, {
+        properties: ["openFile", "multiSelections"],
+        filters: [
+          {
+            name: "Documents & Code",
+            extensions: ["pdf", "docx", "pptx", "xlsx", "txt", "md", "csv", "json", "py", "js", "ts", "jsx", "tsx", "html", "css", "xml", "log", "yaml", "yml"],
+          },
+        ],
+      });
+      if (r.canceled || !r.filePaths?.length) return [];
+      return r.filePaths;
+    } finally {
+      spotlight?.setPinned(false);
+    }
+  }
+  if (op === "openLocalFile") {
+    const target = String(a?.path || "");
+    if (!target || !path.isAbsolute(target) || !fs.existsSync(target)) {
+      throw Error("File no longer exists.");
+    }
+    const ext = path.extname(target).toLowerCase();
+    if (DANGEROUS_OPEN_EXTENSIONS.has(ext)) {
+      shell.showItemInFolder(target);
+      logAccess({ category: "file", target: path.basename(target), detail: "Revealed executable/script safely in Explorer", local: true });
+      return { ok: true, revealed: true };
+    }
+    await confirm("Open this file?", target);
+    const err = await shell.openPath(target);
+    if (err) throw Error(err);
+    logAccess({ category: "file", target: path.basename(target), detail: "Opened file with default Windows app", local: true });
+    return { ok: true };
+  }
+  if (op === "revealLocalFile") {
+    const target = String(a?.path || "");
+    if (!target || !path.isAbsolute(target) || !fs.existsSync(target)) {
+      throw Error("File no longer exists.");
+    }
+    shell.showItemInFolder(target);
+    logAccess({ category: "file", target: path.basename(target), detail: "Revealed file in Explorer", local: true });
+    return { ok: true };
+  }
+  if (op === "checkUpdateManifest") {
+    // Honest local manifest check; signed auto-updates require a release server & code-signing certificate.
+    const r = await dialog.showOpenDialog(window, {
+      properties: ["openFile"],
+      title: "Select Kai update manifest.json to verify",
+      filters: [{ name: "JSON Manifest", extensions: ["json"] }],
+    });
+    if (r.canceled || !r.filePaths[0]) return { canceled: true };
+    const manifestPath = r.filePaths[0];
+    const parsed = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+    if (!Array.isArray(parsed)) throw Error("Invalid manifest format.");
+    const okCount = parsed.filter((e) => e && typeof e.path === "string" && /^[0-9A-Fa-f]{64}$/.test(String(e.hash || ""))).length;
+    return { ok: true, fileCount: parsed.length, validHashes: okCount, signed: false, note: "Verified manifest structure locally. Authenticode auto-updates require a signed release feed." };
+  }
+  if (op === "screenCaptureDone") {
+    capturePreviewActive = false;
+    broadcastSensors();
     return true;
   }
   if (op === "frame") requirePermission("camera");
@@ -475,12 +865,45 @@ async function route(op, a, id) {
     if (!taskControlActive)
       throw Error("Confirm this screen task before Kai controls mouse or keyboard.");
   }
-  if (backend.has(op)) return rpc(op, a, id);
+  if (op === "filesIndex" || op === "filesSearch") {
+    logAccess({ category: "file", target: op === "filesIndex" ? "File index" : "File search", detail: op === "filesIndex" ? "Indexed approved folders" : `Searched: ${String(a?.query || "").slice(0, 60)}`, local: true });
+  }
+  if (op === "filesApplyOrganize" || op === "filesUndoOrganize") {
+    logAccess({ category: "file", target: "Organizer", detail: op === "filesApplyOrganize" ? "Applied previewed folder organization" : "Undid folder organization batch", local: true });
+  }
+  if (op === "knowledgeAdd" || op === "knowledgeAddFolder") {
+    logAccess({ category: "knowledge", target: op === "knowledgeAddFolder" ? "Folder" : "Document", detail: "Indexed local source into Knowledge", local: true });
+  }
+  if (op === "knowledgeSearch") {
+    const res = await rpc(op, a, id);
+    if (a?.cloud === true && config.cloudKnowledge !== true) {
+      throw Error("Sharing Knowledge sources with cloud AI is off. Enable it in Privacy settings.");
+    }
+    return res;
+  }
+  if (op === "knowledgeAddDefault") {
+    return rpc("knowledgeAdd", a, id);
+  }
+  if (backend.has(op)) {
+    if (op === "briefingData") {
+      return rpc(op, { ...a, offline: isOffline(config), internet: isInternetEnabled() }, id);
+    }
+    if (op === "filesIndex" || op === "filesPreviewOrganize") {
+      const defaults = {
+        documents: app.getPath("documents"),
+        downloads: app.getPath("downloads"),
+        desktop: app.getPath("desktop"),
+        pictures: app.getPath("pictures"),
+      };
+      return rpc(op, { ...a, defaultRoots: defaults }, id);
+    }
+    return rpc(op, a, id);
+  }
   switch (op) {
     case "inapp":
       requirePermission("internet");
       if (a?.op === "clearCache") {
-        const ses = session.fromPartition("persist:kai-browser");
+        const ses = session.fromPartition(BROWSER_PARTITION);
         await ses.clearCache();
         await ses.clearStorageData({ storages: ["serviceworkers", "shadercache", "cachestorage"] });
         return { ok: true };
@@ -503,31 +926,16 @@ async function route(op, a, id) {
             sandbox: true,
             contextIsolation: true,
             nodeIntegration: false,
-            partition: "persist:kai-browser",
+            partition: BROWSER_PARTITION,
           },
         });
         const popWc = pop.webContents;
         inAppBrowser.setWebview(popWc);
         browserWindows.set(pop.id, pop);
         pop.on("closed", () => browserWindows.delete(pop.id));
-        popWc.setWindowOpenHandler(({ url: nextUrl }) => {
-          try {
-            webTarget(nextUrl);
-          } catch {
-            return { action: "deny" };
-          }
-          return { action: "allow", overrideBrowserWindowOptions: popupChildOptions() };
-        });
-        popWc.on("will-navigate", (ev, nextUrl) => {
-          if (nextUrl === "about:blank") return;
-          try {
-            webTarget(nextUrl);
-          } catch {
-            ev.preventDefault();
-          }
-        });
         try {
           await safeLoadURL(popWc, url);
+          requirePermission("internet");
         } catch (err) {
           browserWindows.delete(pop.id);
           if (!pop.isDestroyed()) pop.destroy();
@@ -569,17 +977,20 @@ async function route(op, a, id) {
             ? "Allow Kai to inspect and control your screen for this task?"
             : "Allow Kai to inspect your screen for this task?",
           String(a?.goal || "").slice(0, 300) +
-            "\n\nPress Escape or Stop at any time to abort immediately.",
+              (a?.screen ? "\n\nKai will ask separately before each screen image is sent to a cloud provider." : "") +
+              "\n\nPress Escape or Stop at any time to abort immediately.",
         );
       }
       taskScreenActive = Boolean(a?.screen);
       taskControlActive = Boolean(a?.control);
+      broadcastSensors();
       if (taskControlActive) {
         try {
           globalShortcut.unregister("Escape");
           globalShortcut.register("Escape", () => {
             taskScreenActive = false;
             taskControlActive = false;
+            broadcastSensors();
             try {
               globalShortcut.unregister("Escape");
             } catch {}
@@ -587,11 +998,13 @@ async function route(op, a, id) {
           });
         } catch {}
       }
+      logAccess({ category: "screen", target: "Screen task", detail: taskControlActive ? "Started inspect + control task" : "Started screen inspection task", local: true });
       return { screen: taskScreenActive, control: taskControlActive };
     }
     case "taskEnd":
       taskScreenActive = false;
       taskControlActive = false;
+      broadcastSensors();
       try {
         globalShortcut.unregister("Escape");
       } catch {}
@@ -600,16 +1013,7 @@ async function route(op, a, id) {
       requirePermission("screen");
       if (!taskScreenActive)
         throw Error("Confirm this screen task before capturing the display.");
-      const primary = screen.getPrimaryDisplay();
-      const list = await desktopCapturer.getSources({
-        types: ["screen"],
-        thumbnailSize: { width: 1280, height: 1280 },
-      });
-      const src =
-        list.find((x) => x.display_id === String(primary.id)) ||
-        (list.length === 1 ? list[0] : null);
-      if (!src || src.thumbnail.isEmpty()) throw Error("Display unavailable.");
-      return src.thumbnail.toJPEG(72).toString("base64");
+      return captureDisplayAtCursor(72, 1280);
     }
     case "copy":
       if (typeof a.text !== "string" || a.text.length > 1000000)
@@ -642,20 +1046,21 @@ async function route(op, a, id) {
     }
     case "screen": {
       requirePermission("screen");
-      await confirm(
-        "Capture the primary display?",
-        "Review the screenshot before sending. Cloud providers require a separate confirmation.",
-      );
-      const primary = screen.getPrimaryDisplay();
-      const list = await desktopCapturer.getSources({
-        types: ["screen"],
-        thumbnailSize: { width: 1600, height: 1600 },
-      });
-      const src =
-        list.find((x) => x.display_id === String(primary.id)) ||
-        (list.length === 1 ? list[0] : null);
-      if (!src || src.thumbnail.isEmpty()) throw Error("Display unavailable.");
-      return src.thumbnail.toJPEG(88).toString("base64");
+      const fromSpotlight = a?.source === "spotlight";
+      if (fromSpotlight) spotlight?.setPinned(true);
+      try {
+        await confirm(
+          "Capture your current display?",
+          "Review the screenshot before sending. Cloud providers require a separate confirmation.",
+        );
+        const img = await captureDisplayAtCursor(88, 1600);
+        capturePreviewActive = true;
+        broadcastSensors();
+        logAccess({ category: "screen", target: fromSpotlight ? "Spotlight" : "Workspace", detail: "Captured active display for preview", local: true });
+        return img;
+      } finally {
+        if (fromSpotlight) spotlight?.setPinned(false);
+      }
     }
     case "approve":
       await confirm(
@@ -781,9 +1186,14 @@ async function route(op, a, id) {
     case "notepad":
     case "open": {
       requirePermission("automation");
-      if (op === "open" && a.name !== "notepad")
-        return launch(await locate(a.name));
+      if (op === "open" && a.name !== "notepad") {
+        await checkAppPolicy(a.name, "open");
+        const res = await launch(await locate(a.name));
+        logAccess({ category: "app", target: a.name, detail: "Launched app", local: true });
+        return res;
+      }
       if (!win) throw Error("Notepad requires Windows.");
+      await checkAppPolicy("notepad", op === "notepad" ? "write note in" : "open");
       const result = await openNotepad({
         systemRoot: sys,
         local,
@@ -792,6 +1202,7 @@ async function route(op, a, id) {
         confirm,
         text: op === "notepad" ? a.text : undefined,
       });
+      logAccess({ category: "app", target: "notepad", detail: op === "notepad" ? "Created note file" : "Opened Notepad", local: true });
       if (op === "open") return "Notepad launch requested.";
       return result;
     }
@@ -799,11 +1210,13 @@ async function route(op, a, id) {
       requirePermission("automation");
       const exe = apps[appName(a.name)][0];
       if (a.name === "explorer") throw Error("Use Windows to close Explorer.");
+      await checkAppPolicy(a.name, "close");
       await confirm(
         "Ask all " + exe + " windows to close?",
         "Save your work first.",
       );
       await exec(system("taskkill.exe"), ["/IM", exe], { windowsHide: true });
+      logAccess({ category: "app", target: a.name, detail: "Sent close request", local: true });
       return "Close request sent.";
     }
     case "power": {
@@ -851,7 +1264,11 @@ else {
       fs.mkdirSync(data, { recursive: true });
       fs.mkdirSync(logs, { recursive: true });
       boot();
-      const browserSession = session.fromPartition("persist:kai-browser");
+      const browserSession = session.fromPartition(BROWSER_PARTITION);
+      browserSession.webRequest.onBeforeRequest(({ resourceType, url }, cb) => {
+        const allowed = isInternetEnabled() && (resourceType !== "mainFrame" || Boolean(allowedBrowserTarget(url)));
+        cb({ cancel: url !== "about:blank" && !allowed });
+      });
       const chromeFull = process.versions.chrome || "152.0.0.0";
       const chromeMajor = chromeFull.split(".")[0];
       browserSession.setUserAgent(
@@ -876,46 +1293,18 @@ else {
         "mediaKeySystem",
         "clipboard-sanitized-write",
         "pointerLock",
-        "storage-access",
-        "top-level-storage-access",
         "speaker-selection",
       ]);
       browserSession.setPermissionRequestHandler(
         (_sender, permission, cb) => {
-          cb(allowedBrowserPermissions.has(permission));
+          cb(isInternetEnabled() && allowedBrowserPermissions.has(permission));
         },
       );
       browserSession.setPermissionCheckHandler(
-        (_sender, permission) => allowedBrowserPermissions.has(permission),
+        (_sender, permission) => isInternetEnabled() && allowedBrowserPermissions.has(permission),
       );
       app.on("web-contents-created", (_event, contents) => {
-        if (contents.getType() !== "webview") return;
-        inAppBrowser.setWebview(contents);
-        contents.on("render-process-gone", () => {
-          post({
-            event: "browserError",
-            wcId: contents.id,
-            message: "This page stopped responding. Reload or clear browser cache.",
-          });
-        });
-        contents.setWindowOpenHandler(({ url }) => {
-          try {
-            const safe = webTarget(url);
-            if (isAuthPopupUrl(safe)) {
-              return { action: "allow", overrideBrowserWindowOptions: popupChildOptions() };
-            }
-            post({ event: "browserNewTab", url: safe });
-          } catch {}
-          return { action: "deny" };
-        });
-        contents.on("will-navigate", (ev, url) => {
-          if (url === "about:blank") return;
-          try {
-            webTarget(url);
-          } catch {
-            ev.preventDefault();
-          }
-        });
+        if (contents.session === browserSession) protectBrowserContents(contents);
       });
       window = new BrowserWindow({
         width: 1220,
@@ -946,14 +1335,13 @@ else {
         webPreferences.sandbox = true;
         webPreferences.webSecurity = true;
         webPreferences.allowRunningInsecureContent = false;
-        webPreferences.partition = "persist:kai-browser";
+        webPreferences.partition = BROWSER_PARTITION;
+        params.partition = BROWSER_PARTITION;
         const src = String(params.src || "about:blank");
         if (src !== "about:blank") {
-          try {
-            params.src = webTarget(src);
-          } catch {
-            event.preventDefault();
-          }
+          const target = allowedBrowserTarget(src);
+          if (target) params.src = target;
+          else event.preventDefault();
         }
       });
       session.defaultSession.setPermissionRequestHandler(
@@ -975,25 +1363,55 @@ else {
           devices.has(details.mediaType === "audio" ? "microphone" : "camera"),
       );
       ipcMain.handle("request", async (e, op, a, id) => {
-        if (e.sender !== wc || e.senderFrame !== wc.mainFrame)
+        const spotWc = spotlight?.webContents();
+        const orbWc = orb?.webContents();
+        const senderRole =
+          e.sender === wc ? "workspace" : e.sender === spotWc ? "spotlight" : e.sender === orbWc ? "orb" : null;
+        if (!senderRole || e.senderFrame !== e.sender.mainFrame)
           throw Error("Invalid sender.");
         try {
-          return await route(op, a, id);
+          return await route(op, a, id, senderRole);
         } catch (error) {
           throw Error(error.message);
         }
       });
+      if (screen && !testing) {
+        spotlight = createSpotlight({
+          BrowserWindow,
+          screen,
+          icon,
+          root,
+          preload: path.join(__dirname, "preload.cjs"),
+        });
+        orb = createOrb({
+          BrowserWindow,
+          screen,
+          icon,
+          root,
+          preload: path.join(__dirname, "preload.cjs"),
+          onBoundsChanged: (orbBounds) => {
+            config = { ...config, orbBounds };
+            rpc("config", config).catch(() => {});
+          },
+        });
+      }
       tray = new Tray(icon);
       tray.setToolTip("Kai");
       tray.setContextMenu(
         Menu.buildFromTemplate([
-          { label: "Show Kai", click: show },
+          { label: "Spotlight (Alt+Space)", click: () => spotlight?.show() },
+          { label: "Ask my screen", click: () => spotlight?.show({ mode: "screen" }) },
+          { label: "Toggle floating Orb", click: () => route("orbToggle") },
+          { label: "Show Workspace", click: show },
+          { label: "Stop active sensors", click: () => route("killSensors") },
+          { type: "separator" },
           { label: "Quit Kai", click: () => app.quit() },
         ]),
       );
       tray.on("click", show);
       window.on("minimize", () => {
         devices.clear();
+        broadcastSensors();
         post({ event: "hide" });
         if (config.tray) window.hide();
       });
@@ -1001,14 +1419,12 @@ else {
         if (config.tray && !quitting) {
           e.preventDefault();
           devices.clear();
+          broadcastSensors();
           post({ event: "hide" });
           window.hide();
         }
       });
-      globalShortcut.register("CommandOrControl+Shift+Space", () => {
-        show();
-        post({ event: "listen" });
-      });
+      registerShortcuts();
       window.loadFile(path.join(root, "dist", "index.html"));
     })
     .catch((e) => {
@@ -1021,7 +1437,9 @@ else {
     e.preventDefault();
     quitting = true;
     connections.stop();
-    globalShortcut.unregisterAll();
+    spotlight?.destroy();
+    orb?.hide();
+    globalShortcut.unregisterAll?.();
     shutdown().finally(() => app.quit());
   });
 }

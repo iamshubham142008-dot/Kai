@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import math
+import os
 import re
 import shutil
 import subprocess
@@ -18,6 +19,7 @@ import psutil
 
 def hardware(root):
     ram = psutil.virtual_memory().total / 2**30
+    cpu_cores = os.cpu_count() or 4
     gpu = "No NVIDIA reading"
     vram = 0
     try:
@@ -35,11 +37,23 @@ def hardware(root):
         vram = round(int(mb) / 1024, 1)
     except Exception:
         pass
+    if vram >= 7.5 or (ram >= 24 and vram >= 6):
+        rec_model = "qwen2.5vl:7b"
+        tier = "Performance"
+        install_note = f"Detected {round(ram, 1)} GB RAM and {vram} GB VRAM — recommended 7B vision model for highest accuracy."
+    else:
+        rec_model = "qwen2.5vl:3b"
+        tier = "Balanced" if ram >= 12 else "Lightweight"
+        install_note = f"Detected {round(ram, 1)} GB RAM ({'CPU mode' if vram == 0 else str(vram) + ' GB VRAM'}) — recommended 3B vision model for fast local replies."
     return dict(
         ramGB=round(ram, 1),
         freeGB=round(shutil.disk_usage(root).free / 2**30, 1),
+        cpuCores=cpu_cores,
         gpu=gpu,
         vram=vram,
+        recommendedModel=rec_model,
+        tier=tier,
+        installNote=install_note,
     )
 
 
@@ -664,8 +678,8 @@ def _normalize_samples(samples):
     rms = float((samples * samples).mean() ** 0.5)
     peak = float(abs(samples).max())
     # Boost quiet mic captures cleanly without amplifying dead silence
-    if 0.008 < peak < 0.62:
-        gain = min(6.0, 0.78 / peak)
+    if 0.003 < peak < 0.65:
+        gain = min(10.0, 0.78 / peak)
         samples = (samples * gain).clip(-1.0, 1.0)
     return samples, rms, peak
 
@@ -686,7 +700,7 @@ class Speech:
             str(model_dir),
             device=device,
             compute_type="float16" if device == "cuda" else "int8",
-            cpu_threads=4,
+            cpu_threads=max(4, min(8, os.cpu_count() or 4)),
             local_files_only=True,
         )
 
@@ -744,7 +758,7 @@ class Speech:
         if len(raw_samples) > 16000 * 38:
             raise ValueError("Audio clip too long.")
         samples, rms, peak = _normalize_samples(raw_samples)
-        if peak < 0.006 or len(samples) < 2400:
+        if peak < 0.003 or len(samples) < 2000:
             return {"text": "", "language": "", "probability": 0.0, "model": ""} if meta else ""
 
         self._load_stt(model_dir)
@@ -762,37 +776,44 @@ class Speech:
             whisper_lang = None
         elif lang_norm == "hinglish":
             whisper_lang = None
-            initial_prompt = "Hello Kai, please help me. Namaste, kya haal hai? Open YouTube aur gaana chalao."
+            initial_prompt = "Hello Kai, please help me. Open YouTube, play music, aaj ka mausam kaisa hai, time kya hua hai, battery kitni hai, news batao."
         else:
             whisper_lang = lang_norm
 
-        def decode():
+        def decode(use_vad=True):
             chunks, info = self.stt.transcribe(
                 samples,
                 language=whisper_lang,
                 task=task_norm,
-                beam_size=5,
-                best_of=5,
-                temperature=(0.0, 0.2, 0.4),
-                vad_filter=True,
+                beam_size=2,
+                best_of=2,
+                temperature=(0.0, 0.2),
+                vad_filter=use_vad,
                 vad_parameters=dict(
-                    min_silence_duration_ms=500,
+                    min_silence_duration_ms=450,
                     speech_pad_ms=350,
-                    threshold=0.35,
-                ),
+                    threshold=0.30,
+                ) if use_vad else None,
                 condition_on_previous_text=False,
                 initial_prompt=initial_prompt,
             )
             return " ".join(c.text.strip() for c in chunks).strip(), info
 
         try:
-            text, info = decode()
+            text, info = decode(True)
         except (OSError, RuntimeError):
             if self.stt_device != "cuda":
                 raise
             self.cuda_usable = False
             self._load_cpu_stt(model_dir)
-            text, info = decode()
+            text, info = decode(True)
+
+        # If client already gated speech and Silero VAD trimmed it all away, retry once without VAD
+        if not text and rms >= 0.004 and len(samples) >= 3200:
+            try:
+                text, info = decode(False)
+            except (OSError, RuntimeError):
+                pass
 
         # Suppress typical Whisper silence hallucinations
         low = re.sub(r"\s+", " ", text.lower()).strip()
@@ -820,6 +841,9 @@ class Speech:
         expressiveness=0.667,
         cadence=0.8,
     ):
+        clean_text = str(text or "").strip()
+        if not clean_text:
+            raise ValueError("Nothing to speak.")
         _, model_path = _resolve_tts(folder, voice_id or "en_US-lessac-medium")
         if not model_path:
             raise ValueError("Download an output voice in Settings → Voice first.")
@@ -827,8 +851,8 @@ class Speech:
 
         key = str(model_path)
         if key not in self.tts_cache:
-            # Cap cache at 2 loaded voices to keep memory lean
-            if len(self.tts_cache) >= 2:
+            # Cap cache at 3 loaded voices so switching among installed EN/HI voices stays instant
+            if len(self.tts_cache) >= 3:
                 self.tts_cache.pop(next(iter(self.tts_cache)))
             self.tts_cache[key] = PiperVoice.load(key)
         voice = self.tts_cache[key]
@@ -844,7 +868,7 @@ class Speech:
         out = io.BytesIO()
         with wave.open(out, "wb") as wav:
             voice.synthesize_wav(
-                text[:800],
+                clean_text[:800],
                 wav,
                 syn_config=SynthesisConfig(
                     length_scale=length_scale,
@@ -852,6 +876,8 @@ class Speech:
                     noise_w_scale=noise_w,
                 ),
             )
+            if wav.getnframes() == 0:
+                raise ValueError("Selected voice produced no audio for this text.")
         return base64.b64encode(out.getvalue()).decode()
 
 

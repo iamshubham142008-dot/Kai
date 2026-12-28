@@ -52,6 +52,13 @@ def sanitize_chat_session(data):
             if role not in ("user", "assistant"):
                 continue
             content = str(m.get("content") or "")[:8000]
+            # Older versions saved the password generator's reply as an
+            # ordinary unscoped assistant message. Keep it out of restored chat.
+            if m.get("ephemeral") is True or (
+                role == "assistant" and not m.get("engine")
+                and content.startswith("Generated password:\n\n`")
+            ):
+                continue
             item = dict(role=role, content=content)
             for key, limit in (
                 ("id", 80),
@@ -64,7 +71,7 @@ def sanitize_chat_session(data):
                 val = m.get(key)
                 if isinstance(val, str) and val:
                     item[key] = val[:limit]
-            for flag in ("error", "hadImage", "parallel"):
+            for flag in ("error", "hadImage", "parallel", "modelReply", "usedNotes"):
                 if m.get(flag) is True:
                     item[flag] = True
             started = m.get("started")
@@ -139,6 +146,21 @@ class Store:
         )
         self.db.execute(
             "CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, value BLOB)"
+        )
+        self.db.execute(
+            "CREATE TABLE IF NOT EXISTS access_log(id INTEGER PRIMARY KEY, value BLOB)"
+        )
+        self.db.execute(
+            "CREATE TABLE IF NOT EXISTS knowledge_docs(id TEXT PRIMARY KEY, value BLOB)"
+        )
+        self.db.execute(
+            "CREATE TABLE IF NOT EXISTS file_index(id INTEGER PRIMARY KEY, value BLOB)"
+        )
+        self.db.execute(
+            "CREATE TABLE IF NOT EXISTS undo_batches(id TEXT PRIMARY KEY, value BLOB)"
+        )
+        self.db.execute(
+            "CREATE TABLE IF NOT EXISTS routines(id TEXT PRIMARY KEY, value BLOB)"
         )
         if self.get("check") is None:
             self.put("check", True)
@@ -223,3 +245,131 @@ class Store:
         empty = dict(version=1, messages=[], summary="", working={})
         self.put("chat_session", empty)
         return empty
+
+    def access_add(self, entry):
+        row = dict(
+            category=str(entry.get("category") or "system")[:24],
+            target=str(entry.get("target") or "")[:120],
+            detail=str(entry.get("detail") or "")[:240],
+            local=entry.get("local") is not False,
+            redacted=int(entry.get("redacted") or 0),
+            at=int(time.time() * 1000),
+        )
+        with self.db:
+            self.db.execute("INSERT INTO access_log(value) VALUES(?)", (self.seal(row),))
+            self.db.execute(
+                "DELETE FROM access_log WHERE id <= (SELECT MAX(id)-500 FROM access_log)"
+            )
+        return row
+
+    def access_list(self, category="", limit=150):
+        cat = str(category or "").strip().lower()
+        rows = [
+            dict(id=i, **self.read(v))
+            for i, v in self.db.execute("SELECT id, value FROM access_log ORDER BY id DESC LIMIT 500")
+        ]
+        if cat and cat != "all":
+            rows = [r for r in rows if r.get("category", "").lower() == cat]
+        return rows[:max(1, min(500, int(limit or 150)))]
+
+    def access_clear(self):
+        with self.db:
+            self.db.execute("DELETE FROM access_log")
+        return True
+
+    def knowledge_put(self, doc_id, record):
+        with self.db:
+            self.db.execute(
+                "INSERT OR REPLACE INTO knowledge_docs VALUES(?,?)",
+                (str(doc_id), self.seal(record)),
+            )
+
+    def knowledge_all(self):
+        return [
+            self.read(v)
+            for (v,) in self.db.execute("SELECT value FROM knowledge_docs")
+        ]
+
+    def knowledge_get(self, doc_id):
+        row = self.db.execute("SELECT value FROM knowledge_docs WHERE id=?", (str(doc_id),)).fetchone()
+        return self.read(row[0]) if row else None
+
+    def knowledge_remove(self, doc_id):
+        with self.db:
+            self.db.execute("DELETE FROM knowledge_docs WHERE id=?", (str(doc_id),))
+        return True
+
+    def file_index_save(self, meta, entries):
+        with self.db:
+            self.db.execute("DELETE FROM file_index")
+            self.db.execute("INSERT INTO file_index(id, value) VALUES(1, ?)", (self.seal(meta),))
+            # Store in batches of 150 to keep individual Fernet payloads fast & small
+            batch_size = 150
+            for idx in range(0, len(entries), batch_size):
+                self.db.execute(
+                    "INSERT INTO file_index(id, value) VALUES(?, ?)",
+                    (2 + idx // batch_size, self.seal(entries[idx:idx + batch_size])),
+                )
+
+    def file_index_load(self):
+        rows = self.db.execute("SELECT id, value FROM file_index ORDER BY id ASC").fetchall()
+        if not rows:
+            return dict(roots=[], count=0, indexedAt=0), []
+        meta = self.read(rows[0][1])
+        entries = []
+        for _, blob in rows[1:]:
+            chunk = self.read(blob)
+            if isinstance(chunk, list):
+                entries.extend(chunk)
+        return meta, entries
+
+    def undo_push(self, batch):
+        with self.db:
+            self.db.execute(
+                "INSERT OR REPLACE INTO undo_batches VALUES(?,?)",
+                (batch["id"], self.seal(batch)),
+            )
+        batches = self.undo_list()
+        if len(batches) > 25:
+            with self.db:
+                for old in batches[25:]:
+                    self.db.execute("DELETE FROM undo_batches WHERE id=?", (old["id"],))
+
+    def undo_list(self):
+        rows = [
+            self.read(v)
+            for (v,) in self.db.execute("SELECT value FROM undo_batches")
+        ]
+        rows.sort(key=lambda b: b.get("at", 0), reverse=True)
+        return [
+            {k: v for k, v in b.items() if k != "moves"}
+            for b in rows
+        ]
+
+    def undo_pop(self, batch_id):
+        row = self.db.execute("SELECT value FROM undo_batches WHERE id=?", (str(batch_id),)).fetchone()
+        if not row:
+            return None
+        batch = self.read(row[0])
+        with self.db:
+            self.db.execute("DELETE FROM undo_batches WHERE id=?", (str(batch_id),))
+        return batch
+
+    def routines_load(self):
+        return [
+            self.read(v)
+            for (v,) in self.db.execute("SELECT value FROM routines")
+        ]
+
+    def routines_save(self, routine):
+        with self.db:
+            self.db.execute(
+                "INSERT OR REPLACE INTO routines VALUES(?,?)",
+                (str(routine["id"]), self.seal(routine)),
+            )
+        return self.routines_load()
+
+    def routines_delete(self, routine_id):
+        with self.db:
+            self.db.execute("DELETE FROM routines WHERE id=?", (str(routine_id),))
+        return self.routines_load()

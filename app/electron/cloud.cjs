@@ -104,8 +104,9 @@ const taskInstructions =
   'You are Kai\'s fast JSON action planner. Respond ONLY with a single valid JSON object matching the requested schema. No markdown fences, no commentary. Never claim an action already ran.'
 const maxOutputTokens = 4096
 const taskOutputTokens = 1024
-const maxHistoryMessages = 16
-const maxHistoryChars = 1200
+// Three recent user/assistant pairs, even when called outside the renderer.
+const maxHistoryMessages = 6
+const maxHistoryChars = 600
 const maxResponseBytes = 4 * 1024 * 1024
 const maxAnswerLength = 64 * 1024
 const maxImageLength = 3_900_000

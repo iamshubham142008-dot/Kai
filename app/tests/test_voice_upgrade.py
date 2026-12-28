@@ -151,6 +151,32 @@ asyncio.run(server.main())
         self.assertEqual(cpu.transcribe.call_args.kwargs["task"], "translate")
         self.assertEqual(speech.stt_device, "cpu")
 
+    def test_vad_empty_result_retries_without_vad_on_audible_audio(self):
+        asset_id = "small"
+        self.install(asset_id, self.stt_models[asset_id], "stt")
+        info = SimpleNamespace(language="en", language_probability=0.95)
+        model = Mock(transcribe=Mock(side_effect=[
+            ([], info),
+            ([SimpleNamespace(text=" Stop ")], info),
+        ]))
+        speech = devices.Speech()
+        speech.stt = model
+        speech.stt_key = str(self.folder / "stt" / asset_id)
+        speech.stt_device = "cpu"
+        # Audible synthetic wave (> 0.004 rms, >= 3200 samples)
+        data = base64.b64encode(b"\x00\x08" * 4000).decode()
+        result = speech.transcribe(self.folder, data, language="auto", meta=True)
+        self.assertEqual(result["text"], "Stop")
+        self.assertEqual(model.transcribe.call_count, 2)
+        self.assertTrue(model.transcribe.call_args_list[0].kwargs["vad_filter"])
+        self.assertFalse(model.transcribe.call_args_list[1].kwargs["vad_filter"])
+        self.assertEqual(model.transcribe.call_args_list[0].kwargs["beam_size"], 2)
+
+    def test_speak_rejects_empty_text_and_zero_frames(self):
+        speech = devices.Speech()
+        with self.assertRaisesRegex(ValueError, "Nothing to speak"):
+            speech.speak(self.folder, "   ")
+
 
 if __name__ == "__main__":
     unittest.main()

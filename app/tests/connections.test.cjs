@@ -262,8 +262,9 @@ test('cancels individual requests and all remaining requests at shutdown', async
   await assert.rejects(second, /^Error: Cancelled$/)
 })
 
-test('blocks renderer-supplied notes and only injects notes from main-process getContextNotes', async (t) => {
+test('blocks renderer-supplied notes/context and only injects opted-in notes from main-process getContextNotes', async (t) => {
   const { route, network } = fixture(t, {
+    canShareContextNotes: () => true,
     getContextNotes: async (q) => `matched for ${q}`,
   })
   await route('providerSave', { provider: 'one', key })
@@ -274,8 +275,6 @@ test('blocks renderer-supplied notes and only injects notes from main-process ge
     context: { summary: 'earlier', working: '2x speed', notes: 'sneaky renderer note' },
   })
   assert.deepEqual(network[0].args.context, {
-    summary: 'earlier',
-    working: '2x speed',
     notes: 'matched for speed tip',
   })
 })

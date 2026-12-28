@@ -18,7 +18,21 @@ function inputKey(value) {
   return key
 }
 
-function createConnections({ data, safeStorage, cloud, post, confirm, getContextNotes }) {
+const { redactText } = require('./redact.cjs')
+
+function createConnections({
+  data,
+  safeStorage,
+  cloud,
+  post,
+  confirm,
+  canShareContextNotes,
+  getContextNotes,
+  isOffline,
+  canRedact,
+  canRedactContacts,
+  logAccess,
+}) {
   const file = path.join(data, 'connections.json')
   const catalog = new Map(
     cloud.providers.map((provider) => [provider.id, provider]),
@@ -136,15 +150,22 @@ function createConnections({ data, safeStorage, cloud, post, confirm, getContext
   async function run(op, id, provider, request) {
     if (pending.has(id)) throw Error('This cloud request is already running.')
     const controller = new AbortController()
+    const { signal } = controller
     pending.set(id, { controller, provider, op })
+    let onAbort
     try {
-      const result = await request(controller.signal)
-      controller.signal.throwIfAborted()
+      const result = await new Promise((resolve, reject) => {
+        onAbort = () => reject(signal.reason)
+        signal.addEventListener('abort', onAbort, { once: true })
+        Promise.resolve(request(signal)).then(resolve, reject)
+      })
+      signal.throwIfAborted()
       return result
     } catch (error) {
-      controller.signal.throwIfAborted()
+      signal.throwIfAborted()
       throw error
     } finally {
+      signal.removeEventListener('abort', onAbort)
       pending.delete(id)
     }
   }
@@ -205,12 +226,19 @@ function createConnections({ data, safeStorage, cloud, post, confirm, getContext
         return status(state)
       }
       case 'providerModels': {
+        if (isOffline?.() === true) {
+          throw Error('Offline mode is enabled. Turn off Offline mode in Privacy settings to contact cloud providers.')
+        }
         const key = inputKey(args.key) || storedKey(state, provider)
+        logAccess?.({ category: 'cloud', target: provider.name, detail: 'Listed available models', local: false })
         return run(op, id, provider.id, (signal) =>
           cloud.listModels(provider.id, key, signal),
         )
       }
       case 'cloudChat': {
+        if (isOffline?.() === true) {
+          throw Error('Offline mode is enabled. Turn off Offline mode in Privacy settings to use cloud AI.')
+        }
         if (
           state.active !== provider.id ||
           record?.model !== args.model ||
@@ -220,7 +248,15 @@ function createConnections({ data, safeStorage, cloud, post, confirm, getContext
             'Choose the active cloud provider and model in Connections.',
           )
         }
-        const { text = '', image, history, draft, task, task_mode, skipConfirm, context } = args
+        const {
+          text = '',
+          image,
+          history,
+          draft,
+          task,
+          task_mode,
+          requiresCloudMemory,
+        } = args
         if (
           typeof text !== 'string' ||
           (image != null && typeof image !== 'string') ||
@@ -234,46 +270,89 @@ function createConnections({ data, safeStorage, cloud, post, confirm, getContext
           (!provider.vision || provider.textOnly?.includes(record.model))
         )
           throw Error('Choose a model that accepts images.')
-        let safeContext
-        if (task !== true && draft !== true) {
-          const ctxObj = {}
-          if (context && typeof context === 'object' && !Array.isArray(context)) {
-            if (typeof context.summary === 'string' && context.summary.trim()) {
-              ctxObj.summary = context.summary.slice(0, 1600)
-            }
-            if (typeof context.working === 'string' && context.working.trim()) {
-              ctxObj.working = context.working.slice(0, 700)
-            }
-          }
-          if (typeof getContextNotes === 'function') {
-            const notes = await getContextNotes(text)
-            if (typeof notes === 'string' && notes.trim()) {
-              ctxObj.notes = notes.slice(0, 1600)
-            }
-          }
-          if (Object.keys(ctxObj).length) safeContext = ctxObj
-        }
         return run(op, id, provider.id, async (signal) => {
-          if (image && !(task === true && skipConfirm === true)) {
+          if (image) {
             const approved = await confirm(
               `Send this image to ${provider.name}?`,
-              `Kai will upload the image with your message and recent chat context to ${provider.name}.`,
+              task === true
+                ? `Kai will send this image with the task prompt to ${provider.name}.`
+                : `Kai will send this image with your message and available conversation history to ${provider.name}.`,
+              signal,
             )
             if (approved === false) throw Error('Cancelled')
             signal.throwIfAborted()
           }
+
+          let notes
+          if (
+            task !== true &&
+            draft !== true &&
+            typeof getContextNotes === 'function' &&
+            canShareContextNotes?.() === true
+          ) {
+            notes = await getContextNotes(text, signal)
+          }
+
+          signal.throwIfAborted()
+          if (isOffline?.() === true) {
+            throw Error('Offline mode is enabled. Request cancelled.')
+          }
+          const canShareNotes = canShareContextNotes?.() === true
+          if (requiresCloudMemory === true && !canShareNotes) {
+            throw Error('Sharing saved notes with cloud AI is disabled.')
+          }
+          const shouldRedact = canRedact?.() !== false
+          const redactOpts = { strictPii: true, redactContacts: canRedactContacts?.() === true }
+          let safeText = text
+          let safeHistory = history
+          let safeNotes = notes
+          let redactedCount = 0
+          const redactedCategories = new Set()
+          if (shouldRedact) {
+            const rt = redactText(text, redactOpts)
+            safeText = rt.text
+            redactedCount += rt.count
+            rt.categories.forEach((c) => redactedCategories.add(c))
+            if (Array.isArray(history)) {
+              safeHistory = history.map((msg) => {
+                if (!msg || typeof msg.content !== 'string') return msg
+                const rh = redactText(msg.content, redactOpts)
+                redactedCount += rh.count
+                rh.categories.forEach((c) => redactedCategories.add(c))
+                return rh.count ? { ...msg, content: rh.text } : msg
+              })
+            }
+            if (typeof notes === 'string' && notes.trim()) {
+              const rn = redactText(notes, redactOpts)
+              safeNotes = rn.text
+              redactedCount += rn.count
+              rn.categories.forEach((c) => redactedCategories.add(c))
+            }
+          }
+          logAccess?.({
+            category: 'cloud',
+            target: `${provider.name} · ${record.model}`,
+            detail:
+              (image ? 'Sent prompt + image' : draft === true ? 'Sent email draft request' : task === true ? 'Sent task plan request' : 'Sent chat prompt') +
+              (redactedCount ? ` (redacted ${redactedCount} sensitive item${redactedCount === 1 ? '' : 's'})` : ''),
+            local: false,
+            redacted: redactedCount,
+            categories: [...redactedCategories],
+          })
           const key = storedKey(state, provider)
           return cloud.chat(
             provider.id,
             key,
             record.model,
             {
-              text,
+              text: safeText,
               image,
-              history,
+              history: safeHistory,
               draft: draft === true,
               task: task === true,
-              ...(safeContext ? { context: safeContext } : {}),
+              ...(canShareNotes && typeof safeNotes === 'string' && safeNotes.trim()
+                ? { context: { notes: safeNotes.slice(0, 1600) } }
+                : {}),
               ...(task === true &&
               (task_mode === 'plan' ||
                 task_mode === 'route' ||

@@ -11,7 +11,7 @@ from pathlib import Path
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from kai import brain, devices
+from kai import brain, devices, files, knowledge
 from kai.storage import Store
 
 
@@ -58,7 +58,8 @@ async def main():
     tracker = devices.Tracker()
     speech = devices.Speech()
     voice_download = asyncio.Lock()
-    audio = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    stt_pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    tts_pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
     loop = asyncio.get_running_loop()
     db.event("Local workspace opened")
 
@@ -73,13 +74,18 @@ async def main():
     async def execute(op, p, emit):
         if op == "init":
             config = db.get("config", {})
+            is_fresh = db.get("config") is None
             status = devices.voice_catalog(voice, *voice_options(p, config))
             return dict(
                 config=config,
+                isFresh=is_fresh,
                 hardware=hardware,
                 voice=status["sttReady"] and status["ttsReady"],
                 voiceStatus=status,
                 forecast=db.get("forecast"),
+                fileIndex=db.file_index_load()[0],
+                knowledgeCount=len(knowledge.list_docs(db)),
+                routines=db.routines_load(),
             )
         if op == "config":
             db.put("config", p)
@@ -87,6 +93,129 @@ async def main():
             db.event(str(p["text"])[:160])
         elif op == "events":
             return db.events()
+        elif op == "accessLogAdd":
+            return db.access_add(p)
+        elif op == "accessLog":
+            return db.access_list(p.get("category", ""), p.get("limit", 150))
+        elif op == "accessLogClear":
+            return db.access_clear()
+        elif op == "filesListRoots":
+            meta, _ = db.file_index_load()
+            return meta
+        elif op == "filesIndex":
+            defaults = p.get("defaultRoots") or {}
+            cfg = db.get("config", {})
+            chosen = p.get("roots")
+            if not isinstance(chosen, list) or not chosen:
+                selected_keys = cfg.get("indexedFolders") or ["documents", "downloads", "desktop"]
+                chosen = [defaults[k] for k in selected_keys if k in defaults] + list(cfg.get("customIndexFolders") or [])
+            meta, entries = await asyncio.to_thread(files.scan_roots, chosen, int(p.get("maxFiles") or 2500))
+            db.file_index_save(meta, entries)
+            return meta
+        elif op == "filesSearch":
+            meta, entries = db.file_index_load()
+            return await asyncio.to_thread(files.search_entries, meta, entries, str(p.get("query") or ""), int(p.get("limit") or 25))
+        elif op == "filesPreviewOrganize":
+            defaults = p.get("defaultRoots") or {}
+            target = p.get("folder") or defaults.get("downloads") or ""
+            if not target:
+                raise ValueError("Choose a folder to preview.")
+            return await asyncio.to_thread(files.preview_organize, target)
+        elif op == "filesApplyOrganize":
+            res = await asyncio.to_thread(files.apply_organize_fs, p.get("root", ""), p.get("moves") or [])
+            if res.get("batch"):
+                db.undo_push(res["batch"])
+            return res
+        elif op == "filesUndoOrganize":
+            batch = db.undo_pop(str(p.get("batchId") or ""))
+            if not batch:
+                raise ValueError("Undo batch not found or already reverted.")
+            return await asyncio.to_thread(files.undo_organize_fs, batch)
+        elif op == "filesListUndo":
+            return db.undo_list()
+        elif op == "knowledgeList":
+            return knowledge.list_docs(db)
+        elif op == "knowledgeAdd":
+            paths = p.get("paths") or ([p["path"]] if p.get("path") else [])
+            if not isinstance(paths, list) or not paths:
+                raise ValueError("Choose at least one document.")
+            added = []
+            errors = []
+            for fp in paths[:40]:
+                try:
+                    rec = await asyncio.to_thread(knowledge.build_doc_record, fp)
+                    db.knowledge_put(rec["id"], rec)
+                    added.append({k: v for k, v in rec.items() if k != "chunks"})
+                except Exception as exc:
+                    errors.append(dict(path=str(fp), reason=str(exc)[:120]))
+            return dict(added=added, errors=errors, docs=knowledge.list_docs(db))
+        elif op == "knowledgeAddFolder":
+            records, skipped = await asyncio.to_thread(knowledge.scan_folder_records, str(p.get("folder") or ""), int(p.get("maxFiles") or 60))
+            added = []
+            for rec in records:
+                db.knowledge_put(rec["id"], rec)
+                added.append({k: v for k, v in rec.items() if k != "chunks"})
+            return dict(added=len(added), skipped=skipped[:20], docs=added, allDocs=knowledge.list_docs(db))
+        elif op == "knowledgeRemove":
+            db.knowledge_remove(str(p.get("id") or ""))
+            return knowledge.list_docs(db)
+        elif op == "knowledgeSearch":
+            docs = db.knowledge_all()
+            excerpts = await asyncio.to_thread(
+                knowledge.search_docs,
+                docs,
+                str(p.get("query") or ""),
+                int(p.get("limit") or 6),
+                p.get("docIds"),
+            )
+            return dict(excerpts=excerpts, context=knowledge.format_knowledge_context(excerpts))
+        elif op == "knowledgeRead":
+            doc = db.knowledge_get(str(p.get("id") or ""))
+            if not doc:
+                raise ValueError("Document not found.")
+            return doc
+        elif op == "routinesLoad":
+            return db.routines_load()
+        elif op == "routinesSave":
+            return db.routines_save(p)
+        elif op == "routinesDelete":
+            return db.routines_delete(str(p.get("id") or ""))
+        elif op == "briefingData":
+            rows = db.rows()
+            now_ms = int(__import__("time").time() * 1000)
+            end_today = now_ms + 86_400_000
+            end_soon = now_ms + 3 * 86_400_000
+            tasks = [r for r in rows if r.get("kind") == "Task" and not r.get("done")]
+            reminders = [r for r in rows if r.get("due") and not r.get("done") and r["due"] <= end_soon]
+            reminders.sort(key=lambda r: r.get("due") or 0)
+            overdue = [r for r in reminders if r["due"] < now_ms]
+            today_due = [r for r in reminders if now_ms <= r["due"] <= end_today]
+            projects = [r for r in rows if r.get("kind") == "Project" and not r.get("done")]
+            forecast = db.get("forecast")
+            cfg = db.get("config", {})
+            suggestions = []
+            if overdue:
+                suggestions.append(f"{len(overdue)} overdue reminder{'s' if len(overdue) != 1 else ''} waiting.")
+            if len(tasks) >= 3:
+                suggestions.append(f"You have {len(tasks)} open tasks — pick the top 2 for today.")
+            if projects:
+                suggestions.append(f"Continue project: {projects[0]['text'].splitlines()[0][:50]}")
+            return dict(
+                generatedAt=now_ms,
+                name=cfg.get("name", ""),
+                offline=bool(p.get("offline") or cfg.get("offlineMode")),
+                tasks=tasks[:12],
+                reminders=reminders[:12],
+                overdue=overdue[:12],
+                todayDue=today_due[:12],
+                projects=projects[:6],
+                forecast=forecast,
+                recentEvents=db.events()[:8],
+                undoBatches=db.undo_list()[:5],
+                knowledgeCount=len(knowledge.list_docs(db)),
+                fileIndex=db.file_index_load()[0],
+                suggestions=suggestions,
+            )
         elif op == "rows":
             return db.rows()
         elif op == "save":
@@ -125,17 +254,26 @@ async def main():
         elif op == "pull":
             return await brain.stream(op, p, db, hardware, emit)
         elif op == "weather":
-            data = await brain.weather(p)
+            cfg = db.get("config", {})
+            data = await brain.weather({**p, "offline": cfg.get("offlineMode") is True})
             if "location" in p:
                 db.put("forecast", dict(place=p["location"], data=data))
             return data
         elif op == "news":
+            if db.get("config", {}).get("offlineMode") is True:
+                raise ValueError("Offline mode is enabled. Live news is paused.")
             return await brain.fetch_news(p)
         elif op == "webSearch":
+            if db.get("config", {}).get("offlineMode") is True:
+                raise ValueError("Offline mode is enabled. Web search is paused.")
             return await brain.fetch_web_search(p)
         elif op == "currency":
+            if db.get("config", {}).get("offlineMode") is True:
+                raise ValueError("Offline mode is enabled. Live currency conversion is paused.")
             return await brain.currency_convert(p)
         elif op == "define":
+            if db.get("config", {}).get("offlineMode") is True:
+                raise ValueError("Offline mode is enabled. Dictionary lookup is paused.")
             return await brain.define_word(p)
         elif op == "clearWeather":
             db.put("forecast", None)
@@ -152,7 +290,7 @@ async def main():
         elif op == "stt":
             stt_model, _ = voice_options(p)
             return await loop.run_in_executor(
-                audio,
+                stt_pool,
                 speech.transcribe,
                 voice,
                 p["data"],
@@ -164,7 +302,7 @@ async def main():
         elif op == "tts":
             _, voice_id = voice_options(p)
             return await loop.run_in_executor(
-                audio,
+                tts_pool,
                 speech.speak,
                 voice,
                 p["text"],
@@ -259,7 +397,8 @@ async def main():
         await asyncio.gather(*active, return_exceptions=True)
         await tracker.stop()
         db.db.close()
-        audio.shutdown(wait=False, cancel_futures=True)
+        stt_pool.shutdown(wait=False, cancel_futures=True)
+        tts_pool.shutdown(wait=False, cancel_futures=True)
 
 
 if __name__ == "__main__":

@@ -3,8 +3,43 @@
 const { webTarget } = require("./policy.cjs");
 
 const SENSITIVE_ACTION = /\b(?:pay(?:ment)?|checkout|buy\s+now|place\s+order|purchase|transfer|send\s+money|delete\s+(?:account|forever|permanently)|close\s+account|deactivate)\b/i;
+const AUTOMATION_WORLD_ID = 1001;
 
-function createInAppBrowser() {
+// This function runs in the guest's isolated world. Field content is never used as page text or a label.
+function pageTextReader() {
+  const fields = "input, textarea, select, option, datalist, output, [contenteditable]:not([contenteditable='false' i]), [role='textbox'], [role='searchbox'], [role='combobox'], [role='spinbutton']";
+  const skipText = fields + ", script, style, template, noscript";
+  const clean = (value, limit) => String(value || "").replace(/\s+/g, " ").trim().slice(0, limit);
+  function text(element, limit) {
+    if (!element || element.isContentEditable || element.closest(skipText)) return "";
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        if (node.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
+        if (node.matches(skipText)) return NodeFilter.FILTER_REJECT;
+        const style = getComputedStyle(node);
+        if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse") return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_SKIP;
+      },
+    });
+    const parts = [];
+    let length = 0;
+    for (let node = walker.nextNode(); node && length < limit; node = walker.nextNode()) {
+      const part = clean(node.data, limit - length);
+      if (part) {
+        parts.push(part);
+        length += part.length + 1;
+      }
+    }
+    return parts.join(" ");
+  }
+  function label(element, limit = 120) {
+    return clean(element.getAttribute("aria-label"), limit) || text(element, limit) ||
+      clean(element.getAttribute("title"), limit) || clean(element.getAttribute("placeholder"), limit);
+  }
+  return { text, label };
+}
+
+function createInAppBrowser({ requireInternet = () => {} } = {}) {
   const views = new Map();
   let activeId = null;
 
@@ -50,8 +85,13 @@ function createInAppBrowser() {
     throw Error("Open Kai's built-in browser first.");
   }
 
-  function safeExec(wc, script, userGesture = true) {
-    return wc.executeJavaScript(script, userGesture);
+  async function safeExec(wc, script, userGesture = true) {
+    requireInternet();
+    const result = typeof wc.executeJavaScriptInIsolatedWorld === "function"
+      ? await wc.executeJavaScriptInIsolatedWorld(AUTOMATION_WORLD_ID, [{ code: script }], userGesture)
+      : await wc.executeJavaScript(script, userGesture);
+    requireInternet();
+    return result;
   }
 
   function wait(ms) {
@@ -59,11 +99,14 @@ function createInAppBrowser() {
   }
 
   async function safeLoadURL(wc, url) {
+    requireInternet();
+    const target = webTarget(url);
     try {
-      await wc.loadURL(url);
+      await wc.loadURL(target);
     } catch (err) {
       if (!/ERR_ABORTED|\(-3\)/i.test(String(err?.message || ""))) throw err;
     }
+    requireInternet();
   }
 
   function normalizeYouTubeWatchUrl(rawHref) {
@@ -101,6 +144,7 @@ function createInAppBrowser() {
     return safeExec(
       wc,
       `(() => {
+        const pageText = (${pageTextReader.toString()})();
         const clean = (s, n = 120) => String(s || "").replace(/\\s+/g, " ").trim().slice(0, n);
         const visible = (el) => {
           const r = el.getBoundingClientRect();
@@ -116,15 +160,8 @@ function createInAppBrowser() {
           if (elements.length >= 30) break;
           if (!visible(el)) continue;
           const tag = el.tagName.toLowerCase();
-          const label = clean(
-            el.getAttribute("aria-label") ||
-              el.innerText ||
-              el.value ||
-              el.getAttribute("title") ||
-              el.getAttribute("placeholder") ||
-              ""
-          );
-          if (!label && tag !== "input" && tag !== "textarea") continue;
+          const label = pageText.label(el);
+          if (!label && !["input", "textarea", "select"].includes(tag)) continue;
           el.setAttribute("data-kai-idx", String(idx));
           elements.push({
             index: idx,
@@ -143,17 +180,17 @@ function createInAppBrowser() {
           for (const a of nodes) {
             if (videos.length >= 8) break;
             if (!a.href || !a.href.includes("/watch?v=")) continue;
-            const title = clean(a.getAttribute("title") || a.innerText || "", 120);
+            const title = pageText.label(a);
             if (!title || seen.has(a.href)) continue;
             seen.add(a.href);
             videos.push({ title, href: a.href });
           }
         }
-        const bodyText = clean(document.body?.innerText || "", 2600);
+        const bodyText = pageText.text(document.body, 2600);
         const mediaEl = document.querySelector("video, audio");
         const isYouTube = location.hostname.includes("youtube.com");
         const videoTitle = isYouTube
-          ? clean((document.querySelector("h1.ytd-watch-metadata, yt-formatted-string.ytd-watch-metadata")?.innerText || document.title).replace(/\\s*-\\s*YouTube$/i, ""), 140)
+          ? clean((pageText.text(document.querySelector("h1.ytd-watch-metadata, yt-formatted-string.ytd-watch-metadata"), 150) || document.title).replace(/\\s*-\\s*YouTube$/i, ""), 140)
           : clean(document.title, 140);
         let liked = null;
         if (isYouTube) {
@@ -166,7 +203,7 @@ function createInAppBrowser() {
         const subBtn = isYouTube ? document.querySelector(".ytp-subtitles-button") : null;
         const captionsOn = subBtn ? subBtn.getAttribute("aria-pressed") === "true" : null;
         const ytErrEl = document.querySelector(".ytp-error-content-wrap-reason, .ytp-error");
-        let siteError = ytErrEl ? clean(ytErrEl.innerText || "", 220) : "";
+        let siteError = pageText.text(ytErrEl, 220);
         if (!siteError && mediaEl?.error) {
           siteError = clean(mediaEl.error.message || ("Media playback error code " + mediaEl.error.code), 200);
         }
@@ -424,7 +461,10 @@ function createInAppBrowser() {
     const res = await safeExec(
       wc,
       `((index, text) => {
+        const pageText = (${pageTextReader.toString()})();
         const clean = (s) => String(s || "").replace(/\\s+/g, " ").trim();
+        const buttonCaption = (node) => node.matches("input[type='submit'], input[type='button'], input[type='reset']")
+          ? node.getAttribute("value") || "" : "";
         let el = null;
         if (index) {
           el = document.querySelector("[data-kai-idx='" + String(Number(index)) + "']");
@@ -437,7 +477,7 @@ function createInAppBrowser() {
             if (r.width < 4 || r.height < 4) continue;
             const st = getComputedStyle(node);
             if (st.visibility === "hidden" || st.display === "none") continue;
-            const label = clean(node.getAttribute("aria-label") || node.innerText || node.value || node.getAttribute("title") || "").toLowerCase();
+            const label = clean(pageText.label(node) || buttonCaption(node)).toLowerCase();
             if (!label) continue;
             let score = 0;
             if (label === q) score = 100;
@@ -448,8 +488,8 @@ function createInAppBrowser() {
           el = best;
         }
         if (!el) return { ok: false, reason: "Matching element not found on this page." };
-        const label = clean(el.getAttribute("aria-label") || el.innerText || el.value || el.getAttribute("title") || el.tagName);
-        if (${SENSITIVE_ACTION.toString()}.test(label)) {
+        const label = pageText.label(el) || el.tagName.toLowerCase();
+        if (${SENSITIVE_ACTION.toString()}.test(label + " " + buttonCaption(el))) {
           return { ok: false, sensitive: true, label };
         }
         el.scrollIntoView({ block: "center", behavior: "instant" });
@@ -465,7 +505,10 @@ function createInAppBrowser() {
     return safeExec(
       wc,
       `((text, target, submit) => {
+        const pageText = (${pageTextReader.toString()})();
         const clean = (s) => String(s || "").replace(/\\s+/g, " ").trim().toLowerCase();
+        const submitCaption = (button) => pageText.label(button) + " " +
+          (button.matches("input[type='submit']") ? button.getAttribute("value") || "" : "");
         const visible = (el) => {
           const r = el.getBoundingClientRect();
           if (r.width < 20 || r.height < 12) return false;
@@ -506,17 +549,18 @@ function createInAppBrowser() {
           const buttons = form ? Array.from(form.querySelectorAll("button, input[type='submit']")) : [];
           const context = clean([
             form ? (form.getAttribute("action") || "") + " " + (form.id || "") + " " + (form.className || "") : "",
-            submitBtn ? (submitBtn.innerText || submitBtn.value || submitBtn.getAttribute("aria-label") || "") : "",
-            ...buttons.map((b) => b.innerText || b.value || b.getAttribute("aria-label") || ""),
+            submitBtn ? submitCaption(submitBtn) : "",
+            ...buttons.map(submitCaption),
             el.getAttribute("aria-label") || "",
             el.placeholder || "",
             el.name || ""
           ].join(" "));
           if (${SENSITIVE_ACTION.toString()}.test(context)) {
-            const label = clean(submitBtn ? (submitBtn.innerText || submitBtn.value || submitBtn.getAttribute("aria-label") || "") : "") || "this form";
+            const label = (submitBtn && pageText.label(submitBtn)) || "this form";
             return { ok: false, sensitive: true, label, reason: "Paused before submitting \\u201c" + label + "\\u201d. Complete that step directly in Kai Browser." };
           }
         }
+        const label = pageText.label(el) || "input";
         el.focus();
         const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
         const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
@@ -533,7 +577,7 @@ function createInAppBrowser() {
             el.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true }));
           }
         }
-        return { ok: true, submitted: Boolean(submit), label: el.getAttribute("aria-label") || el.placeholder || el.name || "input" };
+        return { ok: true, submitted: Boolean(submit), label };
       })(${JSON.stringify(String(text || "").slice(0, 500))}, ${JSON.stringify(String(target || "").slice(0, 80))}, ${JSON.stringify(Boolean(submit))})`,
       true,
     );
@@ -733,6 +777,7 @@ function createInAppBrowser() {
 
   async function capture(wc) {
     const img = await wc.capturePage();
+    requireInternet();
     if (img.isEmpty()) throw Error("Browser page screenshot unavailable.");
     const size = img.getSize();
     const target = size.width > 1024 ? img.resize({ width: 1024 }) : img;
@@ -740,6 +785,7 @@ function createInAppBrowser() {
   }
 
   async function handle(args = {}) {
+    requireInternet();
     const op = args.op;
     if (op === "activate") {
       return { ok: setActive(args.wcId) };
@@ -752,15 +798,19 @@ function createInAppBrowser() {
     const wc = getWebview(args.wcId);
     switch (op) {
       case "go": {
-        if (args.action === "back") {
-          if (wc.navigationHistory?.canGoBack?.() || wc.canGoBack()) wc.goBack();
-          return { ok: true, url: wc.getURL() };
-        }
-        if (args.action === "forward") {
-          if (wc.navigationHistory?.canGoForward?.() || wc.canGoForward()) wc.goForward();
+        if (args.action === "back" || args.action === "forward") {
+          const history = wc.navigationHistory;
+          const offset = args.action === "back" ? -1 : 1;
+          const entry = history.getEntryAtIndex(history.getActiveIndex() + offset);
+          if (entry) {
+            if (entry.url !== "about:blank") webTarget(entry.url);
+            history.goToOffset(offset);
+          }
           return { ok: true, url: wc.getURL() };
         }
         if (args.action === "reload") {
+          const currentUrl = wc.getURL();
+          if (currentUrl && currentUrl !== "about:blank") webTarget(currentUrl);
           wc.reload();
           return { ok: true, url: wc.getURL() };
         }
@@ -769,9 +819,9 @@ function createInAppBrowser() {
           return { ok: true, url: wc.getURL() };
         }
         if (args.action === "navigate") {
-          const url = webTarget(args.url);
-          await safeLoadURL(wc, url);
+          await safeLoadURL(wc, args.url);
           await waitForLoad(wc, 8000);
+          requireInternet();
           return { ok: true, url: wc.getURL(), title: wc.getTitle() };
         }
         throw Error("Unsupported browser navigation action.");
