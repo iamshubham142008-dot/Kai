@@ -12,17 +12,17 @@
     <script type="module" src="./assets/spotlight.js"></script>
   </head>
   <body>
-    <main class="spot-shell" role="dialog" aria-label="Kai Spotlight">
+    <main id="spot-shell" class="spot-shell" role="dialog" aria-label="Kai Spotlight">
       <header class="spot-head">
         <div class="spot-brand">
           <img src="./assets/bloom-logo.svg" alt="" />
           <span>KAI</span>
         </div>
         <div class="spot-modes" role="tablist" aria-label="Spotlight mode">
-          <button type="button" role="tab" data-mode="command" class="active">Command</button>
-          <button type="button" role="tab" data-mode="screen">Screen</button>
-          <button type="button" role="tab" data-mode="selection">Text AI</button>
-          <button type="button" role="tab" data-mode="files">Files</button>
+          <button type="button" role="tab" data-mode="command" class="active" title="Ctrl+1">Command</button>
+          <button type="button" role="tab" data-mode="screen" title="Ctrl+2">Screen</button>
+          <button type="button" role="tab" data-mode="selection" title="Ctrl+3">Text AI</button>
+          <button type="button" role="tab" data-mode="files" title="Ctrl+4">Files</button>
         </div>
         <div class="spot-badges">
           <span id="spot-mode-badge" class="spot-pill local">Local</span>
@@ -37,33 +37,46 @@
           id="spot-input"
           type="text"
           autocomplete="off"
-          placeholder="Ask Kai, search files, run a routine, or type 24 * 7…"
+          placeholder="Ask Kai, search files &amp; Knowledge, open apps, or type 24 * 7…"
           aria-label="Spotlight command"
         />
-        <button id="spot-capture-btn" type="button" class="spot-chip-btn" title="Ask about your screen (Alt+Shift+Space)">
+        <button id="spot-capture-btn" type="button" class="spot-chip-btn" title="Capture active display (Alt+Shift+Space)">
           Screen
         </button>
+        <button id="spot-stop-btn" type="button" class="spot-chip-btn danger" hidden>Stop</button>
         <button id="spot-run-btn" type="button" class="spot-primary-btn">Run</button>
       </div>
 
-      <section id="spot-screen-bar" class="spot-context-box" hidden>
-        <img id="spot-screen-img" alt="Captured display preview" />
-        <div class="spot-context-meta">
-          <strong id="spot-screen-label">Active display ready for review</strong>
-          <small>Nothing leaves this PC unless you approve a cloud upload.</small>
-          <div class="spot-quick-chips">
-            <button type="button" data-prompt="Explain what is on my screen clearly.">Explain</button>
-            <button type="button" data-prompt="Explain this error and how to fix it step by step.">Fix error</button>
-            <button type="button" data-prompt="Summarize the key points visible on my screen.">Summarize</button>
-            <button type="button" data-prompt="Create 3 quick revision notes from this screen.">Study notes</button>
-          </div>
+      <div id="spot-math-preview" class="spot-math-preview" hidden>
+        <span class="spot-math-label">Instant</span>
+        <strong id="spot-math-val"></strong>
+      </div>
+
+      <section id="spot-screen-bar" class="spot-context-box column" hidden>
+        <div class="spot-sel-head">
+          <strong id="spot-screen-label">Active display ready — drag on preview to crop region</strong>
+          <button id="spot-win-picker-btn" type="button" class="spot-chip-btn">Pick window</button>
+          <button id="spot-crop-reset" type="button" class="spot-chip-btn" hidden>Reset crop</button>
+          <button id="spot-screen-clear" type="button" class="spot-icon-btn" aria-label="Remove screenshot">✕</button>
         </div>
-        <button id="spot-screen-clear" type="button" class="spot-icon-btn" aria-label="Remove screenshot">✕</button>
+        <div id="spot-win-grid" class="spot-win-grid" hidden></div>
+        <div id="spot-crop-wrap" class="spot-crop-wrap" hidden>
+          <canvas id="spot-crop-canvas" width="660" height="200" aria-label="Drag to select a screen region to focus"></canvas>
+          <small id="spot-crop-hint" class="spot-crop-hint">Tip: Drag a box over an error, question, or code snippet to zoom before asking Kai.</small>
+        </div>
+        <div class="spot-quick-chips">
+          <button type="button" data-prompt="Explain what is shown here clearly.">Explain</button>
+          <button type="button" data-prompt="Explain this error and give exact step-by-step fix instructions.">Fix error</button>
+          <button type="button" data-prompt="Summarize the key points visible in this screenshot.">Summarize</button>
+          <button type="button" data-prompt="Create 3 concise revision notes from this screen.">Study notes</button>
+          <button type="button" data-prompt="Review the code visible here for bugs or improvements.">Review code</button>
+        </div>
       </section>
 
       <section id="spot-selection-bar" class="spot-context-box column" hidden>
         <div class="spot-sel-head">
           <strong>Selected / pasted text</strong>
+          <span id="spot-class-badge" class="spot-pill info" hidden>Text</span>
           <span id="spot-redact-note" class="spot-pill warn" hidden></span>
           <select id="spot-tone" aria-label="Tone">
             <option value="concise">Concise</option>
@@ -72,10 +85,10 @@
             <option value="hinglish">Hinglish</option>
             <option value="study">Study notes</option>
           </select>
-          <button id="spot-sel-grab" type="button" class="spot-chip-btn">Grab selection</button>
+          <button id="spot-sel-grab" type="button" class="spot-chip-btn">Grab</button>
         </div>
         <textarea id="spot-selection-text" rows="3" placeholder="Highlight text in any app and press Alt+Shift+S, or paste here…"></textarea>
-        <div class="spot-quick-chips">
+        <div class="spot-quick-chips" id="spot-sel-chips">
           <button type="button" data-sel="rewrite">Rewrite</button>
           <button type="button" data-sel="explain">Explain</button>
           <button type="button" data-sel="translate">Translate EN↔HI</button>
@@ -88,14 +101,28 @@
       <section id="spot-body" class="spot-body">
         <div id="spot-status" class="spot-status" role="status"></div>
         <div id="spot-results" class="spot-results"></div>
+        <div id="spot-thread" class="spot-thread" hidden></div>
+        <div id="spot-diff-wrap" class="spot-diff-wrap" hidden>
+          <div class="spot-diff-col">
+            <small>Original</small>
+            <pre id="spot-diff-orig"></pre>
+          </div>
+          <div class="spot-diff-col">
+            <small>Transformed</small>
+            <pre id="spot-diff-new"></pre>
+          </div>
+        </div>
         <pre id="spot-answer" class="spot-answer" hidden></pre>
       </section>
 
       <footer class="spot-foot">
-        <span><kbd>Enter</kbd> Run · <kbd>Esc</kbd> Hide · <kbd>Alt+Space</kbd> Toggle</span>
+        <span><kbd>↑↓</kbd> Navigate · <kbd>Tab</kbd> Mode · <kbd>Enter</kbd> Run · <kbd>Esc</kbd> Hide</span>
         <div class="spot-foot-actions">
+          <button id="spot-diff-btn" type="button" class="spot-link-btn" hidden>Compare diff</button>
+          <button id="spot-replace-btn" type="button" class="spot-link-btn" hidden>Replace selection</button>
+          <button id="spot-save-note-btn" type="button" class="spot-link-btn" hidden>Save note</button>
           <button id="spot-copy-btn" type="button" class="spot-link-btn" hidden>Copy</button>
-          <button id="spot-workspace-btn" type="button" class="spot-link-btn">Open Workspace ↗</button>
+          <button id="spot-workspace-btn" type="button" class="spot-link-btn">Workspace ↗</button>
         </div>
       </footer>
     </main>

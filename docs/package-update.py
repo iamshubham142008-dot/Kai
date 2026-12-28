@@ -1,4 +1,4 @@
-"""Build the Kai 1.5.0 update archive and its checksum."""
+"""Build the Kai 1.7.0 update archive and its checksum."""
 
 import hashlib
 import json
@@ -8,8 +8,8 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "app"
-RELEASE = ROOT.parent / "Releases" / "1.5.0"
-ARCHIVE = RELEASE / "Kai-1.5.0-Update.zip"
+RELEASE = ROOT.parent / "Releases" / "1.7.0"
+ARCHIVE = RELEASE / "Kai-1.7.0-Update.zip"
 EXCLUDED_DIRS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".git", "node_modules"}
 EXCLUDED_SUFFIXES = {".pyc", ".pyo"}
 

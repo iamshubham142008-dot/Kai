@@ -373,3 +373,43 @@ class Store:
         with self.db:
             self.db.execute("DELETE FROM routines WHERE id=?", (str(routine_id),))
         return self.routines_load()
+
+    def knowledge_chat_load(self, collection="General"):
+        all_chats = self.get("knowledge_chats", {})
+        col = str(collection or "General").strip()[:40] or "General"
+        items = all_chats.get(col, []) if isinstance(all_chats, dict) else []
+        return items[-30:] if isinstance(items, list) else []
+
+    def knowledge_chat_save(self, collection, messages):
+        all_chats = self.get("knowledge_chats", {})
+        if not isinstance(all_chats, dict):
+            all_chats = {}
+        col = str(collection or "General").strip()[:40] or "General"
+        clean = []
+        if isinstance(messages, list):
+            for m in messages[-30:]:
+                if not isinstance(m, dict):
+                    continue
+                role = m.get("role")
+                if role not in ("user", "assistant"):
+                    continue
+                clean.append(dict(
+                    role=role,
+                    content=str(m.get("content") or "")[:6000],
+                    citations=m.get("citations")[:8] if isinstance(m.get("citations"), list) else [],
+                    at=int(m.get("at") or time.time() * 1000),
+                ))
+        all_chats[col] = clean
+        # Cap total stored collections at 20
+        if len(all_chats) > 20:
+            oldest_key = next(iter(all_chats))
+            all_chats.pop(oldest_key, None)
+        self.put("knowledge_chats", all_chats)
+        return clean
+
+    def knowledge_chat_clear(self, collection="General"):
+        all_chats = self.get("knowledge_chats", {})
+        if isinstance(all_chats, dict):
+            all_chats.pop(str(collection or "General").strip()[:40] or "General", None)
+            self.put("knowledge_chats", all_chats)
+        return []

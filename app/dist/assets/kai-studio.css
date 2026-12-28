@@ -165,3 +165,50 @@
 }
 .studio-preset.active { border-color: rgba(255, 194, 161, 0.65); background: rgba(255, 194, 161, 0.14); }
 .studio-preset small { color: var(--muted); font-size: 11px; }
+
+/* Kai 1.7.0 Knowledge 2.0 & Files 2.0 additions */
+.studio-topic-row { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.studio-topic {
+  font-size: 10px; padding: 2px 7px; border-radius: 999px;
+  background: rgba(127, 212, 255, 0.1); border: 1px solid rgba(127, 212, 255, 0.28); color: #9be0ff;
+}
+.studio-flashcard-wrap {
+  display: flex; flex-direction: column; gap: 10px; padding: 14px;
+  border-radius: 14px; border: 1px solid rgba(255, 194, 161, 0.35);
+  background: radial-gradient(circle at top right, rgba(92, 226, 216, 0.1), rgba(255, 255, 255, 0.03));
+}
+.studio-flashcard {
+  width: 100%; min-height: 112px; border-radius: 12px;
+  border: 1px solid var(--line); background: rgba(0, 0, 0, 0.28); color: var(--ink);
+  padding: 18px 20px; font: 500 15px/1.5 inherit; cursor: pointer; text-align: center;
+  display: flex; flex-direction: column; justify-content: center; gap: 6px;
+}
+.studio-flashcard small { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+.studio-preview-box {
+  padding: 14px; border-radius: 14px; border: 1px solid rgba(92, 226, 216, 0.35);
+  background: rgba(12, 20, 26, 0.45); display: flex; flex-direction: column; gap: 8px;
+}
+.studio-preview-box pre {
+  margin: 0; white-space: pre-wrap; word-break: break-word; max-height: 220px; overflow-y: auto;
+  font: 400 12.5px/1.5 "DM Sans", sans-serif; color: var(--ink-dim);
+}
+.studio-chat-log { display: flex; flex-direction: column; gap: 8px; max-height: 360px; overflow-y: auto; }
+.studio-chat-msg {
+  padding: 10px 13px; border-radius: 12px; font-size: 13px; line-height: 1.5; white-space: pre-wrap; word-break: break-word;
+}
+.studio-chat-msg.user {
+  align-self: flex-end; max-width: 82%; background: rgba(255, 194, 161, 0.14); border: 1px solid rgba(255, 194, 161, 0.28);
+}
+.studio-chat-msg.assistant {
+  background: rgba(255, 255, 255, 0.045); border: 1px solid var(--line);
+}
+.studio-cite-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.studio-cite-btn {
+  border: 1px solid rgba(92, 226, 216, 0.35); background: rgba(92, 226, 216, 0.08);
+  color: #8bf0e8; border-radius: 999px; font-size: 10.5px; padding: 3px 9px; cursor: pointer;
+}
+.studio-cite-btn:hover { background: rgba(92, 226, 216, 0.2); }
+.studio-col-select {
+  background: rgba(0, 0, 0, 0.25); color: var(--ink); border: 1px solid var(--line);
+  border-radius: 8px; padding: 4px 8px; font-size: 11px;
+}

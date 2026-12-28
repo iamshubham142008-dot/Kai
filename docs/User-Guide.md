@@ -1,9 +1,20 @@
-# Kai 1.5.0 for Windows
+# Kai 1.7.0 for Windows
 
 > **Kai — Your personal AI, right on your desktop.**
 > Ask about your screen. Find your files. Automate your work. Keep your data private.
 
-Open Kai from your existing desktop shortcut after running `Install-Kai.ps1` (quit Kai from its tray menu first). This update keeps your previous build as a rollback backup inside `%LOCALAPPDATA%\Programs\Kai\resources\app-backup-<id>`.
+## What's New in 1.6 (Spotlight) & 1.7 (Knowledge)
+
+### 1.6 — Spotlight 2.0
+- **Keyboard-first global command bar (`Alt + Space`)**: `↑`/`↓` navigate, `Tab` cycles modes, `Ctrl+1..4` jumps to Command / Screen / Text AI / Files, `↑` on empty input recalls your last query, `Esc` stops streaming or hides Spotlight. Quick conflict fallbacks (`Ctrl+Alt+Space`, `Alt+K`) appear automatically in Settings → Privacy.
+- **Unified live search palette**: live instant math preview plus real-time results across approved apps, routines, Knowledge excerpts, semantic files, and saved memories.
+- **Window picker + drag-to-crop screen understanding**: pick a specific open window or full display, drag a box over an error/equation/snippet to zoom before asking, and continue in a multi-turn follow-up thread.
+- **Selected-text AI 2.0 (`Alt + Shift + S`)**: auto-classifies `Error / Log`, `Code`, `Email`, `Long text`, highlights the smartest chip, shows PII redaction badges, **Compare diff** side-by-side, and **Replace selection** (confirmation-gated, restores clipboard!).
+
+### 1.7 — Knowledge 2.0 & Semantic File Search
+- **Hybrid Local Semantic Search (`100% offline`)**: blends BM25 + Porter-style stemming + curated student/dev/everyday concept synonyms + character 3-gram similarity (typos/abbreviations/Hinglish), plus automatic detection of optional local Ollama embedding models (`nomic-embed-text`, `mxbai-embed-large`, `all-minilm`, `bge-m3`).
+- **Document Intelligence**: DOCX tables, PPTX speaker notes, XLSX sheet names, PDF ligature cleanup, auto-summary, key topics, word count, reading time, **Notebooks/Collections**, incremental **Sync changed**, persistent per-notebook chat, **clickable `[1]` citation previews**, **Compare docs**, **interactive Flip-Card Flashcards**, and **Export `.md`**.
+- **Semantic File Search 2.0**: PDF/DOCX/PPTX/XLSX inside-text snippets with incremental caching, size filters (`> 5 mb`, `large`, `empty`), `"N weeks ago"`, match-reason pills (`Filename` / `Content` / `Semantic` / `Date` / `Size`), **Quick File Preview** drawer, and read-only **Duplicate Finder**.
 
 ## What's New in 1.5.0
 

@@ -24,7 +24,7 @@ const { apps, webTarget, appName, appPermission, isOffline, DANGEROUS_OPEN_EXTEN
 const { createInAppBrowser } = require("./inapp-browser.cjs");
 const { createSpotlight } = require("./spotlight.cjs");
 const { createOrb } = require("./orb.cjs");
-const { captureSelection } = require("./selection.cjs");
+const { captureSelection, replaceSelection, classifySelection } = require("./selection.cjs");
 const { redactText, detectSensitive } = require("./redact.cjs");
 const { DEFAULT_ROUTINES, validateRoutine } = require("./routines.cjs");
 const inAppBrowser = createInAppBrowser({ requireInternet: () => requirePermission("internet") });
@@ -529,12 +529,23 @@ const backend = new Set([
   "desktop",
   "filesIndex",
   "filesSearch",
+  "filesPreview",
+  "filesDuplicates",
   "filesListRoots",
   "filesPreviewOrganize",
   "filesApplyOrganize",
   "filesUndoOrganize",
   "filesListUndo",
+  "semanticStatus",
+  "spotlightSearch",
   "knowledgeList",
+  "knowledgeCollections",
+  "knowledgeSetCollection",
+  "knowledgeSync",
+  "knowledgeEmbed",
+  "knowledgeChatLoad",
+  "knowledgeChatSave",
+  "knowledgeChatClear",
   "knowledgeAdd",
   "knowledgeAddFolder",
   "knowledgeRemove",
@@ -577,7 +588,7 @@ function registerShortcuts() {
     if (sel.ok) {
       logAccess({ category: "clipboard", target: "Selected text", detail: `Read ${sel.text.length} chars on explicit shortcut`, local: true });
     }
-    spotlight?.show({ mode: "selection", text: sel.text || "", reason: sel.reason || "" });
+    spotlight?.show({ mode: "selection", text: sel.text || "", classification: sel.classification || null, reason: sel.reason || "" });
   });
 }
 async function captureDisplayAtCursor(quality = 86, maxSize = 1440) {
@@ -627,7 +638,7 @@ async function route(op, a = {}, id, senderRole = "workspace") {
       shortcuts: shortcutStatus,
       sensors: sensorState(),
       defaultRoutines: DEFAULT_ROUTINES,
-      version: app.getVersion?.() || "1.5.0",
+      version: app.getVersion?.() || "1.7.0",
     };
   }
   if (op === "config") {
@@ -738,6 +749,89 @@ async function route(op, a = {}, id, senderRole = "workspace") {
   if (op === "spotlightHide") {
     spotlight?.hide();
     return true;
+  }
+  if (op === "spotlightResize") {
+    spotlight?.resize(a?.height);
+    return true;
+  }
+  if (op === "captureSources") {
+    requirePermission("screen");
+    const sources = await desktopCapturer.getSources({
+      types: ["screen", "window"],
+      thumbnailSize: { width: 320, height: 200 },
+      fetchWindowIcons: false,
+    });
+    return sources
+      .filter((s) => s.thumbnail && !s.thumbnail.isEmpty() && s.name !== "Kai Spotlight" && s.name !== "Kai Orb")
+      .slice(0, 14)
+      .map((s) => ({
+        id: s.id,
+        name: String(s.name || "Untitled").slice(0, 80),
+        kind: String(s.id).startsWith("screen:") ? "screen" : "window",
+        thumbnail: s.thumbnail.toJPEG(62).toString("base64"),
+      }));
+  }
+  if (op === "screenSource") {
+    requirePermission("screen");
+    const fromSpotlight = a?.source === "spotlight";
+    const sourceId = String(a?.id || "");
+    if (!sourceId) throw Error("Choose a screen or window to capture.");
+    if (fromSpotlight) spotlight?.setPinned(true);
+    try {
+      await confirm(
+        "Capture the selected screen or window?",
+        "Review or crop before sending. Cloud providers require a separate confirmation.",
+      );
+      const list = await desktopCapturer.getSources({
+        types: ["screen", "window"],
+        thumbnailSize: { width: 1600, height: 1600 },
+      });
+      const hit = list.find((x) => x.id === sourceId);
+      if (!hit || hit.thumbnail.isEmpty()) throw Error("That window is no longer available.");
+      capturePreviewActive = true;
+      broadcastSensors();
+      logAccess({ category: "screen", target: hit.name.slice(0, 60), detail: "Captured selected window/screen for preview", local: true });
+      return { image: hit.thumbnail.toJPEG(88).toString("base64"), name: hit.name };
+    } finally {
+      if (fromSpotlight) spotlight?.setPinned(false);
+    }
+  }
+  if (op === "selectionReplace") {
+    const text = String(a?.text || "");
+    if (!text.trim()) throw Error("No transformed text to insert.");
+    spotlight?.setPinned(true);
+    try {
+      await confirm(
+        "Replace your selected text with Kai's result?",
+        "Kai will hide Spotlight, paste into the previous app, and restore your original clipboard.",
+      );
+      spotlight?.hide();
+      await new Promise((r) => setTimeout(r, 120));
+      const res = await replaceSelection({ clipboard: require("electron").clipboard, text });
+      if (res.ok) {
+        logAccess({ category: "clipboard", target: "Selected text", detail: `Inserted ${res.length} chars (clipboard restored)`, local: true });
+      }
+      return res;
+    } finally {
+      spotlight?.setPinned(false);
+    }
+  }
+  if (op === "classifyText") {
+    return classifySelection(String(a?.text || ""));
+  }
+  if (op === "saveMarkdown") {
+    const content = String(a?.content || "");
+    if (!content.trim() || content.length > 500000) throw Error("Nothing valid to export.");
+    const title = String(a?.title || "Kai-Notes").replace(/[^A-Za-z0-9 _-]+/g, "").trim().slice(0, 60) || "Kai-Notes";
+    const r = await dialog.showSaveDialog(window, {
+      title: "Export Markdown notes",
+      defaultPath: `${title}.md`,
+      filters: [{ name: "Markdown", extensions: ["md"] }],
+    });
+    if (r.canceled || !r.filePath) return { canceled: true };
+    fs.writeFileSync(r.filePath, content, "utf8");
+    logAccess({ category: "file", target: path.basename(r.filePath), detail: "Exported Markdown notes", local: true });
+    return { ok: true, path: r.filePath };
   }
   if (op === "workspaceShow") {
     spotlight?.hide();

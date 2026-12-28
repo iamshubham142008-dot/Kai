@@ -1,11 +1,11 @@
 <#
-  Build a standalone Windows x64 bundle for Kai 1.5.0 using an existing Kai runtime
+  Build a standalone Windows x64 bundle for Kai 1.7.0 using an existing Kai runtime
   (Electron executable + bundled Python environment). Produces Releases/1.5.0/Kai-1.5.0-Windows-x64.zip.
   Note: Code-signing (Authenticode) requires your own EV/OV certificate (.pfx / signtool.exe).
 #>
 param(
   [string]$RuntimeDir = (Join-Path $env:LOCALAPPDATA 'Programs\Kai'),
-  [string]$OutDir = (Join-Path (Split-Path $PSScriptRoot -Parent) 'Releases\1.5.0')
+  [string]$OutDir = (Join-Path (Split-Path $PSScriptRoot -Parent) 'Releases\1.7.0')
 )
 $ErrorActionPreference = 'Stop'
 $exe = Join-Path $RuntimeDir 'Kai.exe'
@@ -31,11 +31,11 @@ try {
   Copy-Item -Path (Join-Path $PSScriptRoot 'app') -Destination (Join-Path $resStage 'app') -Recurse
   Copy-Item -Path (Join-Path $PSScriptRoot 'User-Guide.md') -Destination $stage
   New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
-  $zip = Join-Path $OutDir 'Kai-1.5.0-Windows-x64.zip'
+  $zip = Join-Path $OutDir 'Kai-1.7.0-Windows-x64.zip'
   if (Test-Path $zip) { Remove-Item $zip -Force }
   Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -CompressionLevel Optimal
   $hash = (Get-FileHash -Path $zip -Algorithm SHA256).Hash
-  Add-Content -Path (Join-Path $OutDir 'SHA256SUMS.txt') -Value "$hash  Kai-1.5.0-Windows-x64.zip"
+  Add-Content -Path (Join-Path $OutDir 'SHA256SUMS.txt') -Value "$hash  Kai-1.7.0-Windows-x64.zip"
   Write-Output "Built $zip ($hash)"
 } finally {
   Remove-Item -Path $stage -Recurse -Force -ErrorAction SilentlyContinue

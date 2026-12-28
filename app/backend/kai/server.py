@@ -11,7 +11,7 @@ from pathlib import Path
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from kai import brain, devices, files, knowledge
+from kai import brain, devices, files, knowledge, semantic
 from kai.storage import Store
 
 
@@ -109,12 +109,53 @@ async def main():
             if not isinstance(chosen, list) or not chosen:
                 selected_keys = cfg.get("indexedFolders") or ["documents", "downloads", "desktop"]
                 chosen = [defaults[k] for k in selected_keys if k in defaults] + list(cfg.get("customIndexFolders") or [])
-            meta, entries = await asyncio.to_thread(files.scan_roots, chosen, int(p.get("maxFiles") or 2500))
+            _, prev_entries = db.file_index_load()
+            meta, entries = await asyncio.to_thread(files.scan_roots, chosen, int(p.get("maxFiles") or 2500), prev_entries)
             db.file_index_save(meta, entries)
             return meta
         elif op == "filesSearch":
             meta, entries = db.file_index_load()
             return await asyncio.to_thread(files.search_entries, meta, entries, str(p.get("query") or ""), int(p.get("limit") or 25))
+        elif op == "filesPreview":
+            return await asyncio.to_thread(files.read_file_preview, str(p.get("path") or ""))
+        elif op == "filesDuplicates":
+            _, entries = db.file_index_load()
+            return await asyncio.to_thread(files.find_duplicates, entries)
+        elif op == "semanticStatus":
+            embed_model = await semantic.detect_embedding_model(force=bool(p.get("force")))
+            return dict(
+                engine="Neural Embeddings + Hybrid BM25" if embed_model else "Hybrid Semantic (BM25 + Stem + Concept + 3-gram)",
+                embeddingModel=embed_model,
+                offline=True,
+            )
+        elif op == "spotlightSearch":
+            q = str(p.get("query") or "").strip()
+            math_hit = brain.math_answer(q) if q else None
+            meta, f_entries = db.file_index_load()
+            file_hits = (
+                (await asyncio.to_thread(files.search_entries, meta, f_entries, q, 5)).get("results", [])
+                if q and f_entries else []
+            )
+            docs = db.knowledge_all()
+            doc_hits = (
+                await asyncio.to_thread(knowledge.search_docs, docs, q, 4)
+                if q and docs else []
+            )
+            mem_rows = []
+            if q:
+                ql = q.lower()
+                for r in db.rows():
+                    if ql in str(r.get("text", "")).lower():
+                        mem_rows.append(dict(id=r["id"], kind=r.get("kind", "Note"), text=str(r.get("text", ""))[:120]))
+                    if len(mem_rows) >= 3:
+                        break
+            return dict(
+                query=q,
+                math=math_hit,
+                files=file_hits,
+                knowledge=doc_hits,
+                memories=mem_rows,
+            )
         elif op == "filesPreviewOrganize":
             defaults = p.get("defaultRoots") or {}
             target = p.get("folder") or defaults.get("downloads") or ""
@@ -135,40 +176,100 @@ async def main():
             return db.undo_list()
         elif op == "knowledgeList":
             return knowledge.list_docs(db)
+        elif op == "knowledgeCollections":
+            return knowledge.collections_summary(db.knowledge_all())
+        elif op == "knowledgeSetCollection":
+            doc = db.knowledge_get(str(p.get("id") or ""))
+            if not doc:
+                raise ValueError("Document not found.")
+            doc["collection"] = knowledge.clean_collection(p.get("collection"))
+            db.knowledge_put(doc["id"], doc)
+            return knowledge.list_docs(db)
+        elif op == "knowledgeSync":
+            docs = db.knowledge_all()
+            updated, stats = await asyncio.to_thread(knowledge.sync_records_fs, docs)
+            for rec in updated:
+                db.knowledge_put(rec["id"], rec)
+            return dict(stats=stats, docs=knowledge.list_docs(db))
+        elif op == "knowledgeEmbed":
+            embed_model = await semantic.detect_embedding_model(force=True)
+            if not embed_model:
+                return dict(ok=False, reason="No local Ollama embedding model found (e.g. ollama pull nomic-embed-text). Hybrid Semantic search stays active.")
+            docs = db.knowledge_all()
+            embedded_docs = 0
+            for doc in docs:
+                chunks = doc.get("chunks") or []
+                if not chunks or doc.get("hasEmbeddings") is True:
+                    continue
+                vecs = await semantic.ollama_embed(embed_model, [c["text"] for c in chunks[:80]])
+                if len(vecs) == len(chunks[:80]):
+                    doc["embeddings"] = vecs
+                    doc["hasEmbeddings"] = True
+                    doc["embeddingModel"] = embed_model
+                    db.knowledge_put(doc["id"], doc)
+                    embedded_docs += 1
+            return dict(ok=True, model=embed_model, embeddedDocs=embedded_docs, docs=knowledge.list_docs(db))
+        elif op == "knowledgeChatLoad":
+            return db.knowledge_chat_load(str(p.get("collection") or "General"))
+        elif op == "knowledgeChatSave":
+            return db.knowledge_chat_save(str(p.get("collection") or "General"), p.get("messages") or [])
+        elif op == "knowledgeChatClear":
+            return db.knowledge_chat_clear(str(p.get("collection") or "General"))
         elif op == "knowledgeAdd":
             paths = p.get("paths") or ([p["path"]] if p.get("path") else [])
+            col = knowledge.clean_collection(p.get("collection") or "General")
             if not isinstance(paths, list) or not paths:
                 raise ValueError("Choose at least one document.")
             added = []
             errors = []
             for fp in paths[:40]:
                 try:
-                    rec = await asyncio.to_thread(knowledge.build_doc_record, fp)
+                    existing = db.knowledge_get(knowledge.doc_id_for(fp))
+                    rec = await asyncio.to_thread(knowledge.build_doc_record, fp, col, existing)
                     db.knowledge_put(rec["id"], rec)
-                    added.append({k: v for k, v in rec.items() if k != "chunks"})
+                    added.append(knowledge.strip_chunks(rec))
                 except Exception as exc:
                     errors.append(dict(path=str(fp), reason=str(exc)[:120]))
             return dict(added=added, errors=errors, docs=knowledge.list_docs(db))
         elif op == "knowledgeAddFolder":
-            records, skipped = await asyncio.to_thread(knowledge.scan_folder_records, str(p.get("folder") or ""), int(p.get("maxFiles") or 60))
+            col = knowledge.clean_collection(p.get("collection") or "General")
+            existing_map = {d["id"]: d for d in db.knowledge_all()}
+            records, skipped = await asyncio.to_thread(knowledge.scan_folder_records, str(p.get("folder") or ""), int(p.get("maxFiles") or 60), col, existing_map)
             added = []
             for rec in records:
                 db.knowledge_put(rec["id"], rec)
-                added.append({k: v for k, v in rec.items() if k != "chunks"})
+                added.append(knowledge.strip_chunks(rec))
             return dict(added=len(added), skipped=skipped[:20], docs=added, allDocs=knowledge.list_docs(db))
         elif op == "knowledgeRemove":
             db.knowledge_remove(str(p.get("id") or ""))
             return knowledge.list_docs(db)
         elif op == "knowledgeSearch":
             docs = db.knowledge_all()
+            query_txt = str(p.get("query") or "")
+            q_vec = None
+            if any(d.get("hasEmbeddings") for d in docs):
+                embed_model = await semantic.detect_embedding_model()
+                if embed_model:
+                    try:
+                        vecs = await semantic.ollama_embed(embed_model, [query_txt])
+                        if vecs:
+                            q_vec = vecs[0]
+                    except Exception:
+                        q_vec = None
             excerpts = await asyncio.to_thread(
                 knowledge.search_docs,
                 docs,
-                str(p.get("query") or ""),
+                query_txt,
                 int(p.get("limit") or 6),
                 p.get("docIds"),
+                str(p.get("collection") or ""),
+                q_vec,
             )
-            return dict(excerpts=excerpts, context=knowledge.format_knowledge_context(excerpts))
+            return dict(
+                excerpts=excerpts,
+                context=knowledge.format_knowledge_context(excerpts),
+                usedNeural=bool(q_vec),
+            )
         elif op == "knowledgeRead":
             doc = db.knowledge_get(str(p.get("id") or ""))
             if not doc:

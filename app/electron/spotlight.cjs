@@ -1,4 +1,4 @@
-// Frameless always-on-top Bloom Spotlight command bar (Alt + Space).
+// Frameless always-on-top Bloom Spotlight 2.0 command bar (Alt + Space).
 const path = require('node:path')
 
 function createSpotlight({ BrowserWindow, screen, icon, root, preload, onBlurHide }) {
@@ -11,15 +11,15 @@ function createSpotlight({ BrowserWindow, screen, icon, root, preload, onBlurHid
     const { x, y, width, height } = display.workArea
     const bounds = targetWin.getBounds()
     const left = Math.round(x + (width - bounds.width) / 2)
-    const top = Math.round(y + Math.max(48, Math.min(height * 0.18, height - bounds.height - 40)))
+    const top = Math.round(y + Math.max(42, Math.min(height * 0.14, height - bounds.height - 32)))
     targetWin.setPosition(left, top)
   }
 
   function ensure() {
     if (win && !win.isDestroyed()) return win
     win = new BrowserWindow({
-      width: 680,
-      height: 520,
+      width: 720,
+      height: 560,
       frame: false,
       transparent: true,
       resizable: false,
@@ -58,17 +58,16 @@ function createSpotlight({ BrowserWindow, screen, icon, root, preload, onBlurHid
     position(target)
     target.show()
     target.focus()
-    if (payload) {
-      const send = () => {
-        if (target && !target.isDestroyed()) {
-          target.webContents.send('update', { event: 'spotlightOpen', ...payload })
-        }
+    const send = () => {
+      if (target && !target.isDestroyed()) {
+        target.webContents.send('update', {
+          event: 'spotlightOpen',
+          ...(payload || { mode: 'command' }),
+        })
       }
-      if (target.webContents.isLoading()) target.webContents.once('did-finish-load', send)
-      else send()
-    } else {
-      target.webContents.send('update', { event: 'spotlightOpen', mode: 'command' })
     }
+    if (target.webContents.isLoading()) target.webContents.once('did-finish-load', send)
+    else send()
   }
 
   function hide() {
@@ -82,6 +81,13 @@ function createSpotlight({ BrowserWindow, screen, icon, root, preload, onBlurHid
     }
     show(payload)
     return true
+  }
+
+  function resize(height) {
+    if (!win || win.isDestroyed()) return
+    const h = Math.max(460, Math.min(680, Math.round(Number(height) || 560)))
+    const [w] = win.getSize()
+    if (win.getSize()[1] !== h) win.setSize(w, h)
   }
 
   function setPinned(value) {
@@ -101,7 +107,10 @@ function createSpotlight({ BrowserWindow, screen, icon, root, preload, onBlurHid
     win = null
   }
 
-  return { ensure, show, hide, toggle, setPinned, post, webContents, destroy, isVisible: () => Boolean(win && !win.isDestroyed() && win.isVisible()) }
+  return {
+    ensure, show, hide, toggle, resize, setPinned, post, webContents, destroy,
+    isVisible: () => Boolean(win && !win.isDestroyed() && win.isVisible()),
+  }
 }
 
 module.exports = { createSpotlight }

@@ -32,11 +32,13 @@ export function formatBytes(n) {
 export function FilesPanel({ ht, call, notify, onAskFile, config, setConfig }) {
   const h = ht.createElement;
   const [query, setQuery] = ht.useState("");
-  const [meta, setMeta] = ht.useState({ roots: [], count: 0, indexedAt: 0 });
+  const [meta, setMeta] = ht.useState({ roots: [], count: 0, contentIndexed: 0, indexedAt: 0 });
   const [results, setResults] = ht.useState([]);
   const [busy, setBusy] = ht.useState(false);
   const [needsIndex, setNeedsIndex] = ht.useState(false);
   const [preview, setPreview] = ht.useState(null);
+  const [filePreview, setFilePreview] = ht.useState(null);
+  const [dups, setDups] = ht.useState(null);
   const [undoList, setUndoList] = ht.useState([]);
   const [filters, setFilters] = ht.useState(null);
 
@@ -72,10 +74,32 @@ export function FilesPanel({ ht, call, notify, onAskFile, config, setConfig }) {
       const m = await call("filesIndex", {});
       setMeta(m);
       setNeedsIndex(false);
-      notify(`Indexed ${m.count} files locally.`);
+      notify(`Indexed ${m.count} files (${m.contentIndexed || 0} with content snippets, ${m.reused || 0} cached).`);
       runSearch(query);
     } catch (e) {
       notify(e.message || "Indexing failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function openQuickPreview(path) {
+    try {
+      const p = await call("filesPreview", { path });
+      setFilePreview(p);
+    } catch (e) {
+      notify(e.message || "Could not preview file.");
+    }
+  }
+
+  async function scanDuplicates() {
+    setBusy(true);
+    try {
+      const res = await call("filesDuplicates");
+      setDups(res);
+      if (!res?.totalGroups) notify("No duplicate files found in indexed folders.");
+    } catch (e) {
+      notify(e.message || "Duplicate scan failed.");
     } finally {
       setBusy(false);
     }
@@ -146,11 +170,12 @@ export function FilesPanel({ ht, call, notify, onAskFile, config, setConfig }) {
   return h("section", { className: "studio-page" },
     h("div", { className: "studio-head" },
       h("div", null,
-        h("h1", null, "Universal File Search"),
-        h("p", null, "Find files in natural language, preview folder cleanup, and undo anytime. Runs 100% locally.")
+        h("h1", null, "Semantic File Search"),
+        h("p", null, "Search PDFs, DOCX, PPTX, XLSX, and code by filename, inside-text, meaning, size, or date — 100% offline.")
       ),
       h("div", { className: "studio-head-actions" },
-        h("span", { className: "studio-badge local" }, `Offline · ${meta.count || 0} indexed`),
+        h("span", { className: "studio-badge local" }, `Offline · ${meta.count || 0} files · ${meta.contentIndexed || 0} text`),
+        h("button", { type: "button", className: "soft", disabled: busy, onClick: scanDuplicates }, "Find duplicates"),
         h("button", { type: "button", className: "soft", onClick: addCustomFolder }, "Add folder"),
         h("button", { type: "button", className: "primary", disabled: busy, onClick: runIndex }, busy ? "Working…" : "Index now")
       )
@@ -161,7 +186,7 @@ export function FilesPanel({ ht, call, notify, onAskFile, config, setConfig }) {
         h("input", {
           type: "search",
           value: query,
-          placeholder: "Try: 'pdf downloaded last Tuesday', 'resume in Documents', 'python scripts this week'…",
+          placeholder: "Try: 'pdf downloaded last Tuesday', 'car emissions', 'invoice', '> 5 mb', 'slides in Documents'…",
           onChange: (e) => setQuery(e.target.value),
           onKeyDown: (e) => { if (e.key === "Enter") runSearch(); },
         }),
@@ -176,7 +201,7 @@ export function FilesPanel({ ht, call, notify, onAskFile, config, setConfig }) {
             onClick: () => toggleFolder(k),
           }, (selectedKeys.includes(k) ? "✓ " : "") + k[0].toUpperCase() + k.slice(1))
         ),
-        ["pdf in downloads", "last week", "yesterday", "images", "code"].map((ex) =>
+        ["pdf in downloads", "large files", "yesterday", "last week", "slides", "invoice", "code"].map((ex) =>
           h("button", {
             key: ex,
             type: "button",
@@ -185,12 +210,26 @@ export function FilesPanel({ ht, call, notify, onAskFile, config, setConfig }) {
           }, ex)
         )
       ),
-      filters && (filters.hasDate || filters.folder || filters.types?.length > 0) &&
+      filters && (filters.hasDate || filters.hasSize || filters.folder || filters.types?.length > 0) &&
         h("small", { style: { color: "var(--muted)" } },
-          `Parsed filters — ${filters.folder ? `folder: ${filters.folder} · ` : ""}${filters.types?.length ? `types: ${filters.types.slice(0, 4).join(", ")} · ` : ""}${filters.hasDate ? "date filter active" : ""}`
+          `Parsed filters — ${filters.folder ? `folder: ${filters.folder} · ` : ""}${filters.types?.length ? `types: ${filters.types.slice(0, 4).join(", ")} · ` : ""}${filters.hasDate ? "date · " : ""}${filters.hasSize ? "size" : ""}`
         ),
+      filePreview && h("div", { className: "studio-preview-box" },
+        h("div", { className: "studio-head" },
+          h("div", null,
+            h("strong", null, filePreview.name),
+            h("small", { style: { display: "block", color: "var(--muted)" } }, `${filePreview.ext} · ${formatBytes(filePreview.size)} · ${filePreview.status}`)
+          ),
+          h("div", { className: "studio-row" },
+            h("button", { type: "button", className: "soft", onClick: () => call("openLocalFile", { path: filePreview.path }).catch((e) => notify(e.message)) }, "Open"),
+            onAskFile && h("button", { type: "button", className: "soft", onClick: () => onAskFile(filePreview.path) }, "Add to Knowledge"),
+            h("button", { type: "button", className: "soft", onClick: () => setFilePreview(null) }, "Close")
+          )
+        ),
+        h("pre", null, filePreview.preview || "(No extractable text)")
+      ),
       needsIndex
-        ? h("div", { className: "studio-empty" }, "Click “Index now” to build a local, encrypted index of your selected folders.")
+        ? h("div", { className: "studio-empty" }, "Click “Index now” to build an encrypted local index with PDF/DOCX/PPTX content extraction.")
         : h("div", { className: "studio-list" },
             results.length === 0 && h("div", { className: "studio-empty" }, "No files match that query yet."),
             results.map((f) =>
@@ -198,16 +237,36 @@ export function FilesPanel({ ht, call, notify, onAskFile, config, setConfig }) {
                 h("div", { className: "studio-item__body" },
                   h("strong", null, f.name),
                   h("small", null, `${f.folder || ""} · ${formatBytes(f.size)} · ${new Date(f.mtime).toLocaleString()}`),
-                  f.snippet && h("small", { style: { opacity: 0.78 } }, f.snippet.slice(0, 140))
+                  f.snippet && h("small", { style: { opacity: 0.82 } }, f.snippet.slice(0, 170))
                 ),
                 h("div", { className: "studio-item__acts" },
+                  f.matchReason && h("span", { className: "studio-badge ok" }, f.matchReason),
+                  h("button", { type: "button", className: "soft", onClick: () => openQuickPreview(f.path) }, "Preview"),
                   h("button", { type: "button", className: "soft", onClick: () => call("openLocalFile", { path: f.path }).catch((e) => notify(e.message)) }, "Open"),
                   h("button", { type: "button", className: "soft", onClick: () => call("revealLocalFile", { path: f.path }).catch((e) => notify(e.message)) }, "Reveal"),
-                  onAskFile && h("button", { type: "button", className: "soft", onClick: () => onAskFile(f.path) }, "Add to Knowledge")
+                  onAskFile && h("button", { type: "button", className: "soft", onClick: () => onAskFile(f.path) }, "Knowledge")
                 )
               )
             )
           )
+    ),
+
+    dups && dups.totalGroups > 0 && h("div", { className: "studio-card" },
+      h("div", { className: "studio-head" },
+        h("h3", null, `Duplicate Files (${dups.totalGroups} groups · ${formatBytes(dups.recoverableBytes)} recoverable)`),
+        h("button", { type: "button", className: "soft", onClick: () => setDups(null) }, "Dismiss")
+      ),
+      h("div", { className: "studio-list" },
+        dups.groups.slice(0, 12).map((g) =>
+          h("div", { key: g.hash, className: "studio-item" },
+            h("div", { className: "studio-item__body" },
+              h("strong", null, `${g.files.length} identical copies · ${formatBytes(g.size)} each`),
+              h("small", null, g.files.map((x) => `${x.folder}/${x.name}`).join("  |  "))
+            ),
+            h("button", { type: "button", className: "soft", onClick: () => call("revealLocalFile", { path: g.files[0].path }).catch(() => {}) }, "Reveal first")
+          )
+        )
+      )
     ),
 
     h("div", { className: "studio-card" },
@@ -263,21 +322,57 @@ export function FilesPanel({ ht, call, notify, onAskFile, config, setConfig }) {
   );
 }
 
+function parseFlashcards(raw) {
+  const cards = [];
+  const blocks = String(raw || "").split(/\n(?=(?:Q\d*[:.]|\*\*\s*Q|Card\s+\d+|Front:))/i);
+  for (const b of blocks) {
+    const qm = b.match(/(?:Q\d*[:.]|Front:|\*\*Q[^*]*\*\*:?)\s*(.+)/i);
+    const am = b.match(/(?:A\d*[:.]|Back:|\*\*A[^*]*\*\*:?)\s*([\s\S]+)/i);
+    if (qm && am) {
+      cards.push({ q: qm[1].replace(/\*\*/g, "").trim(), a: am[1].replace(/\*\*/g, "").trim() });
+    }
+  }
+  return cards.slice(0, 12);
+}
+
 export function KnowledgePanel({ ht, call, notify, config, services, initialPath = "", onClearInitial }) {
   const h = ht.createElement;
   const [docs, setDocs] = ht.useState([]);
+  const [collections, setCollections] = ht.useState([{ name: "General", count: 0 }]);
+  const [activeCol, setActiveCol] = ht.useState("All");
+  const [newColName, setNewColName] = ht.useState("");
   const [selected, setSelected] = ht.useState([]);
   const [question, setQuestion] = ht.useState("");
+  const [chatLog, setChatLog] = ht.useState([]);
   const [excerpts, setExcerpts] = ht.useState([]);
-  const [answer, setAnswer] = ht.useState("");
+  const [activeCitation, setActiveCitation] = ht.useState(null);
+  const [flashcards, setFlashcards] = ht.useState([]);
+  const [cardIdx, setCardIdx] = ht.useState(0);
+  const [cardFlipped, setCardFlipped] = ht.useState(false);
+  const [semStatus, setSemStatus] = ht.useState({ engine: "Hybrid Semantic" });
   const [busy, setBusy] = ht.useState(false);
 
   const isCloud = services?.active && services.active !== "local" && !config.offlineMode;
+  const chatScope = activeCol === "All" ? "General" : activeCol;
+  const visibleDocs = activeCol === "All" ? docs : docs.filter((d) => (d.collection || "General") === activeCol);
 
   async function refresh() {
     try {
-      const list = await call("knowledgeList");
+      const [list, cols, sem] = await Promise.all([
+        call("knowledgeList"),
+        call("knowledgeCollections"),
+        call("semanticStatus"),
+      ]);
       if (Array.isArray(list)) setDocs(list);
+      if (Array.isArray(cols) && cols.length) setCollections(cols);
+      if (sem) setSemStatus(sem);
+    } catch {}
+  }
+
+  async function loadChat(colName) {
+    try {
+      const saved = await call("knowledgeChatLoad", { collection: colName });
+      setChatLog(Array.isArray(saved) ? saved : []);
     } catch {}
   }
 
@@ -286,11 +381,11 @@ export function KnowledgePanel({ ht, call, notify, config, services, initialPath
     if (!paths?.length) return;
     setBusy(true);
     try {
-      const res = await call("knowledgeAdd", { paths });
-      setDocs(res.docs || []);
+      const res = await call("knowledgeAdd", { paths, collection: chatScope });
+      await refresh();
       const ok = res.added?.length || 0;
       const err = res.errors?.length || 0;
-      notify(`Indexed ${ok} document${ok === 1 ? "" : "s"}${err ? ` (${err} skipped)` : ""}.`);
+      notify(`Indexed ${ok} document${ok === 1 ? "" : "s"}${err ? ` (${err} skipped)` : ""} into ${chatScope}.`);
     } catch (e) {
       notify(e.message || "Could not index documents.");
     } finally {
@@ -303,9 +398,9 @@ export function KnowledgePanel({ ht, call, notify, config, services, initialPath
     if (!folder) return;
     setBusy(true);
     try {
-      const res = await call("knowledgeAddFolder", { folder });
-      setDocs(res.allDocs || []);
-      notify(`Indexed ${res.added} file${res.added === 1 ? "" : "s"} from folder.`);
+      const res = await call("knowledgeAddFolder", { folder, collection: chatScope });
+      await refresh();
+      notify(`Indexed ${res.added} file${res.added === 1 ? "" : "s"} into ${chatScope}.`);
     } catch (e) {
       notify(e.message || "Could not index folder.");
     } finally {
@@ -313,44 +408,89 @@ export function KnowledgePanel({ ht, call, notify, config, services, initialPath
     }
   }
 
+  async function syncChanged() {
+    setBusy(true);
+    try {
+      const res = await call("knowledgeSync");
+      await refresh();
+      const s = res?.stats || {};
+      notify(`Synced: ${s.reindexed || 0} updated, ${s.unchanged || 0} unchanged, ${s.missing || 0} missing.`);
+    } catch (e) {
+      notify(e.message || "Sync failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function embedDocs() {
+    setBusy(true);
+    try {
+      const res = await call("knowledgeEmbed");
+      if (res?.ok) {
+        notify(`Embedded ${res.embeddedDocs} doc(s) with ${res.model}.`);
+        await refresh();
+      } else {
+        notify(res?.reason || "No local embedding model installed.");
+      }
+    } catch (e) {
+      notify(e.message || "Embedding failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function moveDocCollection(id, col) {
+    try {
+      await call("knowledgeSetCollection", { id, collection: col });
+      await refresh();
+      notify(`Moved to ${col}.`);
+    } catch (e) {
+      notify(e.message || "Could not move document.");
+    }
+  }
+
   async function removeDoc(id) {
-    const list = await call("knowledgeRemove", { id });
-    setDocs(list || []);
+    await call("knowledgeRemove", { id });
     setSelected((prev) => prev.filter((x) => x !== id));
+    await refresh();
     notify("Removed from Knowledge.");
   }
 
   async function askKnowledge(mode = "qa", overridePrompt = "") {
-    if (!docs.length) {
-      notify("Add a PDF, DOCX, PPTX, note, or folder first.");
+    if (!visibleDocs.length) {
+      notify("Add a PDF, DOCX, PPTX, note, or folder to this notebook first.");
       return;
     }
-    const q = overridePrompt || question.trim() || (mode === "notes" ? "key concepts definitions formulas" : mode === "quiz" ? "main topics concepts facts" : "summary overview");
+    const q = overridePrompt || question.trim() || (mode === "notes" ? "key concepts definitions formulas" : mode === "quiz" || mode === "flashcards" ? "main topics concepts definitions" : "summary overview");
     if (isCloud && config.cloudKnowledge !== true) {
       notify("Enable “Share Knowledge with cloud AI” in Settings → Privacy, or switch to Local AI.");
       return;
     }
     setBusy(true);
-    setAnswer("");
+    const userLabel = mode === "qa" ? (question.trim() || q) : `(${mode}) ${question.trim() || chatScope}`;
     try {
       const found = await call("knowledgeSearch", {
         query: q,
-        limit: 6,
+        limit: mode === "compare" ? 8 : 6,
         docIds: selected.length ? selected : undefined,
+        collection: activeCol === "All" ? "" : activeCol,
         cloud: Boolean(isCloud),
       });
       const list = found?.excerpts || [];
       setExcerpts(list);
       const context = found?.context || "";
       if (!context) {
-        setAnswer("No readable text excerpts matched yet. (Scanned PDFs need OCR before Kai can read them.)");
+        const msg = "No readable text excerpts matched yet. (Scanned PDFs need OCR before Kai can read them.)";
+        setChatLog((prev) => [...prev, { role: "assistant", content: msg, citations: [], at: Date.now() }]);
         return;
       }
       const prompts = {
         qa: `Answer this question using ONLY the document excerpts below. Cite sources like [1] Title (Page X).\n\nQuestion: ${question || q}`,
         notes: "Create clean, structured revision notes with bullet points, key definitions, and citations [1], [2].",
         quiz: "Create a 5-question mock test (mix of MCQ and short answer) from these excerpts with an answer key at the end.",
+        flashcards: "Create 6 concise study flashcards formatted EXACTLY as:\nQ1: <question>\nA1: <short answer>\n\nQ2: ...\nA2: ...",
         schedule: `Build a practical study schedule covering the topics in these excerpts.${question ? ` Focus/exam info: ${question}` : ""}`,
+        compare: "Compare and synthesize the key ideas, agreements, and differences across these document excerpts with citations [1], [2].",
         summary: "Summarize the key findings and takeaways concisely with citations [1], [2].",
         review: "Review this code/documentation for bugs, improvements, and missing edge cases with citations.",
       };
@@ -363,39 +503,97 @@ export function KnowledgePanel({ ht, call, notify, config, services, initialPath
       } else {
         reply = await call("chat", { model: config.model || "qwen2.5vl:3b", text: finalPrompt, knowledge: context }, reqId);
       }
-      setAnswer(typeof reply === "string" ? reply : "Done.");
+      const ansText = typeof reply === "string" ? reply : "Done.";
+      if (mode === "flashcards") {
+        const parsed = parseFlashcards(ansText);
+        if (parsed.length) {
+          setFlashcards(parsed);
+          setCardIdx(0);
+          setCardFlipped(false);
+        }
+      }
+      const nextLog = [
+        ...chatLog,
+        { role: "user", content: userLabel, citations: [], at: Date.now() },
+        { role: "assistant", content: ansText, citations: list.slice(0, 6).map((x, idx) => ({ num: idx + 1, title: x.title, locator: x.locator, path: x.path, snippet: x.highlight || x.text.slice(0, 260) })), at: Date.now() },
+      ].slice(-30);
+      setChatLog(nextLog);
+      setQuestion("");
+      call("knowledgeChatSave", { collection: chatScope, messages: nextLog }).catch(() => {});
     } catch (e) {
-      setAnswer(`Error: ${e.message || "Request failed."}`);
+      setChatLog((prev) => [...prev, { role: "assistant", content: `Error: ${e.message || "Request failed."}`, citations: [], at: Date.now() }]);
     } finally {
       setBusy(false);
     }
   }
 
+  async function exportLastMd() {
+    const last = [...chatLog].reverse().find((m) => m.role === "assistant");
+    if (!last) return;
+    const cites = (last.citations || []).map((c) => `- [${c.num}] ${c.title} (${c.locator})`).join("\n");
+    const md = `# Kai Knowledge Notes — ${chatScope}\n\n${last.content}\n${cites ? `\n## Sources\n${cites}\n` : ""}`;
+    try {
+      const res = await call("saveMarkdown", { title: `Kai-${chatScope}-Notes`, content: md });
+      if (res?.ok) notify(`Exported to ${res.path}`);
+    } catch (e) {
+      notify(e.message || "Export cancelled.");
+    }
+  }
+
   ht.useEffect(() => { refresh(); }, []);
+  ht.useEffect(() => { loadChat(chatScope); }, [chatScope]);
   ht.useEffect(() => {
     if (initialPath) {
-      call("knowledgeAdd", { paths: [initialPath] })
-        .then((res) => {
-          setDocs(res.docs || []);
-          notify("Added file to Knowledge.");
-        })
+      call("knowledgeAdd", { paths: [initialPath], collection: chatScope })
+        .then(() => { refresh(); notify(`Added file to ${chatScope}.`); })
         .catch((e) => notify(e.message || "Could not add file."))
         .finally(() => onClearInitial?.());
     }
   }, [initialPath]);
 
   const toggleDoc = (id) => setSelected((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
+  const colNames = [...new Set(["General", ...collections.map((c) => c.name)])];
 
   return h("section", { className: "studio-page" },
     h("div", { className: "studio-head" },
       h("div", null,
         h("h1", null, "Personal Knowledge"),
-        h("p", null, "Chat with PDFs, Word docs, PowerPoint decks, spreadsheets, code, and folders with cited sources.")
+        h("p", null, "Document intelligence with PDF/DOCX/PPTX/XLSX extraction, notebooks, flashcards & hybrid semantic search.")
       ),
       h("div", { className: "studio-head-actions" },
-        h("span", { className: "studio-badge " + (isCloud ? "cloud" : "local") }, isCloud ? `Cloud (${config.cloudKnowledge ? "Opt-in ON" : "Blocked"})` : "Local & Encrypted"),
+        h("span", { className: "studio-badge local", title: "Active local retrieval engine" }, semStatus.embeddingModel ? `Neural: ${semStatus.embeddingModel}` : "Hybrid Semantic"),
+        h("span", { className: "studio-badge " + (isCloud ? "cloud" : "local") }, isCloud ? `Cloud (${config.cloudKnowledge ? "Opt-in ON" : "Blocked"})` : "Encrypted Local"),
+        h("button", { type: "button", className: "soft", disabled: busy, onClick: syncChanged }, "Sync changed"),
         h("button", { type: "button", className: "soft", disabled: busy, onClick: addFolder }, "Add folder"),
         h("button", { type: "button", className: "primary", disabled: busy, onClick: addFiles }, "Add documents")
+      )
+    ),
+
+    h("div", { className: "studio-card" },
+      h("div", { className: "studio-row" },
+        h("div", { className: "studio-chips" },
+          h("button", { type: "button", className: "studio-chip" + (activeCol === "All" ? " active" : ""), onClick: () => setActiveCol("All") }, `All (${docs.length})`),
+          colNames.map((cn) => {
+            const cnt = docs.filter((d) => (d.collection || "General") === cn).length;
+            return h("button", { key: cn, type: "button", className: "studio-chip" + (activeCol === cn ? " active" : ""), onClick: () => setActiveCol(cn) }, `${cn} (${cnt})`);
+          })
+        ),
+        h("input", {
+          type: "text",
+          style: { maxWidth: 170 },
+          placeholder: "New notebook…",
+          value: newColName,
+          onChange: (e) => setNewColName(e.target.value),
+          onKeyDown: (e) => {
+            if (e.key === "Enter" && newColName.trim()) {
+              const name = newColName.trim().slice(0, 32);
+              setCollections((prev) => prev.some((x) => x.name === name) ? prev : [...prev, { name, count: 0 }]);
+              setActiveCol(name);
+              setNewColName("");
+            }
+          },
+        }),
+        semStatus.embeddingModel && h("button", { type: "button", className: "soft", disabled: busy, onClick: embedDocs }, "Embed docs")
       )
     ),
 
@@ -404,7 +602,7 @@ export function KnowledgePanel({ ht, call, notify, config, services, initialPath
         h("input", {
           type: "text",
           value: question,
-          placeholder: "Ask about your documents, e.g. 'Make revision notes for chapter 3' or 'What are the key takeaways?'…",
+          placeholder: `Ask ${activeCol === "All" ? "all documents" : activeCol}, e.g. 'Explain key takeaways' or 'Compare chapter 1 and 2'…`,
           onChange: (e) => setQuestion(e.target.value),
           onKeyDown: (e) => { if (e.key === "Enter") askKnowledge("qa"); },
         }),
@@ -413,39 +611,76 @@ export function KnowledgePanel({ ht, call, notify, config, services, initialPath
       h("div", { className: "studio-chips" },
         h("button", { type: "button", className: "studio-chip", disabled: busy, onClick: () => askKnowledge("notes") }, "Revision notes"),
         h("button", { type: "button", className: "studio-chip", disabled: busy, onClick: () => askKnowledge("quiz") }, "Mock test"),
+        h("button", { type: "button", className: "studio-chip", disabled: busy, onClick: () => askKnowledge("flashcards") }, "Flashcards"),
         h("button", { type: "button", className: "studio-chip", disabled: busy, onClick: () => askKnowledge("schedule") }, "Study schedule"),
+        h("button", { type: "button", className: "studio-chip", disabled: busy, onClick: () => askKnowledge("compare") }, "Compare docs"),
         h("button", { type: "button", className: "studio-chip", disabled: busy, onClick: () => askKnowledge("summary") }, "Summarize"),
-        h("button", { type: "button", className: "studio-chip", disabled: busy, onClick: () => askKnowledge("review") }, "Review code")
+        h("button", { type: "button", className: "studio-chip", disabled: busy, onClick: () => askKnowledge("review") }, "Review code"),
+        chatLog.length > 0 && h("button", { type: "button", className: "studio-chip", onClick: exportLastMd }, "Export .md"),
+        chatLog.length > 0 && h("button", { type: "button", className: "studio-chip", onClick: async () => { setChatLog([]); await call("knowledgeChatClear", { collection: chatScope }); } }, "Clear chat")
       ),
-      answer && h("div", { className: "studio-answer" }, answer),
-      excerpts.length > 0 && h("div", { className: "studio-list" },
-        h("h3", { style: { fontSize: 12, color: "var(--muted)" } }, "Cited sources"),
-        excerpts.map((ex, i) =>
-          h("div", { key: `${ex.docId}-${i}`, className: "studio-item" },
-            h("div", { className: "studio-item__body" },
-              h("strong", null, `[${i + 1}] ${ex.title} · ${ex.locator}`),
-              h("small", null, ex.text.slice(0, 220) + (ex.text.length > 220 ? "…" : ""))
-            ),
-            h("button", { type: "button", className: "soft", onClick: () => call("revealLocalFile", { path: ex.path }).catch(() => {}) }, "Reveal")
+
+      flashcards.length > 0 && h("div", { className: "studio-flashcard-wrap" },
+        h("div", { className: "studio-head" },
+          h("strong", null, `Flashcard ${cardIdx + 1} / ${flashcards.length}`),
+          h("div", { className: "studio-row" },
+            h("button", { type: "button", className: "soft", onClick: () => { setCardFlipped(false); setCardIdx((i) => (i - 1 + flashcards.length) % flashcards.length); } }, "← Prev"),
+            h("button", { type: "button", className: "soft", onClick: () => { setCardFlipped(false); setCardIdx((i) => (i + 1) % flashcards.length); } }, "Next →"),
+            h("button", { type: "button", className: "soft", onClick: () => setFlashcards([]) }, "Close")
+          )
+        ),
+        h("button", { type: "button", className: "studio-flashcard", onClick: () => setCardFlipped((f) => !f) },
+          h("small", null, cardFlipped ? "Answer (click to flip)" : "Question (click to reveal)"),
+          h("span", null, cardFlipped ? flashcards[cardIdx].a : flashcards[cardIdx].q)
+        )
+      ),
+
+      chatLog.length > 0 && h("div", { className: "studio-chat-log" },
+        chatLog.map((m, idx) =>
+          h("div", { key: idx, className: "studio-chat-msg " + m.role },
+            h("div", null, m.content),
+            m.citations?.length > 0 && h("div", { className: "studio-cite-row" },
+              m.citations.map((c) =>
+                h("button", { key: c.num, type: "button", className: "studio-cite-btn", onClick: () => setActiveCitation(c) }, `[${c.num}] ${c.title} · ${c.locator}`)
+              )
+            )
           )
         )
+      ),
+
+      activeCitation && h("div", { className: "studio-preview-box" },
+        h("div", { className: "studio-head" },
+          h("strong", null, `[${activeCitation.num}] ${activeCitation.title} — ${activeCitation.locator}`),
+          h("div", { className: "studio-row" },
+            h("button", { type: "button", className: "soft", onClick: () => call("revealLocalFile", { path: activeCitation.path }).catch(() => {}) }, "Reveal"),
+            h("button", { type: "button", className: "soft", onClick: () => setActiveCitation(null) }, "Close")
+          )
+        ),
+        h("pre", null, activeCitation.snippet)
       )
     ),
 
     h("div", { className: "studio-card" },
-      h("h3", null, `Indexed Sources (${docs.length})`, selected.length > 0 && h("span", { className: "studio-badge ok" }, `${selected.length} filtered`)),
-      docs.length === 0
-        ? h("div", { className: "studio-empty" }, "Add PDF, DOCX, PPTX, XLSX, Markdown, TXT, or code files. Everything stays encrypted in Kai's local database.")
+      h("h3", null, `Sources (${visibleDocs.length})`, selected.length > 0 && h("span", { className: "studio-badge ok" }, `${selected.length} filtered`)),
+      visibleDocs.length === 0
+        ? h("div", { className: "studio-empty" }, "Add PDF, DOCX, PPTX, XLSX, Markdown, TXT, or code files. Kai extracts tables, speaker notes, summaries, and topic tags automatically.")
         : h("div", { className: "studio-list" },
-            docs.map((d) =>
+            visibleDocs.map((d) =>
               h("div", { key: d.id, className: "studio-item" },
                 h("div", { className: "studio-item__body" },
                   h("strong", null, d.title),
-                  h("small", null, `${d.ext} · ${d.chunkCount} chunks · ${formatBytes(d.size)} · ${d.status === "ok" ? "Readable" : d.status === "needs_ocr" ? "Needs OCR (scanned PDF)" : d.status}`),
-                  d.status === "ok" && d.preview && h("small", { style: { opacity: 0.72 } }, d.preview.slice(0, 140))
+                  h("small", null, `${d.ext} · ${d.chunkCount} chunks · ${d.wordCount || 0} words · ${d.readingMin || 1} min read · ${formatBytes(d.size)} · ${d.status === "ok" ? "Readable" : d.status === "needs_ocr" ? "Needs OCR" : d.status}`),
+                  (d.summary || d.preview) && h("small", { style: { opacity: 0.78 } }, (d.summary || d.preview).slice(0, 180)),
+                  d.topics?.length > 0 && h("div", { className: "studio-topic-row" },
+                    d.topics.slice(0, 5).map((t) => h("span", { key: t, className: "studio-topic" }, t))
+                  )
                 ),
                 h("div", { className: "studio-item__acts" },
+                  d.hasEmbeddings && h("span", { className: "studio-badge local" }, "Neural"),
                   h("span", { className: "studio-badge " + (d.status === "ok" ? "ok" : "warn") }, d.status === "ok" ? "Indexed" : d.status),
+                  h("select", { className: "studio-col-select", "aria-label": "Notebook", value: d.collection || "General", onChange: (e) => moveDocCollection(d.id, e.target.value) },
+                    colNames.map((cn) => h("option", { key: cn, value: cn }, cn))
+                  ),
                   h("button", { type: "button", className: "studio-chip" + (selected.includes(d.id) ? " active" : ""), onClick: () => toggleDoc(d.id) }, selected.includes(d.id) ? "Selected" : "Filter"),
                   h("button", { type: "button", className: "soft", onClick: () => removeDoc(d.id) }, "Remove")
                 )
@@ -1058,6 +1293,11 @@ export function TrustCenterExtras({ ht, call, notify, config, setConfig, apps = 
           `${name}: ${info?.accel || "off"} (${info?.registered ? "active" : "conflict"})`
         )
       )
+    ),
+    shortcuts?.spotlight && !shortcuts.spotlight.registered && h("div", { className: "studio-row" },
+      h("small", { style: { color: "var(--muted)" } }, "Spotlight hotkey conflict? Switch quickly:"),
+      h("button", { type: "button", className: "soft", onClick: () => setConfig({ spotlightShortcut: "Ctrl+Alt+Space" }) }, "Use Ctrl+Alt+Space"),
+      h("button", { type: "button", className: "soft", onClick: () => setConfig({ spotlightShortcut: "Alt+K" }) }, "Use Alt+K")
     ),
     h("div", { className: "studio-row" },
       h("button", { type: "button", className: "soft", onClick: () => call("killSensors").then(() => notify("All active sensors stopped.")) }, "Stop all active sensors")
