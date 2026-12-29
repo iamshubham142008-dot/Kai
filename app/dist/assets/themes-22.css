@@ -1,0 +1,99 @@
+/* Kai 2.2 color palettes. Light mode keeps its existing surfaces. */
+.app[data-palette="Ember"] { --palette-orb-core: #fff0d9; --palette-orb-mid: #ffad63; --palette-orb-edge: #e75019; --palette-orb-glow: #ff6c26; }
+.app[data-palette="Midnight"] { --palette-orb-core: #e4f1ff; --palette-orb-mid: #759ced; --palette-orb-edge: #5154a5; --palette-orb-glow: #758ce5; }
+.app[data-palette="Aurora"] { --palette-orb-core: #e7fff2; --palette-orb-mid: #75d8bd; --palette-orb-edge: #5183b5; --palette-orb-glow: #70d7c4; }
+.app[data-palette="Frost"] { --palette-orb-core: #f6ffff; --palette-orb-mid: #a9dbe7; --palette-orb-edge: #789bc5; --palette-orb-glow: #a2dce9; }
+.app.dark[data-palette="Midnight"] { --bg: #0d1022; --bg-elevated: #141a32; --bg-sidebar: rgba(13,17,34,.91); --panel: rgba(28,35,65,.72); --panel-strong: rgba(33,41,75,.86); --panel-solid: #171e38; --stone: rgba(205,220,255,.06); --stone-hover: rgba(205,220,255,.12); --line: rgba(205,220,255,.12); --line-hi: rgba(205,220,255,.23); --ink: #f0f3ff; --ink-dim: #cdd5ee; --muted: #aab6d4; background: radial-gradient(ellipse at 50% 35%, #2a305a 0%, transparent 60%), linear-gradient(150deg, #181d3a, #0c1020); }
+.app.dark[data-palette="Aurora"] { --bg: #0b1b20; --bg-elevated: #11282c; --bg-sidebar: rgba(10,28,31,.91); --panel: rgba(25,55,57,.72); --panel-strong: rgba(30,64,63,.86); --panel-solid: #142f30; --stone: rgba(205,255,237,.06); --stone-hover: rgba(205,255,237,.12); --line: rgba(205,255,237,.12); --line-hi: rgba(205,255,237,.23); --ink: #edfff8; --ink-dim: #c6e5dc; --muted: #a1c4ba; background: radial-gradient(ellipse at 50% 35%, #1e514d 0%, transparent 60%), linear-gradient(150deg, #153337, #0a191f); }
+.app.dark[data-palette="Frost"] { --bg: #101c28; --bg-elevated: #182c3b; --bg-sidebar: rgba(15,29,41,.91); --panel: rgba(34,58,72,.72); --panel-strong: rgba(39,67,82,.86); --panel-solid: #1a3442; --stone: rgba(218,245,255,.06); --stone-hover: rgba(218,245,255,.12); --line: rgba(218,245,255,.12); --line-hi: rgba(218,245,255,.23); --ink: #f0fbff; --ink-dim: #cbe2eb; --muted: #a9c4d0; background: radial-gradient(ellipse at 50% 35%, #325366 0%, transparent 60%), linear-gradient(150deg, #203949, #101e2a); }
+.palette-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.palette-option { min-width: 0; display: flex; flex-direction: column; gap: 7px; align-items: center; padding: 10px 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--stone); font-size: 12px; color: var(--ink); }
+.palette-option[aria-pressed="true"] { border-color: var(--blue); background: var(--soft); }
+.palette-option span { width: 100%; height: 42px; border-radius: 7px; background: radial-gradient(circle at 50% 45%, #f4b395, #803b54 32%, #281020 75%); }
+.palette-option.Midnight span { background: radial-gradient(circle at 50% 45%, #acc8ff, #5867ad 32%, #11182f 75%); }
+.palette-option.Aurora span { background: radial-gradient(circle at 50% 45%, #b5f6d9, #3c9a8d 32%, #102e32 75%); }
+.palette-option.Frost span { background: radial-gradient(circle at 50% 45%, #e6fcff, #7daec3 32%, #1c3a4b 75%); }
+@media (max-width: 480px) { .palette-options { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (prefers-reduced-motion: no-preference) { .app, .app :is(.bloom-sidebar, .theme-option, .palette-option, .row) { transition: background-color .25s ease, color .25s ease, border-color .25s ease; } }
+
+.app.dark :is(.dialog,.engine) {
+  background:var(--panel-solid);
+  border-color:var(--line-hi);
+}
+
+.app.dark[data-palette]:not([data-palette="Ember"]) {
+  --blue:var(--palette-orb-mid);
+  --aqua:var(--palette-orb-glow);
+  --button:var(--palette-orb-mid);
+  --button-ink:var(--bg);
+  --tint:color-mix(in srgb,var(--blue) 20%,var(--bg));
+  --glow:color-mix(in srgb,var(--blue) 40%,transparent);
+
+  & :is(.bloom-glass,.bloom-profile,.bloom-action-card,.compose form,.bloom-voice-btn,
+        .bloom-voice-pill,.bloom-prompts button,.bloom-circle-btn,.bloom-action-chips button,.bloom-action-card__go) {
+    background:linear-gradient(145deg,var(--panel-strong),var(--bg-elevated));
+    color:var(--ink);
+    border-color:var(--line-hi);
+  }
+  & .bloom-action-card__bg {filter:grayscale(1);opacity:.27}
+  & .bloom-action-card::before {
+    background:radial-gradient(ellipse at var(--glow-x,100%) var(--glow-y,105%),var(--glow),transparent 52%),
+      linear-gradient(95deg,var(--bg),transparent);
+  }
+  & :is(.bloom-profile__avatar img,.bloom-brand img,.bloom-brand__logo,img[src$="bloom-workspace.jpg"]) {
+    filter:saturate(.65);
+  }
+  & .bloom-nav :is(button.selected,.kl-launcher,.kl-launcher:hover),
+  & .chat .user {
+    background:var(--tint);
+    color:var(--ink);
+    border-color:var(--glow);
+  }
+  & .compose form:focus-within {
+    border-color:var(--blue);
+    box-shadow:0 0 0 3px var(--tint);
+  }
+  & .chat .assistant {border-left-color:var(--blue)}
+  & :is(.send,.primary,.connections__primary,.switch.on,.bloom-voice-btn.active) {
+    background:linear-gradient(var(--palette-orb-core),var(--blue));
+    color:var(--button-ink);
+    border-color:var(--blue);
+    box-shadow:0 0 18px var(--glow);
+  }
+  & .bloom-hero-greeting em {color:var(--blue)}
+  & .bloom-wave span {
+    background:linear-gradient(var(--palette-orb-core),var(--blue));
+    box-shadow:0 0 8px var(--glow);
+  }
+  & .bloom-home:not(.is-chat,.is-browser) .center::before {
+    background:radial-gradient(ellipse 55% 22% at 8% 108%,var(--blue),transparent),
+      radial-gradient(ellipse 55% 22% at 92% 108%,var(--blue),transparent),var(--bg);
+    border-color:var(--line-hi);
+  }
+  & .bloom-home .stage::after {filter:grayscale(1)}
+  & .kai-live {
+    --kl-bg:var(--bg);
+    --kl-panel:var(--panel-solid);
+    --kl-panel-bg:linear-gradient(135deg,var(--panel-solid),var(--bg));
+    --kl-raised:var(--bg-elevated);
+    --kl-hover:var(--tint);
+    --kl-border:var(--line-hi);
+    --kl-line:var(--line);
+    --kl-ink:var(--ink);
+    --kl-muted:var(--muted);
+    --kl-accent:var(--blue);
+    --kl-primary-bg:var(--blue);
+    --kl-accent-ink:var(--bg);
+    --kl-primary-shadow:0 0 14px var(--glow);
+    --kl-preview:var(--bg);
+  }
+}
+@keyframes kai-enter {
+  from {opacity:0;translate:0 7px}
+  to {opacity:1;translate:0 0}
+}
+@media (prefers-reduced-motion:no-preference) {
+  .app:not(.still) :is(.homeSlot:not([hidden]),.kai-live:not([hidden]),.studio-page,.settings>main) {
+    animation:kai-enter .26s ease-out;
+  }
+}

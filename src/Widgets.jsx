@@ -208,6 +208,16 @@ function Appearance({ config, set }) {
           </button>
         ))}
       </div>
+      <h3>Color palette</h3>
+      <div className="palette-options" role="group" aria-label="Color palette">
+        {["Ember", "Midnight", "Aurora", "Frost"].map((label) => (
+          <button key={label} type="button" className={"palette-option " + label}
+            aria-pressed={(config.colorTheme || "Ember") === label}
+            onClick={() => set({ colorTheme: label })}>
+            <span aria-hidden="true" />{label}
+          </button>
+        ))}
+      </div>
       <div className="row">
         <span>Accent color</span>
         <div className="palettes">

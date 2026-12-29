@@ -44644,7 +44644,7 @@ function Appearance({ config, set }) {
     },
     /* @__PURE__ */ ht.createElement("span", null, /* @__PURE__ */ ht.createElement("i", null)),
     label
-  ))), /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "Accent color"), /* @__PURE__ */ ht.createElement("div", { className: "palettes" }, Object.entries({
+  ))), /* @__PURE__ */ ht.createElement("h3", null, "Color palette"), /* @__PURE__ */ ht.createElement("div", { className: "palette-options", role: "group", "aria-label": "Color palette" }, ["Ember", "Midnight", "Aurora", "Frost"].map((label) => /* @__PURE__ */ ht.createElement("button", { key: label, type: "button", className: "palette-option " + label, "aria-pressed": (config.colorTheme || "Ember") === label, onClick: () => set({ colorTheme: label }) }, /* @__PURE__ */ ht.createElement("span", { "aria-hidden": "true" }), label))), /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "Accent color"), /* @__PURE__ */ ht.createElement("div", { className: "palettes" }, Object.entries({
     Iris: "#f3b199",
     Ocean: "#48a8ed",
     Jade: "#46c59f",
@@ -46609,6 +46609,8 @@ function BloomOrb({ state, still, audioLevel = 0 }) {
     "div",
     {
       className: "bloom-orb-shell",
+      "data-audio-level": audioLevel,
+      "data-orb-still": still ? "true" : undefined,
       "data-state": state,
       title: "Drag to tilt · scroll to zoom · double-click to reset",
       onPointerDown: (ev) => {
@@ -46685,6 +46687,7 @@ function BloomOrb({ state, still, audioLevel = 0 }) {
         className: "bloom-orb-media",
         style: { transform: `perspective(760px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg) scale(${scale})` }
       },
+      /* @__PURE__ */ ht.createElement("kai-orb-visual", { "aria-hidden": "true" }),
       imgErr ? /* @__PURE__ */ ht.createElement("div", { className: "bloom-orb-fallback", "aria-hidden": "true" }) : /* @__PURE__ */ ht.createElement("img", {
         className: "bloom-orb-img",
         src: "./assets/bloom-orb.png",
@@ -49470,7 +49473,7 @@ Playing media: ${Boolean(page?.playing)}`;
                 Dt("browserEngine", ["Brave", "Edge (Bing)"], "Brave")
               ),
               at("Temperature", Dt("unit", ["°C", "°F"])),
-              /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "About Kai", /* @__PURE__ */ ht.createElement("small", null, "Desktop companion")), /* @__PURE__ */ ht.createElement("small", null, "Version " + (n.version || "2.1.0"))),
+              /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "About Kai", /* @__PURE__ */ ht.createElement("small", null, "Desktop companion")), /* @__PURE__ */ ht.createElement("small", null, "Version " + (n.version || "2.2.0"))),
               /* @__PURE__ */ ht.createElement(UpdaterSection, { ht, call: vt, notify: tt }),
               L.jsxs("div", {
                 className: "actions",
@@ -51046,6 +51049,7 @@ Playing media: ${Boolean(page?.playing)}`;
   return L.jsxs("div", {
     className: "app " + (m ? "compact " : "") + (i.theme === "Light" || i.theme === "System" && !systemDark ? "light" : "dark") + (i.still ? " still" : ""),
     "data-accent": i.accent || "Iris",
+    "data-palette": i.colorTheme || "Ember",
     "data-size": i.fontSize || "Standard",
     onDrop: (I) => {
       I.preventDefault();

@@ -149,10 +149,6 @@ export function installLivePlanner(bridge, services, localModel) {
   });
 
   window.kaiLiveRun = async (goal, progress = () => {}, onReview = () => {}) => {
-    const review = (message) => {
-      onReview(message);
-      return message;
-    };
     if (current) throw Error("A Live goal is already running.");
     goal = String(goal || "").trim();
     if (!goal || goal.length > 800) throw Error("Enter a goal of up to 800 characters.");
@@ -179,10 +175,34 @@ export function installLivePlanner(bridge, services, localModel) {
     };
     const inspectOnly = /\b(?:read[ -]only|no actions? (?:needed|required)|do not (?:click|type|act|change)|just (?:read|describe|inspect))\b/i.test(goal);
     const history = [];
+    const report = (phase, text, step = history.length) => {
+      if (current !== run || !options.showNotch) return;
+      v2Call("liveNotch", {
+        phase, text, meta: { step: Math.min(step, 8), total: 8 },
+      });
+    };
+    const review = (message) => {
+      check();
+      report("paused", message);
+      onReview(message);
+      return message;
+    };
+    const showOutcome = (result) => {
+      check();
+      const status = actionOutcome(result);
+      const message = status === "verified" ? "Action verified" :
+        status === "observed_change" ? "Window changed" : "Review the window";
+      progress(message, result.observation, undefined, status);
+    };
+    const complete = (message, step) => {
+      check();
+      report("done", message, step);
+      return message;
+    };
 
     try {
       progress("Reading the selected window…");
-      v2Call("liveNotch", { show: options.showNotch, phase: "reading", text: goal });
+      report("reading", goal);
       let view = await bridge.call("liveObserve");
       check();
 
@@ -190,17 +210,18 @@ export function installLivePlanner(bridge, services, localModel) {
       if (hasV2() && !inspectOnly) {
         const localCmd = routeLocalLiveCommand(goal, view);
         if (localCmd?.kind === "action") {
-          v2Call("liveNotch", { phase: "acting", text: localCmd.summary });
+          report("acting", localCmd.summary, 1);
+          progress(localCmd.summary, view, localCmd.action);
           const res = await bridge.call("liveAct", { action: localCmd.action, runId: run.id, planRevision: rev, seq: 1 });
           v2Call("liveTraceRecord", { kind: "local", summary: localCmd.summary, toolMs: 0, outcome: actionOutcome(res) });
-          check();
+          showOutcome(res);
           if (actionOutcome(res) === "unverified") return review(verificationMessage(res));
-          return actionOutcome(res) === "verified" ? localCmd.summary : review("Window changed. Check the result.");
+          return actionOutcome(res) === "verified" ? complete(localCmd.summary, 1) : review("Window changed. Check the result.");
         }
         if (localCmd?.kind === "annotate") {
           await v2Call("liveAnnotate", { id: localCmd.control.id, label: localCmd.control.name || localCmd.control.role });
           v2Call("liveTraceRecord", { kind: "annotate", summary: localCmd.summary, toolMs: 0, outcome: "shown" });
-          return localCmd.summary;
+          return complete(localCmd.summary, 1);
         }
       }
 
@@ -217,8 +238,11 @@ export function installLivePlanner(bridge, services, localModel) {
         if (r?.ok && r.raw) {
           const parsedRil = parseReflexRil(r.raw);
           if (parsedRil.kind === "actions" && parsedRil.actions.length) {
+            if (parsedRil.actions.length > 8) return review("Review the proposed actions before continuing.");
             for (const entry of parsedRil.actions) {
               check();
+              report("acting", entry.action.op, entry.seq);
+              progress("Review " + entry.action.op, view, entry.action);
               const res = await bridge.call("liveAct", { action: entry.action, runId: run.id, planRevision: rev, seq: entry.seq });
               v2Call("liveTraceRecord", {
                 kind: "reflex",
@@ -226,14 +250,14 @@ export function installLivePlanner(bridge, services, localModel) {
                 modelMs: r.elapsedMs,
                 outcome: actionOutcome(res),
               });
-              check();
+              showOutcome(res);
               if (actionOutcome(res) === "unverified") return review(verificationMessage(res));
               view = res.observation || view;
               if (actionOutcome(res) === "observed_change") return review("Window changed. Check the result.");
             }
-            return parsedRil.doneSummary || "Completed via local reflex.";
+            return complete(parsedRil.doneSummary || "Completed via local reflex.", parsedRil.actions.length);
           }
-          if (parsedRil.kind === "done") return parsedRil.summary;
+          if (parsedRil.kind === "done") return complete(parsedRil.summary);
         }
       }
 
@@ -245,7 +269,7 @@ export function installLivePlanner(bridge, services, localModel) {
         rollingSummary = compacted.summary;
 
         progress(step ? "Checking the result…" : "Finding the first action…", view);
-        v2Call("liveNotch", { phase: "thinking", text: step ? `Step ${step + 1} · Planning…` : goal });
+        report("thinking", step ? "Checking the result…" : goal);
 
         run.request = crypto.randomUUID();
         const speculator = new ThoughtSpeculator({ allowReversibleNav: options.speculativeNav });
@@ -302,7 +326,7 @@ export function installLivePlanner(bridge, services, localModel) {
         const extracted = extractActionsFromResponse(response, options.compactRil);
         if (extracted.kind === "escalate") {
           v2Call("liveTraceRecord", { kind: "escalate", summary: extracted.reason || "Escalated to planner", modelMs, thinkingMs });
-          return extracted.reason ? `Needs visual/deep planning: ${extracted.reason}` : "Review the selected window and retry.";
+          return review(extracted.reason || "Review the selected window and retry.");
         }
         const batch = extracted.kind === "batch" ? extracted.actions : [extracted.action];
         const first = batch[0];
@@ -312,13 +336,12 @@ export function installLivePlanner(bridge, services, localModel) {
         }
         if (first?.op === "handoff") {
           const next = typeof first.context === "string" ? first.context.trim() : "";
-          if (!next || next.length > 800) return "Review the current window and enter the next instruction.";
+          if (!next || next.length > 800) return review("Review the current window and enter the next instruction.");
           handoff = next;
-          v2Call("liveNotch", { phase: "paused", text: "Switch window requested" });
+          report("paused", "Switch window requested");
           return String(first.summary || "Select the next window and review the proposed goal.").slice(0, 300);
         }
         if (first?.op === "done" || first?.op === "ask") {
-          v2Call("liveNotch", { phase: first.op === "done" ? "done" : "paused", text: first.summary || "Done" });
           v2Call("liveTraceRecord", {
             kind: first.op,
             summary: String(first.summary || "Completed"),
@@ -328,7 +351,7 @@ export function installLivePlanner(bridge, services, localModel) {
             changedTiles: view.cvDelta?.changedTiles,
           });
           const summary = String(first.summary || "Review the selected window.").slice(0, 500);
-          return first.op === "ask" ? review(summary) : summary;
+          return first.op === "ask" ? review(summary) : complete(summary);
         }
         if (step === 8) return review("Eight actions reached. Review the window before continuing.");
 
@@ -343,7 +366,7 @@ export function installLivePlanner(bridge, services, localModel) {
           // Local semantic waits (0 LLM turns).
           if (["wait_for", "wait_gone", "watch_id"].includes(action.op)) {
             progress(`Waiting for ${action.pattern || action.id}…`, view);
-            v2Call("liveNotch", { phase: "watching", text: `Waiting: ${action.pattern || action.id}` });
+            report("watching", "Waiting for " + (action.pattern || action.id), history.length + 1);
             const wRes = await v2Call("liveWait", {
               op: action.op,
               pattern: action.pattern,
@@ -368,7 +391,7 @@ export function installLivePlanner(bridge, services, localModel) {
           const target = action.id && (view.controls || []).find((control) => control.id === action.id);
           const label = target?.name || action.key || action.direction || "";
           progress("Review action " + (history.length + 1) + " of 8 · " + action.op + " " + label, view, action);
-          v2Call("liveNotch", { phase: "acting", text: `${action.op} ${label}`.trim() });
+          report("acting", `${action.op} ${label}`.trim(), history.length + 1);
           check();
 
           const toolStart = Date.now();
@@ -388,7 +411,7 @@ export function installLivePlanner(bridge, services, localModel) {
             break;
           }
           const toolMs = Date.now() - toolStart;
-          check();
+          showOutcome(result);
 
           v2Call("liveTraceRecord", {
             kind: "action",
@@ -407,7 +430,6 @@ export function installLivePlanner(bridge, services, localModel) {
           if (actionOutcome(result) === "unverified") {
             progress("Review the window.", result.observation);
             const note = verificationMessage(result);
-            v2Call("liveNotch", { phase: "verifying", text: note });
             return review(note);
           }
           history.push({ op: action.op, target: String(action.id ?? action.key ?? "").slice(0, 32) });
@@ -416,9 +438,14 @@ export function installLivePlanner(bridge, services, localModel) {
           if (actionOutcome(result) === "observed_change") break;
         }
       }
+    } catch (error) {
+      report("error", "Review the task in Kai Live");
+      throw error;
     } finally {
-      activeStreamHook = null;
-      if (current === run) current = undefined;
+      if (current === run) {
+        activeStreamHook = null;
+        current = undefined;
+      }
     }
   };
 

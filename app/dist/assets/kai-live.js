@@ -42,6 +42,7 @@
   let handoffPending = false;
   let connectedGeneration = 0, runGeneration = 0, manualGeneration = 0, pickerGeneration = 0, voiceGeneration = 0;
   let observing, controlsSignature, lastActivity, contextSnapshot, voiceActive = false;
+  let timelineStarted = 0, timelineEnded = 0, timelineCurrent = null;
 
   const el = (id) => panel.querySelector("#kl-" + id);
   const errorText = (error) =>
@@ -109,6 +110,58 @@
     el("activity-empty").hidden = true;
   }
 
+  function elapsed(start, end = Date.now()) {
+    const seconds = Math.max(0, Math.floor((end - start) / 1000));
+    return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+  }
+
+  function tickTimeline() {
+    if (!timelineStarted || !panel) return;
+    el("timeline-elapsed").textContent = elapsed(timelineStarted, timelineEnded || Date.now());
+    if (timelineCurrent) timelineCurrent.time.textContent = elapsed(timelineCurrent.started);
+  }
+
+  function finishTimeline(state) {
+    if (!timelineCurrent) return;
+    timelineCurrent.row.dataset.state = state.toLowerCase().replace(/ /g, "-");
+    timelineCurrent.status.textContent = state;
+    timelineCurrent.time.textContent = elapsed(timelineCurrent.started);
+    timelineCurrent = null;
+  }
+
+  function addTimeline(label) {
+    finishTimeline("Finished");
+    if (!timelineStarted) timelineStarted = Date.now();
+    const row = document.createElement("li");
+    row.dataset.state = "waiting";
+    const content = document.createElement("div");
+    const title = document.createElement("strong");
+    title.textContent = label;
+    const status = document.createElement("span");
+    status.className = "kl-timeline-status";
+    status.textContent = "Awaiting action";
+    const time = document.createElement("time");
+    time.textContent = "0:00";
+    time.setAttribute("aria-label", "Step elapsed time");
+    content.append(title, status);
+    row.append(content, time);
+    const list = el("timeline-list");
+    list.append(row);
+    while (list.children.length > 24) list.firstElementChild.remove();
+    list.scrollTop = list.scrollHeight;
+    el("timeline-empty").hidden = true;
+    timelineCurrent = { row, status, time, started: Date.now() };
+    tickTimeline();
+  }
+
+  function resetTimeline() {
+    timelineStarted = timelineEnded = 0;
+    timelineCurrent = null;
+    el("timeline-list").replaceChildren();
+    el("timeline-empty").hidden = false;
+    el("timeline-elapsed").textContent = "0:00";
+  }
+
   const fraction = (value) => Number.isFinite(value) && value >= 0 && value <= 1;
 
   function renderTarget(action) {
@@ -127,6 +180,10 @@
     const label = control?.name || control?.role;
     const description = {
       click: "Click in the preview",
+      dblclick: "Double-click in the preview",
+      rclick: "Right-click in the preview",
+      select: label ? "Select " + label : "Select item",
+      toggle: label ? "Toggle " + label : "Toggle control",
       invoke: label ? "Activate " + label : "Activate control",
       setValue: label ? "Set value for " + label : "Set control value",
       type: label ? "Type into " + label : "Type in the window",
@@ -134,7 +191,7 @@
       scroll: "Scroll " + (action.direction || "") + (label ? " in " + label : ""),
     }[action.op] || "Review proposed action";
     el("target-label").textContent = description.trim();
-    const point = action.op === "click" ? action : control;
+    const point = ["click", "dblclick", "rclick"].includes(action.op) ? action : control;
     target.hidden = !observation?.image || !fraction(point?.x) || !fraction(point?.y);
     if (!target.hidden) {
       target.style.left = (point.x * 100) + "%";
@@ -146,7 +203,10 @@
     if (view) renderObservation(view);
     el("progress").textContent = typeof text === "string" ? text : String(text?.message || "");
     renderTarget(action);
-    if (action) activity(el("target-label").textContent, "action");
+    if (action) {
+      activity(el("target-label").textContent, "action");
+      addTimeline(el("target-label").textContent);
+    }
   }
 
   function actionButton(text, label, action) {
@@ -313,6 +373,7 @@
     observation = undefined;
     if (wasGoal) task = "paused";
     pausing = !fromBridge;
+    finishTimeline("Paused");
     step("Paused");
     message(text || (wasGoal ? "Goal paused. You can edit your instruction before resuming." : "Manual action paused."));
     activity(wasGoal ? "Goal paused" : "Manual action paused");
@@ -361,6 +422,7 @@
     try {
       const result = check(await call(operation === "switch" ? "liveSwitch" : "liveStart", { id }));
       if (token !== connectedGeneration) return;
+      if (operation === "start") resetTimeline();
       activeWindow = { id, title: result?.title || title };
       switching = false;
       handoffPending = false;
@@ -388,6 +450,9 @@
     ++runGeneration;
     ++manualGeneration;
     ++pickerGeneration;
+    finishTimeline("Stopped");
+    if (timelineStarted) timelineEnded = Date.now();
+    tickTimeline();
     activeWindow = undefined;
     observing = undefined;
     task = "idle";
@@ -442,11 +507,13 @@
         : status === "observed_change" ? "Action completed. Window changed; the result was not verified."
         : status === "unverified" ? "Action completed, but the result could not be verified."
         : result?.changed ? "Action completed. Window changed." : "Action completed. No visible change.";
+      finishTimeline(status === "verified" ? "Verified" : "Review result");
       activity(resultText, status === "verified" ? "success" : "");
       step(task === "paused" ? "Paused" : "Ready for an instruction");
       message(resultText, status === "verified" ? "success" : "");
     } catch (error) {
       if (token === manualGeneration) {
+        finishTimeline("Needs review");
         step(task === "paused" ? "Paused" : "Review the window");
         message(errorText(error), "error");
       }
@@ -476,12 +543,22 @@
       await observing;
       if (token !== runGeneration) return;
       let needsReview = false;
-      const result = await window.kaiLiveRun(goal, (progress, view, action) => {
-        if (token === runGeneration) step(progress, action, view);
+      const result = await window.kaiLiveRun(goal, (progress, view, action, outcome) => {
+        if (token === runGeneration) {
+          if (outcome) {
+            finishTimeline(outcome === "verified" ? "Verified" :
+              outcome === "observed_change" ? "Window changed" : "Needs review");
+          } else if (!action && timelineCurrent) {
+            if (/review the window|target changed/i.test(String(progress))) finishTimeline("Needs review");
+            else if (/checking the result/i.test(String(progress))) finishTimeline("Finished");
+          }
+          step(progress, action, view);
+        }
       }, () => { needsReview = true; });
       if (token !== runGeneration) return;
       const final = String(result || "Goal finished.");
       const handoff = window.kaiLiveTakeHandoff?.();
+      finishTimeline(handoff || needsReview ? "Needs review" : "Finished");
       step(final);
       if (handoff) {
         task = "paused";
@@ -499,6 +576,7 @@
       }
     } catch (error) {
       if (token === runGeneration) {
+        finishTimeline("Needs review");
         step("Review the window");
         message(errorText(error), "error");
         activity(errorText(error), "error");
@@ -743,6 +821,8 @@
       '<section class="kl-card kl-step"><div class="kl-card-head"><h2>' + icon("target") + ' Current step</h2></div>' +
       '<div class="kl-card-body"><p id="kl-progress" role="status">Waiting for a window</p>' +
       '<p id="kl-target-label" class="kl-target-label" hidden></p></div></section>' +
+      '<section class="kl-card kl-timeline"><div class="kl-card-head"><h2>' + icon("history") + ' Step timeline</h2><span class="kl-muted">Timeline elapsed <time id="kl-timeline-elapsed">0:00</time></span></div>' +
+      '<div class="kl-card-body"><ol id="kl-timeline-list" aria-label="Action steps"></ol><p id="kl-timeline-empty" class="kl-muted">Actions will appear here as they run.</p></div></section>' +
       '<section class="kl-card kl-activity"><div class="kl-card-head"><h2>' + icon("history") + ' Activity</h2><span id="kl-cv-badge" class="kl-muted"></span></div>' +
       '<div class="kl-card-body"><ol id="kl-activity-list"></ol><p id="kl-activity-empty" class="kl-muted">Session activity appears here.</p>' +
       '<div class="kl-trace-actions"><button id="kl-export-md" type="button">Export .md</button><button id="kl-export-json" type="button">Export .json</button></div></div></section>' +
@@ -808,6 +888,7 @@
     clearPreview();
     update();
     setInterval(observe, 1800);
+    setInterval(tickTimeline, 1000);
   }
 
   function install() {

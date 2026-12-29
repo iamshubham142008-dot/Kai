@@ -522,3 +522,16 @@
   .kai-live *, .kai-live *::before, .kai-live *::after { animation: none !important; transition: none !important; }
   .kai-live button:hover:not(:disabled) { transform: none; }
 }
+
+/* Compact, live action history */
+.kl-timeline ol { list-style: none; max-height: 190px; overflow: auto; padding: 0; }
+.kl-timeline li { display: flex; align-items: start; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--kl-line); }
+.kl-timeline li:first-child { padding-top: 0; }
+.kl-timeline li:last-child { border: 0; padding-bottom: 0; }
+.kl-timeline li > div { flex: 1; min-width: 0; }
+.kl-timeline li strong { display: block; font-size: 12px; font-weight: 650; overflow-wrap: anywhere; }
+.kl-timeline-status { display: block; margin-top: 2px; color: var(--kl-muted); font-size: 11px; }
+.kl-timeline li[data-state="waiting"] .kl-timeline-status { color: var(--kl-accent); }
+.kl-timeline li[data-state="verified"] .kl-timeline-status { color: var(--kl-good); }
+.kl-timeline li:is([data-state="paused"], [data-state="needs-review"], [data-state="review-result"], [data-state="stopped"]) .kl-timeline-status { color: var(--kl-warn); }
+.kl-timeline time { color: var(--kl-muted); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }

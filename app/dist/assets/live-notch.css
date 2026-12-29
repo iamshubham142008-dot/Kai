@@ -1,95 +1,139 @@
-* { box-sizing: border-box; margin: 0; padding: 0; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
 html, body {
   width: 100%;
   height: 100%;
+  margin: 0;
   overflow: hidden;
   background: transparent;
-  font-family: "DM Sans", "Segoe UI", system-ui, sans-serif;
+  color-scheme: dark;
+  font-family: "Segoe UI", system-ui, sans-serif;
   user-select: none;
 }
+
+body { padding: 3px 7px 9px; }
+
 .notch {
-  width: 100%;
-  height: 52px;
+  --accent: #ffad78;
+  position: relative;
+  isolation: isolate;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 0 12px 0 14px;
-  border-radius: 999px;
-  background: rgba(24, 17, 29, 0.92);
-  border: 1px solid rgba(226, 198, 232, 0.28);
-  box-shadow: 0 14px 32px rgba(6, 2, 12, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  color: #f6edf8;
-  backdrop-filter: blur(18px);
+  width: 100%;
+  height: 100%;
+  min-height: 48px;
+  padding: 0 10px 1px 12px;
+  overflow: hidden;
+  border: 1px solid #7d4833;
+  border-radius: 19px;
+  background: radial-gradient(ellipse at 10% 5%, #59321c 0%, transparent 46%), linear-gradient(140deg, #261a16, #120d0c 78%);
+  box-shadow: 0 5px 11px #080503a8, inset 0 1px 0 #ffd2a424;
+  color: #fff5ed;
 }
-.dot {
+
+.notch[data-phase="listening"] { --accent: #ffcfa0; }
+.notch[data-phase="acting"] { --accent: #ff9559; }
+.notch[data-phase="paused"] { --accent: #ffd093; }
+.notch[data-phase="done"] { --accent: #c6dfa6; }
+.notch[data-phase="error"] { --accent: #ffaaa0; }
+
+.ember {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 31px;
+  height: 31px;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, #362018);
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 58%, color-mix(in srgb, var(--accent) 34%, #281a15), #211410 72%);
+  box-shadow: inset 0 1px 2px #ffcf931f, 0 0 10px #ff83442e;
+}
+
+.ember::before {
+  position: absolute;
+  inset: 4px;
+  border: 1px solid var(--accent);
+  border-top-color: transparent;
+  border-radius: 50%;
+  opacity: .58;
+  content: "";
+}
+
+.ember-core {
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  flex-shrink: 0;
-  background: #a475a4;
-  box-shadow: 0 0 10px #a475a4;
+  background: radial-gradient(circle at 36% 32%, #fff6e1, var(--accent) 58%, #ae4320 100%);
+  box-shadow: 0 0 9px var(--accent);
 }
-.notch[data-phase="thinking"] .dot { background: #c59de8; box-shadow: 0 0 12px #c59de8; }
-.notch[data-phase="acting"] .dot { background: #f2bfa8; box-shadow: 0 0 12px #f2bfa8; }
-.notch[data-phase="reading"] .dot,
-.notch[data-phase="watching"] .dot { background: #8ed4d0; box-shadow: 0 0 12px #8ed4d0; }
-.notch[data-phase="verifying"] .dot { background: #8ee0b2; box-shadow: 0 0 12px #8ee0b2; }
-.notch[data-phase="listening"] .dot { background: #f59bb8; box-shadow: 0 0 12px #f59bb8; }
-.notch[data-phase="paused"] .dot { background: #e6c680; box-shadow: 0 0 10px #e6c680; }
-.copy {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-.top {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.phase {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #e4c6ea;
-}
-.meta {
-  font-size: 10px;
-  color: #ae9bb3;
-  white-space: nowrap;
-}
-.text {
-  font-size: 12.5px;
-  font-weight: 500;
-  color: #fbf5fc;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.actions {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  flex-shrink: 0;
-}
+
+.notch[data-active="true"] .ember::before { animation: ember-orbit 2.8s linear infinite; }
+@keyframes ember-orbit { to { transform: rotate(1turn); } }
+
+.copy { display: grid; flex: 1; min-width: 0; gap: 3px; }
+.top { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.phase { flex: none; color: var(--accent); font-size: 11px; font-weight: 700; line-height: 1.15; }
+.meta, .text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meta { color: #cbb7a9; font-size: 10.5px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.meta::before { display: inline-block; margin-right: 6px; color: #c08d70; content: "·"; }
+.text { color: #fff5ed; font-size: 13px; font-weight: 500; line-height: 1.25; }
+.text[data-control-error] { color: #ffb3a7; }
+
+.actions { display: flex; align-items: center; gap: 5px; flex: none; }
 .actions button {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  border: 1px solid rgba(233, 215, 237, 0.22);
-  background: rgba(66, 50, 74, 0.72);
-  color: #f6edf8;
-  font-size: 11px;
-  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 31px;
+  padding: 0 8px;
+  border: 1px solid #624336;
+  border-radius: 9px;
+  background: #30221d;
+  color: #fff0e7;
+  font: 600 11.5px/1 "Segoe UI", system-ui, sans-serif;
   cursor: pointer;
-  display: grid;
-  place-items: center;
+  transition: background 120ms, border-color 120ms;
 }
-.actions button:hover { background: rgba(143, 93, 151, 0.5); }
-.actions button.stop {
-  background: rgba(164, 58, 86, 0.5);
-  border-color: rgba(244, 152, 174, 0.4);
+
+.actions button:hover { border-color: #a8694d; background: #493024; }
+.actions button:focus-visible { outline: 2px solid #ffd0a8; outline-offset: 2px; }
+.actions button:disabled { cursor: wait; opacity: .65; }
+.actions svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; }
+.actions .stop { border-color: #eea07b63; background: #663226; color: #fff1e6; }
+.actions .stop:hover { border-color: #f6a682; background: #873b2a; }
+.actions .stop svg { fill: currentColor; stroke: none; }
+.actions .hide { width: 25px; padding: 0; border-color: transparent; background: transparent; color: #d0ae9b; }
+
+.progress {
+  position: absolute;
+  inset: auto 17px 0;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: #67443180;
+  pointer-events: none;
 }
-.actions button.stop:hover { background: rgba(190, 62, 96, 0.78); }
+
+.progress span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, #ed7139, var(--accent));
+}
+
+.progress[data-mode="indeterminate"] span { width: 28%; animation: ember-progress 2.2s ease-in-out infinite; }
+@keyframes ember-progress { from { transform: translateX(-100%); } to { transform: translateX(365%); } }
+
+@media (max-width: 340px) {
+  .actions button { padding: 0 6px; }
+  .actions button span { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before { animation: none !important; transition: none !important; }
+  .progress[data-mode="indeterminate"] span { transform: none; }
+}

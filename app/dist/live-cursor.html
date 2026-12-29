@@ -11,10 +11,16 @@
     <script type="module" src="./assets/live-cursor.js"></script>
   </head>
   <body>
-    <div id="box" class="box" hidden><span id="box-label" class="box-label"></span></div>
-    <div id="cursor" class="cursor" hidden>
-      <div class="reticle"></div>
+    <div id="box" class="box" aria-hidden="true" hidden>
+      <div class="highlight"><i></i><i></i><i></i><i></i></div>
+      <span id="box-label" class="label"></span>
+    </div>
+    <div id="cursor" class="cursor" aria-hidden="true" hidden>
       <div id="ripple" class="ripple"></div>
+      <svg class="pointer" viewBox="0 0 25 29">
+        <path d="M1.2 1.2 22.9 14.1l-9.4 1.8-3.8 9.6Z"/>
+        <path class="pointer-hatch" d="m3.4 3.8 9.2 10.7-2.8 7.2Z"/>
+      </svg>
       <span id="label" class="label" hidden></span>
     </div>
   </body>

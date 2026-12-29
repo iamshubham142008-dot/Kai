@@ -5,22 +5,26 @@ const path = require("node:path");
 function createLiveCursor({ BrowserWindow, screen, root }) {
   let win = null;
   let clearTimer = null;
+  let pending = null;
+  let ready = false;
 
-  function displayBoundsFor(x, y) {
-    const display = Number.isFinite(x) && Number.isFinite(y)
-      ? screen.getDisplayNearestPoint({ x: Math.round(x), y: Math.round(y) })
-      : screen.getPrimaryDisplay();
-    return display.bounds;
+  function render() {
+    if (!ready || !pending || !win || win.isDestroyed()) return;
+    const { autoHideMs, ...frame } = pending;
+    pending = null;
+    win.webContents.send("update", frame);
+    if (!win.isVisible()) {
+      if (typeof win.showInactive === "function") win.showInactive();
+      else win.show();
+    }
+    if (autoHideMs > 0) {
+      clearTimer = setTimeout(hide, autoHideMs);
+      clearTimer.unref?.();
+    }
   }
 
   function ensure(bounds) {
-    if (win && !win.isDestroyed()) {
-      const cur = win.getBounds();
-      if (cur.x !== bounds.x || cur.y !== bounds.y || cur.width !== bounds.width || cur.height !== bounds.height) {
-        win.setBounds(bounds);
-      }
-      return win;
-    }
+    if (win && !win.isDestroyed()) return win;
     win = new BrowserWindow({
       ...bounds,
       frame: false,
@@ -47,41 +51,51 @@ function createLiveCursor({ BrowserWindow, screen, root }) {
     win.webContents.on("will-navigate", (e) => e.preventDefault());
     win.on("closed", () => {
       clearTimeout(clearTimer);
+      pending = null;
+      ready = false;
       win = null;
+    });
+    win.webContents.once("did-finish-load", () => {
+      ready = true;
+      render();
     });
     win.loadFile(path.join(root, "dist", "live-cursor.html"));
     return win;
   }
 
   function send(payload) {
-    const bounds = displayBoundsFor(payload.x, payload.y);
+    // The Windows control helper reports physical pixels. Electron uses device-independent pixels.
+    const point = { x: Math.round(payload.x), y: Math.round(payload.y) };
+    const dip = screen.screenToDipPoint?.(point);
+    const display = screen.getDisplayNearestPoint(dip || point);
+    const { bounds } = display;
+    const scale = dip ? display.scaleFactor || 1 : 1;
+    const x = (dip || point).x - bounds.x;
+    const y = (dip || point).y - bounds.y;
     const w = ensure(bounds);
-    const local = {
+    const current = w.getBounds();
+    const changed = current.x !== bounds.x || current.y !== bounds.y
+      || current.width !== bounds.width || current.height !== bounds.height;
+    if (changed) {
+      w.hide();
+      w.setBounds(bounds);
+    }
+    pending = {
       ...payload,
-      x: Number.isFinite(payload.x) ? payload.x - bounds.x : undefined,
-      y: Number.isFinite(payload.y) ? payload.y - bounds.y : undefined,
+      x,
+      y,
+      instant: Boolean(payload.instant || changed),
       box: payload.box
         ? {
-            left: payload.box.left - bounds.x,
-            top: payload.box.top - bounds.y,
-            width: payload.box.width,
-            height: payload.box.height,
+            left: x - payload.box.width / scale / 2,
+            top: y - payload.box.height / scale / 2,
+            width: payload.box.width / scale,
+            height: payload.box.height / scale,
           }
         : undefined,
     };
-    const emit = () => {
-      if (win && !win.isDestroyed()) {
-        win.showInactive?.() || win.show();
-        win.webContents.send("update", local);
-      }
-    };
-    if (w.webContents.isLoading()) w.webContents.once("did-finish-load", emit);
-    else emit();
     clearTimeout(clearTimer);
-    if (payload.autoHideMs > 0) {
-      clearTimer = setTimeout(() => hide(), payload.autoHideMs);
-      clearTimer.unref?.();
-    }
+    render();
   }
 
   function moveTo({ x, y, label = "", click = false, instant = false } = {}) {
@@ -91,11 +105,12 @@ function createLiveCursor({ BrowserWindow, screen, root }) {
   }
 
   function annotate({ box, label = "", durationMs = 3500 } = {}) {
-    if (!box || !Number.isFinite(box.left) || !Number.isFinite(box.top)) return false;
+    if (!box || ![box.left, box.top, box.width, box.height].every(Number.isFinite)
+      || box.width <= 0 || box.height <= 0) return false;
     send({
       event: "cursorAnnotate",
-      x: box.left + (box.width || 0) / 2,
-      y: box.top + (box.height || 0) / 2,
+      x: box.left + box.width / 2,
+      y: box.top + box.height / 2,
       box,
       label,
       autoHideMs: durationMs,
@@ -105,16 +120,16 @@ function createLiveCursor({ BrowserWindow, screen, root }) {
 
   function hide() {
     clearTimeout(clearTimer);
+    pending = null;
     if (win && !win.isDestroyed()) {
-      win.webContents.send("update", { event: "cursorClear" });
+      if (ready) win.webContents.send("update", { event: "cursorClear" });
       win.hide();
     }
   }
 
   function destroy() {
-    clearTimeout(clearTimer);
+    hide();
     if (win && !win.isDestroyed()) win.close();
-    win = null;
   }
 
   return { moveTo, annotate, hide, destroy };

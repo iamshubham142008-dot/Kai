@@ -12,6 +12,7 @@ function setup(t, respond, changed = true, act) {
       calls.push({ op, args, id });
       if (op === "liveObserve") return { image: "before", controls: [] };
       if (op === "livePause") return { active: true };
+      if (op === "liveNotch" || op === "liveTraceRecord") return { ok: true };
       if (op === "liveAct" && act) return act(args.action);
       if (op === "liveAct") return { changed, observation: { image: "after", controls: [] } };
       if (op === "chat") return respond(args);
@@ -122,4 +123,23 @@ test("A pending wait blocks the following action if the condition was not confir
   const { calls } = setup(t, () => '{"steps":[{"op":"wait_for","pattern":"Ready"},{"op":"key","key":"Enter"}]}');
   assert.match(await window.kaiLiveRun("Wait for Ready"), /not confirmed/);
   assert.equal(calls.filter(c => c.op === "liveAct").length, 0);
+});
+
+test("Live progress distinguishes a verified step from a visual change and finishes the notch", async t => {
+  const { calls } = setup(t, ({ image }) => image === "before"
+    ? '{"op":"setValue","id":"field","text":"test"}'
+    : '{"op":"done","summary":"Updated"}', true, () => ({
+      changed: true, observation: { image: "after", controls: [] },
+      outcome: { status: "verified", evidence: "control_state" }
+    }));
+  window.kaiLiveV2 = true;
+  const outcomes = [];
+  await window.kaiLiveRun("Fill the field", (_, view, action, outcome) => {
+    if (outcome) outcomes.push(outcome);
+  });
+  assert.deepEqual(outcomes, ["verified"]);
+  const states = calls.filter(c => c.op === "liveNotch").map(c => c.args);
+  assert.equal(states.find(s => s.phase === "acting").meta.step, 1);
+  assert.equal(states.at(-1).phase, "done");
+  assert.equal(states.at(-1).meta.step, 1);
 });

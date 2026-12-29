@@ -2,6 +2,12 @@
 
 All notable changes to **Kai for Windows** are documented in this file.
 
+## [2.2.0]
+
+- Choose Ember, Midnight, Aurora or Frost in Appearance. The animated orb responds to voice input and playback, with reduced-motion support.
+- Follow each Kai Live action in a timeline with elapsed time, verification and review states.
+- Pause a running plan from the floating notch. The cursor highlights the selected target without intercepting clicks.
+
 ## [2.1.0]
 
 - Animated Ember workspace with a glowing core and reactive voice waveforms.

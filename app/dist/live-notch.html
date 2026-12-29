@@ -11,20 +11,26 @@
     <script type="module" src="./assets/live-notch.js"></script>
   </head>
   <body>
-    <div id="notch" class="notch" data-phase="ready" role="status" aria-live="polite">
-      <span id="dot" class="dot"></span>
-      <div class="copy">
-        <div class="top">
-          <span id="phase" class="phase">Ready</span>
-          <span id="meta" class="meta"></span>
-        </div>
+    <div id="notch" class="notch" data-phase="ready">
+      <span class="ember" aria-hidden="true"><span class="ember-core"></span></span>
+      <div class="copy" role="status" aria-atomic="true">
+        <div class="top"><span id="phase" class="phase">Ready</span><span id="meta" class="meta" hidden></span></div>
         <div id="text" class="text">Kai Live active</div>
       </div>
-      <div class="actions">
-        <button id="pause" type="button" title="Pause (Ctrl+Alt+P)" aria-label="Pause">II</button>
-        <button id="stop" type="button" class="stop" title="Take over (Esc)" aria-label="Stop">■</button>
-        <button id="hide" type="button" title="Hide notch" aria-label="Hide notch">×</button>
+      <div class="actions" role="group" aria-label="Kai Live controls">
+        <button id="pause" type="button" title="Pause (Ctrl+Alt+P)" aria-label="Pause Kai Live" aria-keyshortcuts="Control+Alt+P">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5v9m5-9v9"/></svg>
+          <span>Pause</span>
+        </button>
+        <button id="stop" type="button" class="stop" title="Stop and take over (Esc)" aria-label="Stop Kai Live" aria-keyshortcuts="Escape">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1"/></svg>
+          <span>Stop</span>
+        </button>
+        <button id="hide" type="button" class="hide" title="Hide notch" aria-label="Hide notch">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m5 5 6 6m0-6-6 6"/></svg>
+        </button>
       </div>
+      <div id="progress" class="progress" aria-hidden="true" hidden><span></span></div>
     </div>
   </body>
 </html>

@@ -176,12 +176,16 @@ const live = require("./live-session.cjs").createLiveSession({
     logAccess({ category: "screen", target: "Kai Live", detail: "Stopped window control", local: true });
   },
 });
-async function routeLive(op, args) {
+async function routeLive(op, args, senderRole) {
   if (op === "liveStop") {
     live.stop();
     return true;
   }
-  if (op === "livePause") return live.pause();
+  if (op === "livePause") {
+    const state = live.pause();
+    if (senderRole === "notch" && state.active) post({ event: "livePaused" });
+    return state;
+  }
   if (op === "liveStatus") return { active: live.active(), options: live.getOptions() };
   if (op === "liveGetOptions") return live.getOptions();
   if (op === "liveSetOptions") return live.setOptions(args || {});
@@ -207,8 +211,15 @@ async function routeLive(op, args) {
   }
   if (op === "liveNotch") {
     if (args?.show === false) { liveNotch?.hide(); return { ok: true, visible: false }; }
-    if (args?.show === true) liveNotch?.show({ phase: args.phase || "ready", text: args.text || "Kai Live active" });
-    else if (args?.phase || args?.text) liveNotch?.update({ phase: args.phase, text: args.text, meta: args.meta });
+    if (!live.active() || !live.getOptions().showNotch) return { ok: true, visible: false };
+    if (args?.show === true) liveNotch?.show({ phase: args.phase || "ready", text: args.text || "Kai Live active", meta: args.meta });
+    else if (args?.phase || args?.text) {
+      const patch = {};
+      if (args.phase) patch.phase = args.phase;
+      if (args.text) patch.text = args.text;
+      if (args.meta !== undefined) patch.meta = args.meta;
+      liveNotch?.update(patch);
+    }
     return { ok: true, visible: Boolean(liveNotch?.isVisible()) };
   }
   if (op === "liveReflexStatus") return discoverLocalReflex({ endpoint: args?.endpoint || config.liveReflexUrl || "" });
@@ -221,7 +232,7 @@ async function routeLive(op, args) {
   if (!config.screen) throw Error("Enable Screen capture in Settings → Privacy, then refresh the window list.");
   if (op === "liveWindows") {
     const sources = await desktopCapturer.getSources({ types: ["window"], thumbnailSize: { width: 0, height: 0 } });
-    return sources.filter(s => s.name && !/^Kai( Orb| Spotlight)?$/i.test(s.name))
+    return sources.filter(s => s.name && !/^Kai( Orb| Spotlight| Live Notch| Live Cursor)?$/i.test(s.name))
       .map(s => ({ id: s.id, name: s.name.slice(0, 120) }));
   }
   if (!config.desktopControl) throw Error("Enable Screen task control in Settings → Privacy to start Kai Live.");
@@ -774,7 +785,7 @@ async function route(op, a = {}, id, senderRole = "workspace") {
   }
   if (LIVE_OPS.includes(op)) {
     if (senderRole !== "workspace" && senderRole !== "notch") throw Error("Open Kai Live in the workspace.");
-    return routeLive(op, a);
+    return routeLive(op, a, senderRole);
   }
   if (providerOps.has(op)) return connections.route(op, a, id);
   if (op === "cancel") {
@@ -795,7 +806,7 @@ async function route(op, a = {}, id, senderRole = "workspace") {
       shortcuts: shortcutStatus,
       sensors: sensorState(),
       defaultRoutines: DEFAULT_ROUTINES,
-      version: app.getVersion?.() || "2.1.0",
+      version: app.getVersion?.() || "2.2.0",
     };
   }
   if (op === "discoverApps") {
@@ -950,7 +961,7 @@ async function route(op, a = {}, id, senderRole = "workspace") {
     return { ok: true, imported: rows.length };
   }
   if (op === "updateCheck") {
-    const curVer = app.getVersion?.() || "2.1.0";
+    const curVer = app.getVersion?.() || "2.2.0";
     const pubPath = path.join(__dirname, "release-public.pem");
     const info = await checkForUpdates({ currentVersion: curVer, isOffline: () => isOffline(config) });
     return { ...info, hasPinnedKey: fs.existsSync(pubPath) };

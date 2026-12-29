@@ -4,13 +4,25 @@ const path = require("node:path");
 function createLiveNotch({ BrowserWindow, screen, icon, root, preload }) {
   let win = null;
   let lastState = null;
+  let visibleRequested = false;
+  let ready = false;
 
   function notchBounds() {
     const primary = screen.getPrimaryDisplay();
     const { x, y, width } = primary.workArea;
-    const w = 460;
-    const h = 62;
-    return { x: Math.round(x + (width - w) / 2), y: Math.round(y + 10), width: w, height: h };
+    const w = Math.min(width, 436);
+    return { x: Math.round(x + (width - w) / 2), y: y + 7, width: w, height: 68 };
+  }
+
+  function publish() {
+    if (!ready || !win || win.isDestroyed() || !lastState) return;
+    win.webContents.send("update", { ...lastState, event: "notchState" });
+  }
+
+  function reveal() {
+    if (!ready || !visibleRequested || !win || win.isDestroyed() || win.isVisible()) return;
+    if (typeof win.showInactive === "function") win.showInactive();
+    else win.show();
   }
 
   function ensure() {
@@ -39,42 +51,43 @@ function createLiveNotch({ BrowserWindow, screen, icon, root, preload }) {
     win.setVisibleOnAllWorkspaces?.(true, { visibleOnFullScreen: true });
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.webContents.on("will-navigate", (e) => e.preventDefault());
-    win.on("closed", () => { win = null; });
+    win.on("closed", () => {
+      win = null;
+      ready = false;
+    });
     win.webContents.once("did-finish-load", () => {
-      if (lastState && win && !win.isDestroyed()) {
-        win.webContents.send("update", { event: "notchState", ...lastState });
-      }
+      ready = true;
+      publish();
+      reveal();
     });
     win.loadFile(path.join(root, "dist", "live-notch.html"));
     return win;
   }
 
   function show(state = null) {
-    if (state) lastState = { ...lastState, ...state };
+    if (state) lastState = { ...state };
+    visibleRequested = true;
     const w = ensure();
     w.setBounds(notchBounds());
-    w.showInactive?.() || w.show();
-    if (lastState && !w.webContents.isLoading()) {
-      w.webContents.send("update", { event: "notchState", ...lastState });
-    }
+    publish();
+    reveal();
     return true;
   }
 
   function update(state = {}) {
     lastState = { ...lastState, ...state, updatedAt: Date.now() };
-    if (win && !win.isDestroyed() && !win.webContents.isLoading()) {
-      win.webContents.send("update", { event: "notchState", ...lastState });
-    }
+    publish();
   }
 
   function hide() {
+    visibleRequested = false;
     if (win && !win.isDestroyed()) win.hide();
     return false;
   }
 
   function destroy() {
+    visibleRequested = false;
     if (win && !win.isDestroyed()) win.close();
-    win = null;
   }
 
   function isVisible() {

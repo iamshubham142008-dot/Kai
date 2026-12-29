@@ -1,0 +1,65 @@
+kai-orb-visual {
+  display: block;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+kai-orb-visual canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.app .bloom-orb-media:has(kai-orb-visual.is-ready) {
+  background: none;
+}
+
+.app .bloom-orb-media:has(kai-orb-visual.is-ready)::before,
+.app .bloom-orb-media:has(kai-orb-visual.is-ready)::after {
+  content: none;
+}
+
+.app .bloom-orb-media:has(kai-orb-visual.is-ready) :is(.bloom-orb-img, .bloom-orb-fallback) {
+  opacity: 0;
+  animation: none;
+  will-change: auto;
+}
+
+.app .bloom-orb-shell:has(kai-orb-visual.is-ready) .bloom-orb-orbits {
+  opacity: 0.28;
+}
+
+.app[data-palette]:not([data-palette="Ember"]) .bloom-orb-shell:has(kai-orb-visual.is-ready) .bloom-orb-orbits {
+  filter: grayscale(1);
+}
+
+.app .bloom-orb-shell:has(kai-orb-visual.is-ready) .bloom-orb-halo {
+  background: radial-gradient(circle,
+    color-mix(in srgb, var(--palette-orb-glow, #ff6c26) 37%, transparent),
+    color-mix(in srgb, var(--palette-orb-glow, #ff6c26) 14%, transparent) 43%, transparent 68%);
+  animation: none;
+  opacity: 0.8;
+  transition: opacity 240ms ease;
+}
+
+.app .bloom-orb-shell:is([data-state="Listening"], [data-state="Speaking"]):has(kai-orb-visual.is-ready) .bloom-orb-halo {
+  opacity: 1;
+}
+
+.app.still .bloom-orb-orbits .spark,
+.app.still .stage:has(kai-orb-visual)::after {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app .bloom-orb-orbits .spark,
+  .app .stage:has(kai-orb-visual)::after {
+    animation: none;
+  }
+
+  .app .bloom-orb-shell:has(kai-orb-visual) :is(.bloom-orb-halo, .bloom-orb-media) {
+    animation: none;
+    transition: none;
+  }
+}

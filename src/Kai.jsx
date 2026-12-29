@@ -1489,6 +1489,8 @@ function BloomOrb({ state, still, audioLevel = 0 }) {
     "div",
     {
       className: "bloom-orb-shell",
+      "data-audio-level": audioLevel,
+      "data-orb-still": still ? "true" : undefined,
       "data-state": state,
       title: "Drag to tilt · scroll to zoom · double-click to reset",
       onPointerDown: (ev) => {
@@ -1555,6 +1557,7 @@ function BloomOrb({ state, still, audioLevel = 0 }) {
         className: "bloom-orb-media",
         style: { transform: `perspective(760px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg) scale(${scale})` }
       },
+      /* @__PURE__ */ ht.createElement("kai-orb-visual", { "aria-hidden": "true" }),
       imgErr
         ? /* @__PURE__ */ ht.createElement("div", { className: "bloom-orb-fallback", "aria-hidden": "true" })
         : /* @__PURE__ */ ht.createElement("img", {
@@ -4236,7 +4239,7 @@ function d4() {
                 Dt("browserEngine", ["Brave", "Edge (Bing)"], "Brave")
               ),
               at("Temperature", Dt("unit", ["°C", "°F"])),
-              /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "About Kai", /* @__PURE__ */ ht.createElement("small", null, "Desktop companion")), /* @__PURE__ */ ht.createElement("small", null, "Version " + (n.version || "2.1.0"))),
+              /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "About Kai", /* @__PURE__ */ ht.createElement("small", null, "Desktop companion")), /* @__PURE__ */ ht.createElement("small", null, "Version " + (n.version || "2.2.0"))),
               L.jsx("h3", { children: "Application paths" }),
               L.jsx("p", {
                 children: "Override automatic detection for an installed app."
@@ -5723,6 +5726,7 @@ function d4() {
   return L.jsxs("div", {
     className: "app " + (m ? "compact " : "") + (i.theme === "Light" || i.theme === "System" && !systemDark ? "light" : "dark") + (i.still ? " still" : ""),
     "data-accent": i.accent || "Iris",
+    "data-palette": i.colorTheme || "Ember",
     "data-size": i.fontSize || "Standard",
     onDrop: (I) => {
       I.preventDefault();
