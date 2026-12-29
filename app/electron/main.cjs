@@ -130,13 +130,71 @@ const log = (text) =>
     path.join(logs, "kai.log"),
     new Date().toISOString() + " " + text + "\n",
   );
+let startingLive = false;
+let startingScreenTask = false;
+const live = require("./live-session.cjs").createLiveSession({
+  desktopCapturer, globalShortcut, confirm, appPath: root,
+  authorizeProcess(processName) {
+    const exe = String(processName || "").toLowerCase().replace(/\.exe$/, "");
+    if (!exe || ["kai", "electron"].includes(exe)) throw Error("Select another application.");
+    const names = new Set([exe]);
+    for (const [name, file] of Object.entries({ ...apps, ...discoveredApps })) {
+      const executable = Array.isArray(file) ? file[0] : path.basename(file);
+      if (executable.toLowerCase() === exe + ".exe") names.add(name);
+    }
+    if (exe === "msedge") names.add("edge");
+    if (exe === "calculatorapp") names.add("calculator");
+    if (exe === "windowsterminal") names.add("terminal");
+    if ([...names].some(name => config.appPermissions?.[name] === "deny"))
+      throw Error("This app is blocked in Privacy settings.");
+  },
+  onStop(reason) {
+    broadcastSensors();
+    post({ event: "liveStopped", reason });
+    logAccess({ category: "screen", target: "Kai Live", detail: "Stopped window control", local: true });
+  },
+});
+async function routeLive(op, args) {
+  if (op === "liveStop") {
+    live.stop();
+    return true;
+  }
+  if (op === "liveStatus") return { active: live.active() };
+  if (!config.screen) throw Error("Enable Screen capture in Settings → Privacy, then refresh the window list.");
+  if (op === "liveWindows") {
+    const sources = await desktopCapturer.getSources({ types: ["window"], thumbnailSize: { width: 0, height: 0 } });
+    return sources.filter(s => s.name && !/^Kai( Orb| Spotlight)?$/i.test(s.name))
+      .map(s => ({ id: s.id, name: s.name.slice(0, 120) }));
+  }
+  if (!config.desktopControl) throw Error("Enable Screen task control in Settings → Privacy to start Kai Live.");
+  if (op === "liveStart") {
+    if (startingScreenTask || taskControlActive || taskScreenActive || startingLive || live.active())
+      throw Error("Stop the current screen task first.");
+    startingLive = true;
+    try {
+      const result = await live.start({ id: args.id });
+      broadcastSensors();
+      logAccess({ category: "screen", target: "Kai Live", detail: "Started selected window control", local: true });
+      return result;
+    } finally {
+      startingLive = false;
+    }
+  }
+  if (op === "liveObserve") return live.observe();
+  if (op === "liveAct") {
+    const result = await live.act(args.action);
+    logAccess({ category: "screen", target: "Kai Live", detail: "Approved " + args.action.op, local: true });
+    return result;
+  }
+  throw Error("Unknown Kai Live operation.");
+}
 function sensorState() {
   return {
     mic: devices.has("microphone"),
     camera: devices.has("camera"),
     sysAudio: Boolean(systemAudioActive),
-    screen: Boolean(taskScreenActive || capturePreviewActive),
-    control: Boolean(taskControlActive),
+    screen: Boolean(taskScreenActive || capturePreviewActive || live.active()),
+    control: Boolean(taskControlActive || live.active()),
     offline: isOffline(config),
     state: orbStateText,
     level: orbAudioLevel,
@@ -572,6 +630,7 @@ const backend = new Set([
 ]);
 function registerShortcuts() {
   if (!globalShortcut?.register) return;
+  live.stop();
   try { globalShortcut.unregisterAll?.(); } catch {}
   const tryReg = (accel, label, handler) => {
     if (!accel) {
@@ -632,6 +691,10 @@ async function route(op, a = {}, id, senderRole = "workspace") {
   if (senderRole === "orb" && !ORB_ALLOWED_OPS.has(op)) {
     throw Error("Operation not permitted from Orb window.");
   }
+  if (["liveStatus", "liveWindows", "liveStart", "liveStop", "liveObserve", "liveAct"].includes(op)) {
+    if (senderRole !== "workspace") throw Error("Open Kai Live in the workspace.");
+    return routeLive(op, a);
+  }
   if (providerOps.has(op)) return connections.route(op, a, id);
   if (op === "cancel") {
     connections.cancel(id);
@@ -651,7 +714,7 @@ async function route(op, a = {}, id, senderRole = "workspace") {
       shortcuts: shortcutStatus,
       sensors: sensorState(),
       defaultRoutines: DEFAULT_ROUTINES,
-      version: app.getVersion?.() || "1.8.0",
+      version: app.getVersion?.() || "1.9.0",
     };
   }
   if (op === "discoverApps") {
@@ -687,6 +750,7 @@ async function route(op, a = {}, id, senderRole = "workspace") {
       logAccess({ category: "offline", target: "Offline mode", detail: "Disabled offline mode", local: true });
     }
     await rpc("config", next);
+    if (!next.screen || !next.desktopControl || a.appPermissions !== undefined) live.stop();
     config = next;
     applySettings();
     if (a.spotlightShortcut !== undefined || a.screenShortcut !== undefined || a.selectionShortcut !== undefined) {
@@ -727,6 +791,7 @@ async function route(op, a = {}, id, senderRole = "workspace") {
     return true;
   }
   if (op === "killSensors") {
+    live.stop();
     devices.clear();
     systemAudioActive = false;
     taskScreenActive = false;
@@ -804,7 +869,7 @@ async function route(op, a = {}, id, senderRole = "workspace") {
     return { ok: true, imported: rows.length };
   }
   if (op === "updateCheck") {
-    const curVer = app.getVersion?.() || "1.8.0";
+    const curVer = app.getVersion?.() || "1.9.0";
     const pubPath = path.join(__dirname, "release-public.pem");
     const info = await checkForUpdates({ currentVersion: curVer, isOffline: () => isOffline(config) });
     return { ...info, hasPinnedKey: fs.existsSync(pubPath) };
@@ -1219,39 +1284,46 @@ async function route(op, a = {}, id, senderRole = "workspace") {
       throw Error("Unsupported browser window operation.");
     }
     case "taskStart": {
-      if (a?.screen) requirePermission("screen");
-      if (a?.control) requirePermission("desktopControl");
-      if (a?.screen || a?.control) {
-        await confirm(
-          a?.control
-            ? "Allow Kai to inspect and control your screen for this task?"
-            : "Allow Kai to inspect your screen for this task?",
-          String(a?.goal || "").slice(0, 300) +
-              (a?.screen ? "\n\nKai will ask separately before each screen image is sent to a cloud provider." : "") +
-              "\n\nPress Escape or Stop at any time to abort immediately.",
-        );
+      if (startingLive || live.active() || startingScreenTask) throw Error("Stop the current screen session first.");
+      startingScreenTask = true;
+      try {
+        if (a?.screen) requirePermission("screen");
+        if (a?.control) requirePermission("desktopControl");
+        if (a?.screen || a?.control) {
+          await confirm(
+            a?.control
+              ? "Allow Kai to inspect and control your screen for this task?"
+              : "Allow Kai to inspect your screen for this task?",
+            String(a?.goal || "").slice(0, 300) +
+                (a?.screen ? "\n\nKai will ask separately before each screen image is sent to a cloud provider." : "") +
+                "\n\nPress Escape or Stop at any time to abort immediately.",
+          );
+        }
+        taskScreenActive = Boolean(a?.screen);
+        taskControlActive = Boolean(a?.control);
+        broadcastSensors();
+        if (taskControlActive) {
+          try {
+            globalShortcut.unregister("Escape");
+            globalShortcut.register("Escape", () => {
+              taskScreenActive = false;
+              taskControlActive = false;
+              broadcastSensors();
+              try {
+                globalShortcut.unregister("Escape");
+              } catch {}
+              post({ event: "stopTask" });
+            });
+          } catch {}
+        }
+        logAccess({ category: "screen", target: "Screen task", detail: taskControlActive ? "Started inspect + control task" : "Started screen inspection task", local: true });
+        return { screen: taskScreenActive, control: taskControlActive };
+      } finally {
+        startingScreenTask = false;
       }
-      taskScreenActive = Boolean(a?.screen);
-      taskControlActive = Boolean(a?.control);
-      broadcastSensors();
-      if (taskControlActive) {
-        try {
-          globalShortcut.unregister("Escape");
-          globalShortcut.register("Escape", () => {
-            taskScreenActive = false;
-            taskControlActive = false;
-            broadcastSensors();
-            try {
-              globalShortcut.unregister("Escape");
-            } catch {}
-            post({ event: "stopTask" });
-          });
-        } catch {}
-      }
-      logAccess({ category: "screen", target: "Screen task", detail: taskControlActive ? "Started inspect + control task" : "Started screen inspection task", local: true });
-      return { screen: taskScreenActive, control: taskControlActive };
     }
     case "taskEnd":
+      if (startingLive || live.active()) return true;
       taskScreenActive = false;
       taskControlActive = false;
       broadcastSensors();
@@ -1697,7 +1769,11 @@ else {
         ]),
       );
       tray.on("click", show);
+      window.on("hide", () => live.stop());
+      wc.on("did-start-loading", () => live.stop());
+      wc.on("render-process-gone", () => live.stop());
       window.on("minimize", () => {
+        live.stop();
         devices.clear();
         broadcastSensors();
         post({ event: "hide" });
@@ -1724,6 +1800,7 @@ else {
     if (quitting) return;
     e.preventDefault();
     quitting = true;
+    live.stop();
     connections.stop();
     syncServer?.stop?.().catch(() => {});
     spotlight?.destroy();

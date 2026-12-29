@@ -1,4 +1,4 @@
-"""Build the Kai 1.8.0 update archive and its checksum."""
+"""Build the Kai 1.9.0 update archive and its checksum."""
 
 import hashlib
 import json
@@ -9,9 +9,9 @@ from zipfile import ZIP_DEFLATED, ZipFile
 DOCS = Path(__file__).resolve().parent
 ROOT = DOCS.parent
 APP = ROOT / "app"
-RELEASE = ROOT / "Releases" / "1.8.0"
-ARCHIVE = RELEASE / "Kai-1.8.0-Update.zip"
-EXCLUDED_DIRS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".git", "node_modules"}
+RELEASE = ROOT / "Releases" / "1.9.0"
+ARCHIVE = RELEASE / "Kai-1.9.0-Update.zip"
+EXCLUDED_DIRS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".cache", ".git", "node_modules"}
 EXCLUDED_SUFFIXES = {".pyc", ".pyo"}
 
 
@@ -27,6 +27,7 @@ def main():
     files = sorted(
         path for path in APP.rglob("*")
         if path.is_file()
+        and path.relative_to(APP).parts[0] != "tests"
         and not any(part in EXCLUDED_DIRS for part in path.relative_to(APP).parts)
         and path.suffix.lower() not in EXCLUDED_SUFFIXES
     )

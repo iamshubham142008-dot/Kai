@@ -1,10 +1,20 @@
-# Kai 1.8.0 for Windows
+# Kai 1.9.0 for Windows
 
 > **Kai — Your personal AI, right on your desktop.**
 > Ask about your screen. Find your files. Automate your work. Keep your data private.
 
+## Kai Live in 1.9.0
+
+1. Open **Settings → Privacy** and enable **Screen capture** and **Screen task control**.
+2. Open **Kai Live** from the sidebar. Choose a window and select **Start live**. Approve the preview for that window.
+3. Click a point in the preview, type into the focused field, or choose an action under **Window controls**. Windows UI Automation determines which controls appear.
+4. For a multi-step task, enter a goal such as “Type a short shopping list in this empty note” and select **Run goal**. Choose a vision model in AI settings first. Each cloud request asks for permission to share the window image and task prompt, including visible control labels. Manual actions work without a model.
+5. Review each action before allowing it. Press **Escape** or **Stop / take over** to end the session. Stopping cancels pending work. Changes already made stay in the target app.
+
+Kai checks the window after each action. A visible change can be as small as a blinking cursor, so review the result. A goal stops after eight actions or if Kai detects no change. The session expires after five minutes without an action. If the app opens a separate dialog, select that window in a new session. Some apps expose few controls or block screen capture.
+
 ## What's New in 1.8.0
-- **Built-in Offline OCR for Scanned PDFs** — Automatically runs Windows 10/11 WinRT `PdfDocument` + `OcrEngine` ([ocr.ps1](app/backend/kai/ocr.ps1)) on image-only PDFs with zero third-party downloads. OCR'd pages are indexed as `OCR Indexed` and searchable via hybrid semantic search. (Additional languages can be enabled via Windows Settings → Time & language → Language & region.)
+- **Built-in Offline OCR for Scanned PDFs** — Automatically runs Windows 10/11 WinRT `PdfDocument` + `OcrEngine` ([ocr.ps1](../app/backend/kai/ocr.ps1)) on image-only PDFs with zero third-party downloads. OCR'd pages are indexed as `OCR Indexed` and searchable via hybrid semantic search. (Additional languages can be enabled via Windows Settings → Time & language → Language & region.)
 - **Meeting System Audio Loopback** — Meeting Assistant now captures **Microphone only**, **Windows System Audio (Zoom / Teams / Meet / Browser)**, or **Mic + System Audio (Mixed)** via Electron 44 WASAPI loopback (`getDisplayMedia` with video track dropped immediately so no screen pixels are recorded).
 - **Phone & Cross-Device Companion Sync (LAN PWA + Encrypted Bundles)** — Opt-in **Sync** view starts a local Wi-Fi server with a 6-digit rate-limited pairing code and an installable mobile PWA (syncs Notes, Tasks, Reminders, Briefing, and recent conversations with zero cloud server). Also supports AES-256-GCM passphrase-encrypted `.kaisync` offline bundles. Automatically stops in **Offline Mode**.
 - **Ed25519 Signed Auto-Updater & Release Signing** — **Settings → General → Updates & Signed Verification** checks GitHub Releases, verifies **SHA-256 + Ed25519 detached signatures** (`SHA256SUMS.sig`), stages, backs up `resources\app`, swaps atomically, and relaunches. `sign-release.py` manages Ed25519 keypairs & signing; `build-installer.ps1` supports `-CertPath` / `-PfxPassword` Authenticode signing via `signtool.exe`.
@@ -60,8 +70,8 @@
 - **Internet-wide remote sync (outside home Wi-Fi)** uses encrypted `.kaisync` bundle transfer; live LAN Phone Sync runs over your local Wi-Fi with zero third-party cloud relay.
 - **Non-English OCR** requires the corresponding Windows OCR language pack installed in Windows Settings.
 
-## Upgrade from 1.0.0–1.4.1
+## Upgrade from 1.0.0–1.8.0
 1. Quit Kai from its tray menu (**Quit Kai**).
-2. Extract `Kai-1.5.0-Update.zip`.
+2. Extract the locally built `Kai-1.9.0-Update.zip`.
 3. Run `.\Install-Kai.ps1` in PowerShell.
 4. Launch Kai from your desktop shortcut. To undo, quit Kai and restore the `app-backup-<id>` folder in `%LOCALAPPDATA%\Programs\Kai\resources`.

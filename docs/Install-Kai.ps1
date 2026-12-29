@@ -1,5 +1,5 @@
 $ErrorActionPreference='Stop'
-$targetVersion='1.8.0'
+$targetVersion='1.9.0'
 $base=[IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'Programs\Kai'))
 $resources=Join-Path $base 'resources'
 $live=Join-Path $resources 'app'
@@ -37,7 +37,7 @@ foreach($folder in @($base,$resources,$live,$incoming)){
 if(!(Test-Path -LiteralPath (Join-Path $base 'Kai.exe')) -or !(Test-Path -LiteralPath (Join-Path $resources 'python\python.exe'))){throw 'A working Kai Windows installation is required.'}
 if(Get-Process -Name Kai -ErrorAction SilentlyContinue){throw 'Quit Kai from its tray menu and retry.'}
 $current=Read-KaiPackageVersion $live
-if($current -notin @('1.0.0','1.0.1','1.0.2','1.1.0','1.2.0','1.3.0','1.3.1','1.3.2','1.3.3','1.3.4','1.3.5','1.3.6','1.4.0','1.4.1','1.5.0','1.6.0','1.7.0')){throw "Unsupported installed version $current."}
+if($current -notin @('1.0.0','1.0.1','1.0.2','1.1.0','1.2.0','1.3.0','1.3.1','1.3.2','1.3.3','1.3.4','1.3.5','1.3.6','1.4.0','1.4.1','1.5.0','1.6.0','1.7.0','1.8.0')){throw "Unsupported installed version $current."}
 if((Read-KaiPackageVersion $incoming) -ne $targetVersion){throw 'The package version does not match.'}
 $files=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'manifest.json') -Raw | ConvertFrom-Json
 Test-KaiFiles $incoming

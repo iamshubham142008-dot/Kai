@@ -6,6 +6,10 @@
 
 ![Kai 1.3.2 Velvet Plum Bloom home screen with the transparent lotus companion, workspace cards, workflow shortcuts, voice waveform and glowing composer](media/home.png)
 
+## Local 1.9.0 version
+
+This checkout contains Kai 1.9.0 and Kai Live for a single Windows window. See the [user guide](docs/User-Guide.md) for controls and limitations. The download links above refer to earlier published releases.
+
 ## Install on a new PC
 
 Use Windows 10 or 11, 64-bit. The download includes the app and its Python and Electron runtimes. Allow 3 GB of free space for downloading and extracting the app, plus several GB if you add a local model. The package is unsigned.

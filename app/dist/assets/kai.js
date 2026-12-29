@@ -1,3 +1,4 @@
+import { installLivePlanner } from "./live-planner.js";
 import {
   siteMatchesTab,
   browserHomeUrl,
@@ -47974,6 +47975,7 @@ ${joined}`, Boolean(remote && includesNotes)
   async function Mi(I) {
     await vt("event", { text: I }), y(await vt("events"));
   }
+  ht.useEffect(() => installLivePlanner(window.kai, services, Je), [services, Je]);
   async function ei(I = Je, _e = false) {
     let De = await vt("verify", { model: I });
     return !De.online && _e && await vt("ollama", { auto: true }) && (await new Promise((rt) => setTimeout(rt, 2400)), De = await vt("verify", { model: I })), (xe.current.model === I || !xe.current.cfg.model && _e) && l(De), De.online && !xe.current.status?.online && await Mi("Connected to Ollama"), De;
@@ -49366,7 +49368,7 @@ Playing media: ${Boolean(page?.playing)}`;
                 Dt("browserEngine", ["Brave", "Edge (Bing)"], "Brave")
               ),
               at("Temperature", Dt("unit", ["°C", "°F"])),
-              /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "About Kai", /* @__PURE__ */ ht.createElement("small", null, "Desktop companion")), /* @__PURE__ */ ht.createElement("small", null, "Version 1.8.0")),
+              /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "About Kai", /* @__PURE__ */ ht.createElement("small", null, "Desktop companion")), /* @__PURE__ */ ht.createElement("small", null, "Version 1.9.0")),
               /* @__PURE__ */ ht.createElement(UpdaterSection, { ht, call: vt, notify: tt }),
               L.jsxs("div", {
                 className: "actions",
