@@ -629,7 +629,7 @@ export function KnowledgePanel({ ht, call, notify, config, services, initialPath
         const prov = (services.providers || []).find((x) => x.id === services.active);
         reply = await call("cloudChat", { provider: services.active, model: prov?.model, text: finalPrompt, history: validHistory }, reqId);
       } else {
-        reply = await call("chat", { model: config.model || "qwen2.5vl:3b", text: finalPrompt, knowledge: context, history: validHistory }, reqId);
+        reply = await call("chat", { model: config.model || "auto", text: finalPrompt, knowledge: context, history: validHistory }, reqId);
       }
       const ansText = typeof reply === "string" ? reply : "Done.";
       if (mode === "flashcards") {
@@ -1037,7 +1037,7 @@ export function BriefingPanel({ ht, call, notify, config, onNavigate, routineAct
         src.forecast?.data?.current ? `Weather in ${src.forecast.place?.name}: ${src.forecast.data.current.temperature_2m}°` : "Weather: not set",
       ].join("\n");
       const text = await call("chat", {
-        model: config.model || "qwen2.5vl:3b",
+        model: config.model || "auto",
         text: `Give a crisp, energizing 4-bullet daily briefing plan from these facts:\n${facts}`,
       });
       const out = typeof text === "string" ? text : "";
@@ -1254,7 +1254,7 @@ export function MeetingPanel({ ht, call, notify, config, onSaveTask }) {
       notify("Record or paste transcript lines first.");
       return;
     }
-    const model = config.model || "qwen2.5vl:3b";
+    const model = config.model || "auto";
     setBusy(true);
     try {
       const chunks = chunkTranscript(transcript, 4600, 2);
@@ -1612,13 +1612,6 @@ export function PersonalityExtras({ ht, call, notify, config, setConfig }) {
     ),
     h("div", { className: "studio-item" },
       h("div", { className: "studio-item__body" },
-        h("strong", null, "Continuous voice conversation (Local AI only)"),
-        h("small", null, "Re-arms listening automatically after Kai finishes speaking so you can ask follow-ups hands-free. Cloud mode always pauses for transcript review.")
-      ),
-      h("input", { type: "checkbox", checked: config.continuousVoice === true, onChange: (e) => setConfig({ continuousVoice: e.target.checked }) })
-    ),
-    h("div", { className: "studio-item" },
-      h("div", { className: "studio-item__body" },
         h("strong", null, "Proactive suggestions"),
         h("small", null, "Show gentle local reminders in Briefing (overdue tasks, unfinished projects). Off by default.")
       ),
@@ -1641,11 +1634,12 @@ export function PersonalityExtras({ ht, call, notify, config, setConfig }) {
 export function OnboardingModal({ ht, call, notify, hardware, modelStatus, onPull, onVerify, onComplete, config, setConfig }) {
   const h = ht.createElement;
   const rec = hardware?.recommendedModel || "qwen2.5vl:3b";
+  const downloadModel = config.model && config.model !== "auto" ? config.model : rec;
   const [step, setStep] = ht.useState(0);
   const [busy, setBusy] = ht.useState(false);
 
   async function finish(useOrb = false) {
-    await setConfig({ onboarded: true, model: config.model || rec, orbEnabled: useOrb });
+    await setConfig({ onboarded: true, orbEnabled: useOrb });
     if (useOrb) call("orbShow").catch(() => {});
     onComplete?.();
   }
@@ -1686,8 +1680,8 @@ export function OnboardingModal({ ht, call, notify, hardware, modelStatus, onPul
           }, modelStatus?.online ? "Re-check Ollama" : "Start / Install Ollama"),
           !modelStatus?.installed && modelStatus?.online && h("button", {
             type: "button", className: "primary",
-            onClick: () => { setConfig({ model: rec }); onPull?.(rec); },
-          }, `Download ${rec}`),
+            onClick: () => onPull?.(downloadModel),
+          }, `Download ${downloadModel}`),
           h("button", { type: "button", className: "primary", onClick: () => setStep(1) }, "Next →")
         ),
         h("small", { style: { color: "var(--muted)" } }, "No API key required. Calculator, file search, notes, timers, Knowledge indexing, and routines work right now even before a model downloads.")

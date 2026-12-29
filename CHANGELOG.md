@@ -2,6 +2,13 @@
 
 All notable changes to **Kai for Windows** are documented in this file.
 
+## [2.1.0]
+
+- Animated Ember workspace with a glowing core and reactive voice waveforms.
+- Local hands-free voice with follow-ups and playback interruption. Cloud voice auto-send is opt-in.
+- Kai Live shows keyboard focus, available controls, and recent changes. It verifies supported control states before proceeding.
+- Automatic routing chooses between installed Qwen2.5-VL models. Local chat can recall saved preferences and relevant project notes.
+
 ## [2.0.0-preview.1] — 2026-12-29
 
 **Major Preview Release** — First preview of the Kai 2.0 platform. Together with releases `1.5.0`–`1.9.0` (committed to `main` since the last published GitHub release `v1.4.0`), this milestone spans **73 source, test, and doc files** and **~15,000+ lines added**.

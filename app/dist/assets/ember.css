@@ -1,0 +1,140 @@
+/* Ember uses the existing orb's drag, zoom and audio-level transforms. */
+.app:not(.light) {
+  --bg:#0c0907;
+  --bg-elevated:#1e1611;
+  --bg-sidebar:#100d0b;
+  --panel:#1a130fee;
+  --panel-strong:#251a14;
+  --panel-solid:#19120e;
+  --line:#ffffff1c;
+  --line-hi:#ffbc8761;
+  --stone:#ffd6bb0d;
+  --stone-hover:#ffae7821;
+  --ink:#fff5ec;
+  --ink-dim:#ead9cb;
+  --muted:#bdaa9e;
+  --blue:#ffac74;
+  --peach:#ffc494;
+  --aqua:#ffb15e;
+  --button:#ff984d;
+  --button-ink:#261104;
+  background:radial-gradient(ellipse at 50% 32%,#27130966,transparent 56%),var(--bg);
+}
+.app:not(.light) .bloom-aurora {display:none}
+.app:not(.light) .bloom-sidebar {background:var(--bg-sidebar)}
+.app:not(.light) :is(.bloom-glass,.bloom-profile,.bloom-action-card,.compose form,.bloom-voice-btn,.bloom-voice-pill,.bloom-prompts button,.bloom-circle-btn) {
+  background:linear-gradient(145deg,#211914,#110e0c);
+  border:1px solid #463327;
+  color:var(--ink);
+  box-shadow:inset 0 1px #ffffff08,0 10px 30px -22px #000;
+}
+.app:not(.light) .bloom-nav :is(button.selected,.kl-launcher,.kl-launcher:hover),
+.app:not(.light) .chat .user {
+  color:#ffcfad;
+  background:linear-gradient(105deg,#48230f,#22140e);
+  border-color:#814021;
+}
+.app:not(.light) .chat .assistant {border-left-color:#f88148}
+.app:not(.light) .compose form:focus-within {
+  border-color:#ff9e62;
+  box-shadow:0 0 0 3px #ff81231c;
+}
+.app:not(.light) :is(.send,.primary,.connections__primary,.switch.on,.bloom-voice-btn.active) {
+  background:linear-gradient(#ffc289,#ff9148 55%,#f27431);
+  color:#251003;
+  box-shadow:inset 0 1px 1px #fff8,0 0 18px #e84b1238;
+  border-color:#ffbd7a;
+}
+.app:not(.light) .bloom-hero-greeting em {
+  font:inherit;
+  padding-inline:0;
+  color:#ffaf6d;
+  background:none;
+}
+.app:not(.light) .bloom-wave span {
+  background:linear-gradient(#ffe4bd,#ff792d);
+  box-shadow:0 0 7px #ff701d66;
+}
+.app:not(.light) .bloom-orb-img,
+.app:not(.light) .bloom-orb-fallback {opacity:0}
+.app:not(.light) .bloom-orb-orbits {filter:sepia(1) saturate(3);opacity:.5}
+.app:not(.light) .bloom-orb-halo {
+  background:radial-gradient(circle,#ff6e1a66, #cd3f111a 43%,transparent 66%);
+}
+.app:not(.light) .bloom-orb-media {
+  background:radial-gradient(circle,#fff 0%,#fff1cc 3%,#ffac50 7%,#ff6211 11%,#872402 17%,#ff9d42 18%,#ff5b0826 19%,transparent 30%);
+}
+.app:not(.light) .bloom-orb-media::before,
+.app:not(.light) .bloom-orb-media::after {
+  content:"";
+  position:absolute;
+  inset:21%;
+  border:1px solid #ffac60;
+  border-radius:27%;
+  box-shadow:0 0 16px #ff691d88,inset 0 0 18px #ff64145c;
+  rotate:45deg;
+  animation:ember-spin 26s linear infinite;
+}
+.app:not(.light) .bloom-orb-media::after {
+  inset:27%;
+  border-color:#ffe6be;
+  animation:ember-spin 17s linear reverse infinite;
+}
+.app:not(.light) .bloom-orb-shell:is([data-state="Listening"],[data-state="Speaking"]) .bloom-orb-media::after {
+  animation-duration:5s;
+}
+@keyframes ember-spin {to{rotate:405deg}}
+.app:not(.light,.compact) .bloom-home:not(.is-chat,.is-browser) .center::before {
+  content:"";
+  display:block;
+  position:absolute;
+  inset:0 0 -4px;
+  pointer-events:none;
+  z-index:-1;
+  border-radius:24px;
+  border:1px solid #61351f88;
+  background:
+    radial-gradient(ellipse 42% 20% at 9% 105%,#ffe4a8,#ff782b 26%,#d6390970 52%,transparent 94%),
+    radial-gradient(ellipse 42% 20% at 91% 105%,#ffe4a8,#ff782b 26%,#d6390970 52%,transparent 94%),
+    linear-gradient(#23140c55,#0d0907);
+  animation:ember-heat 4s ease-in-out infinite alternate;
+}
+@keyframes ember-heat {to{filter:brightness(1.28)}}
+.app:not(.light) .bloom-action-card__bg {filter:grayscale(1) sepia(1) saturate(2);opacity:.42}
+.app:not(.light) .bloom-action-card::before {
+  background:radial-gradient(ellipse at var(--glow-x,100%) var(--glow-y,105%),#ff7c2e88,transparent 44%),
+    linear-gradient(95deg,#180f0bf5,#190f0ae0 47%,#130b0638);
+}
+.app:not(.light) .bloom-action-chips button,
+.app:not(.light) .bloom-action-card__go {
+  color:#ffe4cf;
+  background:#241910de;
+  border:1px solid #805135;
+}
+.app:not(.light) :is(.bloom-action-card,.bloom-glass,.bloom-prompts button):hover {
+  border-color:#ac6238;
+}
+.app:not(.light) .bloom-action-chips button:hover {background:#63351b}
+.app:not(.light) :is(.bloom-brand img,.bloom-brand__logo,.bloom-profile__avatar img) {filter:sepia(1) saturate(3)}
+@media (prefers-reduced-motion:reduce) {
+  .app .bloom-orb-media::before,.app .bloom-orb-media::after,.app .center::before {animation:none!important}
+}
+
+.app:not(.light) img[src$="bloom-workspace.jpg"] {filter:sepia(.65) saturate(1.4)}
+.app:not(.light,.compact) .bloom-home:not(.is-chat,.is-browser) .stage::after {
+  content:"";
+  display:block;
+  position:absolute;
+  inset:10% 0;
+  pointer-events:none;
+  background:
+    radial-gradient(1.6px circle at 12% 35%,#ffc57c,transparent),
+    radial-gradient(1px circle at 45% 72%,#fff1c5,transparent),
+    radial-gradient(1.5px circle at 73% 94%,#ff912d,transparent);
+  background-size:119px 133px,157px 109px,211px 171px;
+  mask-image:linear-gradient(transparent,#000 35% 70%,transparent);
+  animation:ember-drift 12s linear infinite;
+}
+@keyframes ember-drift {
+  to {background-position:0 -133px,0 -109px,0 -171px}
+}

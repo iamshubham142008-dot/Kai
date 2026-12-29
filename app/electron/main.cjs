@@ -26,6 +26,9 @@ const { discoverWindowsApps } = require("./apps.cjs");
 const { createInAppBrowser } = require("./inapp-browser.cjs");
 const { createSpotlight } = require("./spotlight.cjs");
 const { createOrb } = require("./orb.cjs");
+const { createLiveNotch } = require("./live-notch.cjs");
+const { createLiveCursor } = require("./live-cursor.cjs");
+const { discoverLocalReflex, queryLocalReflex } = require("./local-reflex.cjs");
 const { captureSelection, replaceSelection, classifySelection } = require("./selection.cjs");
 const { createSyncServer, encryptBundle, decryptBundle } = require("./sync.cjs");
 const { checkForUpdates, downloadAndVerifyUpdate, verifySignedArchive } = require("./updater.cjs");
@@ -132,6 +135,7 @@ const log = (text) =>
     new Date().toISOString() + " " + text + "\n",
   );
 let startingLive = false;
+let liveNotch, liveCursor;
 const pauseShortcut = "Control+Alt+P";
 let pauseRegistered = false;
 function releasePauseShortcut() {
@@ -141,6 +145,16 @@ function releasePauseShortcut() {
 let startingScreenTask = false;
 const live = require("./live-session.cjs").createLiveSession({
   desktopCapturer, nativeImage, globalShortcut, confirm, appPath: root,
+  notch: {
+    show: (s) => liveNotch?.show(s),
+    update: (s) => liveNotch?.update(s),
+    hide: () => liveNotch?.hide(),
+  },
+  cursorOverlay: {
+    moveTo: (p) => liveCursor?.moveTo(p),
+    annotate: (p) => liveCursor?.annotate(p),
+    hide: () => liveCursor?.hide(),
+  },
   authorizeProcess(processName) {
     const exe = String(processName || "").toLowerCase().replace(/\.exe$/, "");
     if (!exe || ["kai", "electron"].includes(exe)) throw Error("Select another application.");
@@ -168,7 +182,42 @@ async function routeLive(op, args) {
     return true;
   }
   if (op === "livePause") return live.pause();
-  if (op === "liveStatus") return { active: live.active() };
+  if (op === "liveStatus") return { active: live.active(), options: live.getOptions() };
+  if (op === "liveGetOptions") return live.getOptions();
+  if (op === "liveSetOptions") return live.setOptions(args || {});
+  if (op === "livePreGlide") return live.preGlide(args || {});
+  if (op === "liveAnnotate") return live.annotate(args || {});
+  if (op === "liveWait") return live.semanticWait(args || {});
+  if (op === "liveTrace") return live.traceSnapshot();
+  if (op === "liveTraceRecord") return live.recordTrace(args || {});
+  if (op === "liveExportTrace") {
+    const fmt = args?.format === "json" ? "json" : "md";
+    const text = live.exportTrace(fmt);
+    if (args?.save === true && window && !window.isDestroyed()) {
+      const picked = await dialog.showSaveDialog(window, {
+        title: "Export Kai Live Trace",
+        defaultPath: `kai-live-trace.${fmt}`,
+        filters: [{ name: fmt.toUpperCase(), extensions: [fmt] }],
+      });
+      if (picked.canceled || !picked.filePath) return { ok: false, canceled: true };
+      fs.writeFileSync(picked.filePath, text, "utf8");
+      return { ok: true, filePath: picked.filePath };
+    }
+    return { ok: true, format: fmt, content: text };
+  }
+  if (op === "liveNotch") {
+    if (args?.show === false) { liveNotch?.hide(); return { ok: true, visible: false }; }
+    if (args?.show === true) liveNotch?.show({ phase: args.phase || "ready", text: args.text || "Kai Live active" });
+    else if (args?.phase || args?.text) liveNotch?.update({ phase: args.phase, text: args.text, meta: args.meta });
+    return { ok: true, visible: Boolean(liveNotch?.isVisible()) };
+  }
+  if (op === "liveReflexStatus") return discoverLocalReflex({ endpoint: args?.endpoint || config.liveReflexUrl || "" });
+  if (op === "liveReflexQuery") {
+    if (isOffline(config) && !args?.endpoint?.includes("127.0.0.1") && !args?.endpoint?.includes("localhost")) {
+      return { ok: false, fallback: true, reason: "Offline mode." };
+    }
+    return queryLocalReflex(args || {});
+  }
   if (!config.screen) throw Error("Enable Screen capture in Settings → Privacy, then refresh the window list.");
   if (op === "liveWindows") {
     const sources = await desktopCapturer.getSources({ types: ["window"], thumbnailSize: { width: 0, height: 0 } });
@@ -205,8 +254,8 @@ async function routeLive(op, args) {
   }
   if (op === "liveObserve") return live.observe();
   if (op === "liveAct") {
-    const result = await live.act(args.action);
-    logAccess({ category: "screen", target: "Kai Live", detail: "Approved " + args.action.op, local: true });
+    const result = await live.act(args);
+    logAccess({ category: "screen", target: "Kai Live", detail: args.action.op + " / " + (result.outcome?.status || "unknown"), local: true });
     return result;
   }
   throw Error("Unknown Kai Live operation.");
@@ -710,12 +759,21 @@ const ORB_ALLOWED_OPS = new Set([
   "listenTrigger",
   "briefingOpen",
 ]);
+const NOTCH_ALLOWED_OPS = new Set(["livePause", "liveStop", "liveNotch"]);
+const LIVE_OPS = [
+  "liveStatus", "liveWindows", "liveStart", "liveStop", "liveObserve", "liveAct", "livePause", "liveSwitch",
+  "liveGetOptions", "liveSetOptions", "livePreGlide", "liveAnnotate", "liveWait",
+  "liveTrace", "liveTraceRecord", "liveExportTrace", "liveNotch", "liveReflexStatus", "liveReflexQuery",
+];
 async function route(op, a = {}, id, senderRole = "workspace") {
   if (senderRole === "orb" && !ORB_ALLOWED_OPS.has(op)) {
     throw Error("Operation not permitted from Orb window.");
   }
-  if (["liveStatus", "liveWindows", "liveStart", "liveStop", "liveObserve", "liveAct", "livePause", "liveSwitch"].includes(op)) {
-    if (senderRole !== "workspace") throw Error("Open Kai Live in the workspace.");
+  if (senderRole === "notch" && !NOTCH_ALLOWED_OPS.has(op)) {
+    throw Error("Operation not permitted from Notch window.");
+  }
+  if (LIVE_OPS.includes(op)) {
+    if (senderRole !== "workspace" && senderRole !== "notch") throw Error("Open Kai Live in the workspace.");
     return routeLive(op, a);
   }
   if (providerOps.has(op)) return connections.route(op, a, id);
@@ -737,7 +795,7 @@ async function route(op, a = {}, id, senderRole = "workspace") {
       shortcuts: shortcutStatus,
       sensors: sensorState(),
       defaultRoutines: DEFAULT_ROUTINES,
-      version: app.getVersion?.() || "2.0.0-preview.1",
+      version: app.getVersion?.() || "2.1.0",
     };
   }
   if (op === "discoverApps") {
@@ -892,7 +950,7 @@ async function route(op, a = {}, id, senderRole = "workspace") {
     return { ok: true, imported: rows.length };
   }
   if (op === "updateCheck") {
-    const curVer = app.getVersion?.() || "2.0.0-preview.1";
+    const curVer = app.getVersion?.() || "2.1.0";
     const pubPath = path.join(__dirname, "release-public.pem");
     const info = await checkForUpdates({ currentVersion: curVer, isOffline: () => isOffline(config) });
     return { ...info, hasPinnedKey: fs.existsSync(pubPath) };
@@ -1748,8 +1806,9 @@ else {
       ipcMain.handle("request", async (e, op, a, id) => {
         const spotWc = spotlight?.webContents();
         const orbWc = orb?.webContents();
+        const notchWc = liveNotch?.webContents();
         const senderRole =
-          e.sender === wc ? "workspace" : e.sender === spotWc ? "spotlight" : e.sender === orbWc ? "orb" : null;
+          e.sender === wc ? "workspace" : e.sender === spotWc ? "spotlight" : e.sender === orbWc ? "orb" : e.sender === notchWc ? "notch" : null;
         if (!senderRole || e.senderFrame !== e.sender.mainFrame)
           throw Error("Invalid sender.");
         try {
@@ -1776,6 +1835,18 @@ else {
             config = { ...config, orbBounds };
             rpc("config", config).catch(() => {});
           },
+        });
+        liveNotch = createLiveNotch({
+          BrowserWindow,
+          screen,
+          icon,
+          root,
+          preload: path.join(__dirname, "preload.cjs"),
+        });
+        liveCursor = createLiveCursor({
+          BrowserWindow,
+          screen,
+          root,
         });
       }
       tray = new Tray(icon);
@@ -1828,6 +1899,8 @@ else {
     syncServer?.stop?.().catch(() => {});
     spotlight?.destroy();
     orb?.hide();
+    liveNotch?.destroy();
+    liveCursor?.destroy();
     globalShortcut.unregisterAll?.();
     shutdown().finally(() => app.quit());
   });

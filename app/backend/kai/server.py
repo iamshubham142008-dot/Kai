@@ -371,7 +371,7 @@ async def main():
                 p.get("direction", "down"),
             )
         elif op == "verify":
-            return await brain.status(p["model"])
+            return await brain.status(brain.model_preference(p, db), hardware=hardware)
         elif op in ("chat", "probe"):
             return await brain.answer(op, p, db, hardware, emit)
         elif op == "pull":

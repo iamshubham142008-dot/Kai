@@ -1,4 +1,12 @@
-# Kai 2.0 Preview 1 for Windows
+# Kai 2.1 for Windows
+
+## Conversation and memory
+
+In **Settings → Voice**, enable continuous conversation to ask follow-up questions with Local AI. Start a session with the microphone. Use the microphone again to interrupt a spoken reply. Cloud transcripts stay in the composer for review by default. Enable cloud voice auto-send only if you want recognized speech sent to your selected cloud provider automatically.
+
+In **Settings → AI models**, choose **Automatic** for local routing. Kai uses installed Qwen2.5-VL 3B and 7B models according to the task and available hardware. Selecting a specific model keeps it pinned.
+
+With saved context enabled, local chat can use active preferences and relevant project notes. Review or delete them in **Memory**.
 
 ## Try Kai Live
 
@@ -8,6 +16,8 @@
 4. Choose **Pause** to interrupt a goal. Edit the instruction and choose **Resume** to plan from the latest window state. **Ctrl+Alt+P** also pauses when Windows makes the shortcut available.
 5. For a second app, choose **Switch window**, select the next window and approve it. Review any suggested text in the instruction box before resuming. Kai works in one approved window at a time. A declined switch ends the session.
 6. Press **Escape** or choose **Take over** to end the session. Completed edits stay in the target application. Pausing during a native Windows operation can end the session.
+
+The window context panel shows keyboard focus, the number of accessible controls and the latest change. A verified result means Kai checked the target state. A visible change alone can require another observation. If verification fails, review the window before continuing. Confirm every action is the default. In Smart confirm mode, Kai can retry one eligible text-field replacement once if the field remained unchanged.
 
 ## Voice steering
 
@@ -72,8 +82,8 @@ A goal stops after eight actions or if Kai detects no change. A visible change c
 - **Internet-wide remote sync (outside home Wi-Fi)** uses encrypted `.kaisync` bundle transfer; live LAN Phone Sync runs over your local Wi-Fi with zero third-party cloud relay.
 - **Non-English OCR** requires the corresponding Windows OCR language pack installed in Windows Settings.
 
-## Upgrade from 1.0.0–1.8.0
+## Upgrade from 1.0.0–2.0.0
 1. Quit Kai from its tray menu (**Quit Kai**).
-2. Extract the locally built `Kai-1.9.0-Update.zip`.
+2. Extract the locally built `Kai-2.1.0-Update.zip`.
 3. Run `.\Install-Kai.ps1` in PowerShell.
 4. Launch Kai from your desktop shortcut. To undo, quit Kai and restore the `app-backup-<id>` folder in `%LOCALAPPDATA%\Programs\Kai\resources`.

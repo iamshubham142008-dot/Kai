@@ -1,0 +1,95 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  font-family: "DM Sans", "Segoe UI", system-ui, sans-serif;
+  user-select: none;
+}
+.notch {
+  width: 100%;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px 0 14px;
+  border-radius: 999px;
+  background: rgba(24, 17, 29, 0.92);
+  border: 1px solid rgba(226, 198, 232, 0.28);
+  box-shadow: 0 14px 32px rgba(6, 2, 12, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: #f6edf8;
+  backdrop-filter: blur(18px);
+}
+.dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: #a475a4;
+  box-shadow: 0 0 10px #a475a4;
+}
+.notch[data-phase="thinking"] .dot { background: #c59de8; box-shadow: 0 0 12px #c59de8; }
+.notch[data-phase="acting"] .dot { background: #f2bfa8; box-shadow: 0 0 12px #f2bfa8; }
+.notch[data-phase="reading"] .dot,
+.notch[data-phase="watching"] .dot { background: #8ed4d0; box-shadow: 0 0 12px #8ed4d0; }
+.notch[data-phase="verifying"] .dot { background: #8ee0b2; box-shadow: 0 0 12px #8ee0b2; }
+.notch[data-phase="listening"] .dot { background: #f59bb8; box-shadow: 0 0 12px #f59bb8; }
+.notch[data-phase="paused"] .dot { background: #e6c680; box-shadow: 0 0 10px #e6c680; }
+.copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.phase {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #e4c6ea;
+}
+.meta {
+  font-size: 10px;
+  color: #ae9bb3;
+  white-space: nowrap;
+}
+.text {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #fbf5fc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.actions button {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid rgba(233, 215, 237, 0.22);
+  background: rgba(66, 50, 74, 0.72);
+  color: #f6edf8;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.actions button:hover { background: rgba(143, 93, 151, 0.5); }
+.actions button.stop {
+  background: rgba(164, 58, 86, 0.5);
+  border-color: rgba(244, 152, 174, 0.4);
+}
+.actions button.stop:hover { background: rgba(190, 62, 96, 0.78); }

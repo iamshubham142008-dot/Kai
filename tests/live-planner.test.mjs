@@ -98,3 +98,28 @@ test("Explicit read-only requests block input even when a model proposes typing"
   await assert.rejects(window.kaiLiveRun("Read this. No action needed."), /read-only/);
   assert.deepEqual(calls.map(c => c.op), ["liveObserve", "chat"]);
 });
+
+test("A visual change cannot override a control state mismatch", async t => {
+  const { calls } = setup(t, () => '{"op":"setValue","id":"field","text":"test"}', true, () => ({
+    changed: true, observation: { image: "after", controls: [] },
+    outcome: { status: "unverified", evidence: "state_mismatch" }
+  }));
+  assert.match(await window.kaiLiveRun("Fill the field"), /did not reach/);
+  assert.equal(calls.filter(c => c.op === "liveAct").length, 1);
+});
+
+test("An already satisfied control can complete without pixel changes", async t => {
+  setup(t, ({ image }) => image === "before"
+    ? '{"op":"setValue","id":"field","text":"test"}'
+    : '{"op":"done","summary":"Field verified"}', false, () => ({
+      changed: false, observation: { image: "after", controls: [] },
+      outcome: { status: "verified", evidence: "already_satisfied" }
+    }));
+  assert.equal(await window.kaiLiveRun("Fill the field"), "Field verified");
+});
+
+test("A pending wait blocks the following action if the condition was not confirmed", async t => {
+  const { calls } = setup(t, () => '{"steps":[{"op":"wait_for","pattern":"Ready"},{"op":"key","key":"Enter"}]}');
+  assert.match(await window.kaiLiveRun("Wait for Ready"), /not confirmed/);
+  assert.equal(calls.filter(c => c.op === "liveAct").length, 0);
+});

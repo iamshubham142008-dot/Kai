@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Kai Live Cursor</title>
+    <link rel="stylesheet" href="./assets/live-cursor.css" />
+    <script type="module" src="./assets/live-cursor.js"></script>
+  </head>
+  <body>
+    <div id="box" class="box" hidden><span id="box-label" class="box-label"></span></div>
+    <div id="cursor" class="cursor" hidden>
+      <div class="reticle"></div>
+      <div id="ripple" class="ripple"></div>
+      <span id="label" class="label" hidden></span>
+    </div>
+  </body>
+</html>

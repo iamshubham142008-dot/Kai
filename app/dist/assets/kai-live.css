@@ -1,19 +1,24 @@
 .kai-live {
-  --kl-bg: #1b1720;
-  --kl-panel: #241e2a;
-  --kl-raised: #2e2635;
-  --kl-hover: #3b3045;
-  --kl-border: #3c3245;
-  --kl-line: #332b3a;
-  --kl-ink: #f6eff8;
-  --kl-muted: #c0b4c8;
-  --kl-subtle: #a99ab4;
-  --kl-accent: #d9baf1;
-  --kl-accent-ink: #2d183c;
-  --kl-good: #9bd8bc;
-  --kl-warn: #f1cd99;
-  --kl-error: #ffb6c5;
-  --kl-preview: #16131b;
+  --kl-bg: #090706;
+  --kl-panel: #1c1512;
+  --kl-raised: #1b1512;
+  --kl-hover: #302018;
+  --kl-border: #46332a;
+  --kl-line: #352720;
+  --kl-ink: #fff5ec;
+  --kl-muted: #beafa5;
+  --kl-subtle: #ad988c;
+  --kl-accent: #ffac77;
+  --kl-accent-ink: #fff;
+  --kl-good: #b9dba3;
+  --kl-warn: #ffd092;
+  --kl-error: #ffaaa0;
+  --kl-preview: #100b09;
+  --kl-panel-bg: radial-gradient(ellipse at 90% 0%, #fb702013, transparent 60%), linear-gradient(140deg, #1c1512, #100d0b);
+  --kl-primary-bg: linear-gradient(#ffac6e, #e85919 44%, #a52e08);
+  --kl-primary-shadow: inset 0 1px 2px #fff7, 0 0 16px #f6511545;
+  --kl-target-fill: #ff975550;
+  --kl-target-ring: #e85919;
   position: absolute;
   z-index: 12;
   inset: 0;
@@ -43,6 +48,11 @@
   --kl-warn: #795410;
   --kl-error: #922e48;
   --kl-preview: #eee6f1;
+  --kl-panel-bg: var(--kl-panel);
+  --kl-primary-bg: var(--kl-accent);
+  --kl-primary-shadow: none;
+  --kl-target-fill: #b168da50;
+  --kl-target-ring: #a75bd3;
   color-scheme: light;
 }
 
@@ -105,9 +115,10 @@
 .kai-live textarea { display: block; width: 100%; min-height: 91px; resize: vertical; }
 .kai-live :is(input, textarea)::placeholder { color: var(--kl-subtle); }
 .kai-live .kl-primary {
-  background: var(--kl-accent);
+  background: var(--kl-primary-bg);
   border-color: var(--kl-accent);
   color: var(--kl-accent-ink);
+  box-shadow: var(--kl-primary-shadow);
 }
 .kai-live .kl-primary:hover:not(:disabled) {
   background: color-mix(in srgb, var(--kl-accent) 86%, var(--kl-ink));
@@ -189,9 +200,9 @@
 .kl-state[data-state="working"], .kl-state[data-state="connecting"] { color: var(--kl-accent); }
 .kl-session, .kl-card {
   border: 1px solid var(--kl-border);
-  border-radius: 12px;
+  border-radius: 19px;
   min-width: 0;
-  background: var(--kl-panel);
+  background: var(--kl-panel-bg);
 }
 .kl-session {
   position: sticky;
@@ -273,9 +284,9 @@
   height: 26px;
   border: 2px solid white;
   border-radius: 50%;
-  background: #b168da50;
+  background: var(--kl-target-fill);
   transform: translate(-50%, -50%);
-  box-shadow: 0 0 0 3px #a75bd3, 0 0 0 8px #b168da50;
+  box-shadow: 0 0 0 3px var(--kl-target-ring), 0 0 0 8px var(--kl-target-fill);
 }
 .kl-empty { text-align: center; padding: 24px 10px; }
 .kl-empty-icon {
@@ -292,6 +303,11 @@
 .kl-empty-icon svg { width: 24px; height: 24px; }
 .kl-empty strong { display: block; font-size: 15px; font-weight: 650; }
 .kl-empty p { margin: 4px 0 0; }
+
+.kl-context dl { display: grid; gap: 8px; margin: 0; }
+.kl-context dl > div { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 8px; }
+.kl-context dt { color: var(--kl-muted); font-size: 11px; }
+.kl-context dd { margin: 0; font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
 
 .kl-goal-card .kl-card-head { padding-block: 5px; }
 .kl-goal-actions { justify-content: flex-end; margin-top: 9px; }
@@ -393,4 +409,116 @@
   .kl-shell { padding-inline: 10px; }
   .kl-header { flex-wrap: wrap; padding-bottom: 12px; }
   .kl-window h2 { max-width: 70vw; }
+}
+
+/* Dive Engine panels inside Kai Live */
+.kl-trace-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.kl-trace-actions button,
+.kl-agenda li button {
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--kl-border);
+  background: var(--kl-raised);
+  color: var(--kl-ink);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.kl-trace-actions button:hover,
+.kl-agenda li button:hover {
+  background: var(--kl-hover);
+}
+.kl-agenda ul {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.kl-agenda li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.kl-agenda li span {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.kl-dive summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  list-style: none;
+}
+.kl-dive summary svg {
+  width: 15px;
+  height: 15px;
+}
+.kl-dive summary span { flex: 1; }
+.kl-dive-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 14px 14px;
+  font-size: 12px;
+}
+.kl-dive-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.kl-dive-row select,
+.kl-dive-row input {
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--kl-border);
+  background: var(--kl-raised);
+  color: var(--kl-ink);
+  font-size: 12px;
+}
+.kl-dive-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.kl-dive-check input {
+  accent-color: var(--kl-accent);
+}
+
+/* Ember interaction details */
+.kai-live button { transition: transform .24s, box-shadow .24s, border-color .24s; }
+.kai-live button:hover:not(:disabled) { transform: translateY(-2px); }
+.kai-live .kl-card { transition: border-color .3s; }
+.kai-live .kl-card:hover { border-color: var(--kl-accent); }
+.light .kai-live .kl-session, .light .kai-live .kl-card { border-radius: 12px; }
+.light .kai-live button:hover:not(:disabled) { transform: none; }
+.light .kai-live .kl-card:hover { border-color: var(--kl-border); }
+.light .kai-live :is(.kl-trace-actions button, .kl-agenda li button) {
+  border-color: var(--line-hi, rgba(233, 215, 237, 0.22));
+  background: var(--stone, rgba(236, 220, 239, 0.08));
+  color: var(--ink, #f6edf8);
+}
+.light .kai-live :is(.kl-trace-actions button, .kl-agenda li button):hover {
+  background: var(--stone-hover, rgba(236, 220, 239, 0.16));
+}
+.light .kai-live .kl-dive-row :is(select, input) {
+  border-color: var(--line-hi, rgba(233, 215, 237, 0.22));
+  background: rgba(24, 17, 29, 0.65);
+  color: var(--ink, #f6edf8);
+}
+.light .kai-live .kl-dive-check input { accent-color: #b983d8; }
+@media (prefers-reduced-motion: reduce) {
+  .kai-live *, .kai-live *::before, .kai-live *::after { animation: none !important; transition: none !important; }
+  .kai-live button:hover:not(:disabled) { transform: none; }
 }

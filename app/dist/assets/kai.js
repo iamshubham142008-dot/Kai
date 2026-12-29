@@ -44472,7 +44472,8 @@ function KaiDraft({ draft, onClose, generate, openGmail, modelLabel }) {
   );
 }
 function preferredModel(hardware) {
-  return hardware?.ramGB < 20 && hardware?.vram < 6 ? "qwen2.5vl:3b" : "qwen2.5vl:7b";
+  const canRunLargerModel = hardware?.ramGB >= 20 || hardware?.vram >= 6;
+  return hardware?.recommendedModel || (canRunLargerModel ? "qwen2.5vl:7b" : "qwen2.5vl:3b");
 }
 function Glyph({ kind }) {
   const paths = {
@@ -44979,6 +44980,7 @@ function Connections({ state, onUpdate, busy, local, notify }) {
 }
 const jn = { yaw: 0, pitch: 0, zoom: 1 }, ds = { bins: new Uint8Array(64), level: 0 }, ap = {
   Resting: 10270463,
+  "Opening microphone": 6856447,
   Listening: 6856447,
   Thinking: 15643459,
   Looking: 7786158,
@@ -45279,6 +45281,8 @@ class r4 {
   session = 0;
   playId = 0;
   queue = Promise.resolve();
+  speechPending = false;
+  onSpeechEnd;
   talking = false;
   echoUntil = 0;
   fallbackWarned = false;
@@ -45342,6 +45346,7 @@ class r4 {
     this.output = void 0;
     this.outSpeaker = "default";
     this.talking = false;
+    this.speechPending = false;
     this.echoUntil = 0;
     this.queue = Promise.resolve();
     if (wasTalking) this.update(this.input ? "Listening" : "Resting");
@@ -45383,7 +45388,8 @@ class r4 {
       expressiveness,
       cadence
     });
-    this.queue = this.queue.then(async () => {
+    this.speechPending = true;
+    const queuedSpeech = this.queue.then(async () => {
       if (r !== this.playId) return;
       let nextPromise = fetchChunk(chunks[0]);
       for (let idx = 0; idx < chunks.length; idx++) {
@@ -45477,27 +45483,31 @@ class r4 {
         }
         if (r === this.playId) this.source = void 0;
       }
-      if (r === this.playId) {
+      if (r === this.playId && queuedSpeech === this.queue) {
         try {
           this.stopOutAnalyser?.();
         } catch {
         }
         this.stopOutAnalyser = void 0;
         this.talking = false;
+        this.speechPending = false;
         this.echoUntil = Date.now() + 260;
         this.update(this.input ? "Listening" : "Resting");
-        if (typeof this.onSpeechEnd === "function") this.onSpeechEnd();
+        this.onSpeechEnd?.();
       }
     }).catch((o) => {
       if (r === this.playId) {
         this.stopSpeech();
         this.error(o);
+        this.onSpeechEnd?.();
       }
     });
+    this.queue = queuedSpeech;
   }
   async listen(e, n = "once", onPreview, onTestError = this.error) {
     this.stopMic(), this.stopSpeech();
     this.micMode = n;
+    this.update("Opening microphone");
     const r = this.session;
     let o;
     try {
@@ -46678,7 +46688,7 @@ function BloomOrb({ state, still, audioLevel = 0 }) {
       imgErr ? /* @__PURE__ */ ht.createElement("div", { className: "bloom-orb-fallback", "aria-hidden": "true" }) : /* @__PURE__ */ ht.createElement("img", {
         className: "bloom-orb-img",
         src: "./assets/bloom-orb.png",
-        alt: "Kai Bloom interactive companion",
+        alt: "Kai interactive companion",
         draggable: false,
         onError: () => setImgErr(true)
       })
@@ -47918,6 +47928,8 @@ ${joined}`, Boolean(remote && includesNotes)
   const remote = services.providers.find((s) => s.id === services.active);
   const [loaded, setLoaded] = ht.useState(false);
   const saveQueue = ht.useRef(Promise.resolve());
+  const voiceConversation = ht.useRef(null);
+  const voiceOpening = ht.useRef(null);
   const scrollLocked = ht.useRef(false);
   const weatherGen = ht.useRef(0);
   const pollTick = ht.useRef(0);
@@ -47932,13 +47944,13 @@ ${joined}`, Boolean(remote && includesNotes)
   function updateServices(next) {
     const nextRemote = next.providers.find((s) => s.id === next.active);
     if (next.active !== services.active || remote?.model !== nextRemote?.model) {
-      ze.stopMic();
+      stopMicrophone();
       ze.stopSpeech();
       if (next.active === "local") Ve(() => ei(Je, true));
     }
     setServices(next);
   }
-  const [i, e] = ht.useState({}), [n, r] = ht.useState({}), [o, l] = ht.useState({}), [c, f] = ht.useState({}), [p, d] = ht.useState("Home"), [m, x] = ht.useState(false), [_, v] = ht.useState(""), [b, E] = ht.useState("General"), [M, y] = ht.useState([]), [O, T] = ht.useState([]), [z, G] = ht.useState({}), [w, B] = ht.useState("All"), [$, U] = ht.useState(""), [C, k] = ht.useState("Resting"), [Y, te] = ht.useState(""), [pe, oe] = ht.useState([]), [H, J] = ht.useState(""), [Q, me] = ht.useState(""), [N, F] = ht.useState(""), [re, P] = ht.useState(""), [Ee, Be] = ht.useState(false), [ae, ge] = ht.useState(0), [Pe, je] = ht.useState({}), [Ke, xt] = ht.useState([]), [It, pt] = ht.useState(false), [Et, q] = ht.useState(null), [lt, yt] = ht.useState(null), [kt, Ye] = ht.useState({}), [Ut, nt] = ht.useState(/* @__PURE__ */ new Date()), [et, V] = ht.useState(), [A, le] = ht.useState([]), [be, j] = ht.useState(""), [locFallback, setLocFallback] = ht.useState(""), [locBusy, setLocBusy] = ht.useState(false), [W, Ce] = ht.useState(""), Se = ht.useRef(null), qe = ht.useRef(null), ke = ht.useRef(null), xe = ht.useRef({}), we = ht.useRef(null), Qe = ht.useRef(/* @__PURE__ */ new Map()), [ze] = ht.useState(() => new r4(k, (I) => xe.current.heard(I), Ht, () => xe.current.cfg)), [Oe] = ht.useState(() => new s4(P, (I) => xe.current.gesture(I), Ht)), Je = i.model || preferredModel(n.hardware), displayModel = remote?.model || o.resolved || Je, engine = services.active + "/" + displayModel, Z = i.unit || "°C", Ue = (I) => Math.round(Z === "°F" ? I * 1.8 + 32 : I) + "°", Re = et?.data?.current, Ne = Ut.getHours(), Le = Ne < 12 ? "Good morning" : Ne < 18 ? "Good afternoon" : "Good evening", Te = Ne < 6 || Ne >= 20 ? RA : Ne < 12 ? $A : Ne >= 18 ? tw : S_, Ze = Re?.weather_code === 0 ? S_ : Re?.weather_code < 3 ? QT : Re?.weather_code > 49 ? ZT : $T;
+  const [i, e] = ht.useState({}), [n, r] = ht.useState({}), [o, l] = ht.useState({}), [c, f] = ht.useState({}), [p, d] = ht.useState("Home"), [m, x] = ht.useState(false), [_, v] = ht.useState(""), [b, E] = ht.useState("General"), [M, y] = ht.useState([]), [O, T] = ht.useState([]), [z, G] = ht.useState({}), [w, B] = ht.useState("All"), [$, U] = ht.useState(""), [C, k] = ht.useState("Resting"), [Y, te] = ht.useState(""), [pe, oe] = ht.useState([]), [H, J] = ht.useState(""), [Q, me] = ht.useState(""), [N, F] = ht.useState(""), [re, P] = ht.useState(""), [Ee, Be] = ht.useState(false), [ae, ge] = ht.useState(0), [Pe, je] = ht.useState({}), [Ke, xt] = ht.useState([]), [It, pt] = ht.useState(false), [Et, q] = ht.useState(null), [lt, yt] = ht.useState(null), [kt, Ye] = ht.useState({}), [Ut, nt] = ht.useState(/* @__PURE__ */ new Date()), [et, V] = ht.useState(), [A, le] = ht.useState([]), [be, j] = ht.useState(""), [locFallback, setLocFallback] = ht.useState(""), [locBusy, setLocBusy] = ht.useState(false), [W, Ce] = ht.useState(""), Se = ht.useRef(null), qe = ht.useRef(null), ke = ht.useRef(null), xe = ht.useRef({}), we = ht.useRef(null), Qe = ht.useRef(/* @__PURE__ */ new Map()), [ze] = ht.useState(() => new r4(k, (I) => xe.current.heard(I), Ht, () => xe.current.cfg)), [Oe] = ht.useState(() => new s4(P, (I) => xe.current.gesture(I), Ht)), Je = i.model || "auto", displayModel = remote?.model || (Je === "auto" ? "Automatic" : o.resolved || Je), engine = services.active + "/" + displayModel, Z = i.unit || "°C", Ue = (I) => Math.round(Z === "°F" ? I * 1.8 + 32 : I) + "°", Re = et?.data?.current, Ne = Ut.getHours(), Le = Ne < 12 ? "Good morning" : Ne < 18 ? "Good afternoon" : "Good evening", Te = Ne < 6 || Ne >= 20 ? RA : Ne < 12 ? $A : Ne >= 18 ? tw : S_, Ze = Re?.weather_code === 0 ? S_ : Re?.weather_code < 3 ? QT : Re?.weather_code > 49 ? ZT : $T;
   const turnContext = modelContext(pe, engine, Boolean(remote), i.cloudMemory === true);
   const voiceInputReady = voiceCatalog?.sttReady ?? voiceCatalog?.sttModels?.some((model) => model.installed) ?? Boolean(n.voice);
   ht.useEffect(() => {
@@ -48001,11 +48013,7 @@ ${joined}`, Boolean(remote && includesNotes)
     }
   }
   async function verifyInitial(info, providers) {
-    const model = info.config.model || preferredModel(info.hardware);
-    const check = await ei(model, providers.active === "local");
-    if (!info.config.model && check.online && !check.installed && check.alternative && !xe.current.cfg.model && providers.active === "local") {
-      await ti({ model: check.alternative });
-    }
+    await ei(info.config.model || "auto", providers.active === "local");
   }
   async function li() {
     const [I, providers, savedChat] = await Promise.all([
@@ -48054,6 +48062,8 @@ ${joined}`, Boolean(remote && includesNotes)
   }
   const draftValues = ht.useRef({});
   function ti(I) {
+    if (I.microphone === false || (I.continuousVoice === false && voiceConversation.current) ||
+        (I.cloudVoiceAutoSubmit === false && services.active !== "local")) stopMicrophone();
     for (const key of ["name", "wakeWord"]) {
       if (Object.hasOwn(I, key)) {
         draftValues.current[key] = I[key];
@@ -48079,7 +48089,7 @@ ${joined}`, Boolean(remote && includesNotes)
         if (I.microphone === false || Object.hasOwn(I, "mic") || Object.hasOwn(I, "sttModel"))
           await window.kaiVoiceSteer?.stop();
         if (Object.hasOwn(I, "mic")) {
-          ze.stopMic();
+          stopMicrophone();
           setMicTestResult("");
           setSttTestResult(null);
         }
@@ -48127,11 +48137,11 @@ ${joined}`, Boolean(remote && includesNotes)
       yt(null);
     }
   }
-  async function ni(I) {
+  async function ni(I, model = Je === "auto" ? o.recommended || preferredModel(n.hardware) : Je) {
     const _e = crypto.randomUUID();
     yt({ op: I, id: _e, status: "Preparing…" });
     try {
-      await vt(I, { model: Je }, _e);
+      await vt(I, { model }, _e);
       if (I === "voice") {
         await refreshVoiceCatalog();
         await Mi("Installed voice pack");
@@ -48141,7 +48151,30 @@ ${joined}`, Boolean(remote && includesNotes)
       yt(null);
     }
   }
+  function endVoiceConversation() {
+    clearTimeout(voiceConversation.current?.timer);
+    voiceConversation.current = null;
+  }
+  function canContinueVoice() {
+    const state = xe.current;
+    return state.cfg?.continuousVoice === true && state.cfg?.microphone === true &&
+      state.services?.active === "local" && state.voiceConversationAvailable && !document.hidden;
+  }
+  function scheduleVoiceFollowup() {
+    const conversation = voiceConversation.current;
+    if (!conversation?.turnComplete || conversation.timer != null || !canContinueVoice() ||
+        ze.micMode || ze.speechPending || xe.current.sending) return;
+    conversation.timer = setTimeout(() => {
+      conversation.timer = null;
+      if (voiceConversation.current === conversation && canContinueVoice() && !ze.micMode &&
+          !ze.speechPending && !xe.current.sending) {
+        Ve(() => xe.current.resumeVoice(conversation));
+      }
+    }, 420);
+  }
   function stopMicrophone() {
+    endVoiceConversation();
+    voiceOpening.current = null;
     if (ze.micMode === "test") {
       const result = !ze.input ? "Microphone test stopped." : ze.micPeak > 5e-3 ? "Microphone signal detected." : "No microphone signal detected.";
       setMicTestResult(result);
@@ -48149,9 +48182,13 @@ ${joined}`, Boolean(remote && includesNotes)
     if (ze.micMode === "preview") setSttTestResult({ status: "Transcript test stopped." });
     ze.stopMic();
   }
-  async function ln(mode = "once") {
-    await window.kaiVoiceSteer?.stop();
-    if (ze.micMode) {
+  async function ln(mode = "once", continuation = null) {
+    if (continuation && (voiceConversation.current !== continuation || !canContinueVoice())) return;
+    if (mode === "once" && !continuation) {
+      if (xe.current.stream) xe.current.stream.speechInterrupted = true;
+      ze.stopSpeech();
+    }
+    if (ze.micMode || voiceOpening.current) {
       const interruptedMode = ze.micMode;
       stopMicrophone();
       if (mode !== "preview" || interruptedMode === "preview") return;
@@ -48166,7 +48203,31 @@ ${joined}`, Boolean(remote && includesNotes)
     }
     if (mode === "test") setMicTestResult("Opening microphone…");
     if (mode === "preview") setSttTestResult({ status: "Listening… speak naturally now." });
-    const recordError = mode === "test" ? (error) => setMicTestResult(voiceTestError(error)) : mode === "preview" ? (error) => setSttTestResult({ status: voiceTestError(error) }) : Ht;
+    if (!continuation) endVoiceConversation();
+    if (mode === "once" && canContinueVoice()) {
+      voiceConversation.current = continuation || { timer: null, turnComplete: false };
+      voiceConversation.current.turnComplete = false;
+    }
+    const conversation = voiceConversation.current;
+    const recordError = mode === "test" ? (error) => setMicTestResult(voiceTestError(error))
+      : mode === "preview" ? (error) => setSttTestResult({ status: voiceTestError(error) })
+      : (error) => {
+        if (!ze.micMode && conversation === voiceConversation.current) endVoiceConversation();
+        Ht(error);
+      };
+    const opening = {};
+    voiceOpening.current = opening;
+    try {
+      await window.kaiVoiceSteer?.stop();
+    } catch (error) {
+      if (voiceOpening.current === opening) {
+        voiceOpening.current = null;
+        recordError(error);
+      }
+      return;
+    }
+    if (voiceOpening.current !== opening) return;
+    voiceOpening.current = null;
     try {
       const started = await ze.listen(i, mode, setSttTestResult, recordError);
       if (started && mode === "test") setMicTestResult("");
@@ -48476,14 +48537,15 @@ ${res.meanings.map((m2) => "• " + m2).join("\n")}`;
         return Qi(_e, De);
     }
   }
-  async function ci(I = Y) {
+  async function ci(I = Y, { preserveDraft = false, conversation = null, cloudVoice = false } = {}) {
     if (!loaded) {
       tt("Kai is starting. Try again in a moment.");
       return;
     }
     if (Q || xe.current.sending || !I.trim() && !H) return;
     if (!It && I.trim() === "/") {
-      v("Commands"), te("");
+      v("Commands");
+      if (!preserveDraft) te("");
       return;
     }
     const _e = I.trim() || "Describe this image.", De = crypto.randomUUID();
@@ -48506,15 +48568,22 @@ ${res.meanings.map((m2) => "• " + m2).join("\n")}`;
     scrollLocked.current = false;
     xe.current.sending = true;
     let modelCall = false;
+    if (!conversation) endVoiceConversation();
     const rt = H ? void 0 : It ? { kind: "write", text: I.trim() } : wy(_e), pn = u4(_e, !!H), Qt = pn ? [] : turnContext.history, Jt = H;
-    d("Home"), v(""), te(""), J(""), me(De), ze.stopSpeech(), oe((Dn) => [
+    const allowActions = !cloudVoice && !Jt && !pn;
+    if (ze.micMode === "once") stopMicrophone();
+    if (!preserveDraft) te("");
+    d("Home"), v(""), J(""), me(De), ze.stopSpeech(), oe((Dn) => [
       ...Dn.slice(-49),
       { role: "user", content: _e, image: Jt, localKey: De + "-u" },
       { role: "assistant", content: "", id: De, started: Date.now() }
     ]);
     const fi = (Dn) => oe((ii) => ii.map((Nn) => Nn.id === De ? { ...Nn, ...Dn } : Nn));
     xe.current.busy = De;
-    xe.current.stream = { id: De, buf: "", json: false, suggest: pn };
+    const stream = xe.current.stream = { id: De, buf: "", json: false, suggest: pn, spoke: false, speechInterrupted: false };
+    const speakReply = (text) => {
+      if (!stream.speechInterrupted && xe.current.cfg.speak && xe.current.voiceOutputReady) ze.say(text, xe.current.cfg);
+    };
     try {
       if (rt) {
         if (It && /^(?:cancel|cancel note|never mind|nevermind)[.!]?$/i.test(_e)) {
@@ -48548,11 +48617,11 @@ ${res.meanings.map((m2) => "• " + m2).join("\n")}`;
           await vt("notepad"), pt(Nn);
           const pa = Nn ? "I asked Windows to open Notepad. What should the note say? Type or dictate the text here, then review it before saving." : "I asked Windows to open Notepad.";
           fi({ content: pa, notepadHelp: true }), await Mi("Requested Notepad").catch(() => {
-          }), i.speak && voiceOutputReady && ze.say(pa, i);
+          }), speakReply(pa);
         }
         return;
       }
-      if (!Jt && !pn && i.inAppBrowser !== false) {
+      if (allowActions && i.inAppBrowser !== false) {
         if (!/^(?:do\s+it|retry|try\s+again|go\s+ahead)[.!?]*$/i.test(_e)) {
           workingRef.current = { ...workingRef.current, lastUserRequest: _e.slice(0, 260), updatedAt: Date.now() };
         }
@@ -48582,11 +48651,11 @@ ${res.meanings.map((m2) => "• " + m2).join("\n")}`;
           if (handled) return;
         }
       }
-      const action = !Jt && !pn && parseKaiAction(_e);
+      const action = allowActions && parseKaiAction(_e);
       if (action) {
         if (action.kind === "draft") {
           if (m) await D();
-          ze.stopMic();
+          stopMicrophone();
           setMailDraft(action);
           fi({ content: "Review your draft in Kai. Only you can send it from Gmail." });
         } else {
@@ -48595,7 +48664,7 @@ ${res.meanings.map((m2) => "• " + m2).join("\n")}`;
         }
         return;
       }
-      const Dn = !Jt && !pn && await da(_e);
+      const Dn = allowActions && await da(_e);
       if (Dn === "__CLEARED__") {
         tt("Chat cleared.");
         return;
@@ -48606,10 +48675,10 @@ ${res.meanings.map((m2) => "• " + m2).join("\n")}`;
           return;
         }
         fi({ content: Dn, question: _e });
-        if (i.speak && voiceOutputReady) ze.say(Dn, i);
+        speakReply(Dn);
         return;
       }
-      if (!Jt && !pn && i.inAppBrowser !== false) {
+      if (allowActions && i.inAppBrowser !== false) {
         if (services.active !== "unavailable" && shouldUseParallelPlanner(_e)) {
           modelCall = true;
           const handledParallel = await runParallelPlan(_e, fi, De);
@@ -48715,8 +48784,10 @@ Playing media: ${Boolean(page?.playing)}`;
         engine,
         source: remote?.name || "Local",
         question: Jt ? void 0 : _e
-      }), xe.current.cfg.speak && xe.current.voiceOutputReady && !xe.current.stream.json && xe.current.stream.buf && ze.say(xe.current.stream.buf, xe.current.cfg);
+      });
+      if (!stream.json) speakReply(stream.buf || (stream.spoke ? "" : ii));
     } catch (Dn) {
+      if (conversation && conversation === voiceConversation.current) endVoiceConversation();
       const ii = Dn.message.includes("Stopped") || Dn.message.includes("Cancelled");
       fi({
         content: ii ? "Stopped." : Dn.message.replace(/^.*?Error: /, ""),
@@ -48736,6 +48807,10 @@ Playing media: ${Boolean(page?.playing)}`;
       if (xe.current.busy === De) xe.current.busy = void 0;
       xe.current.stream = null;
       me(""), !ze.talking && !ze.input ? k((Dn) => Dn === "Error" ? Dn : "Resting") : ze.input && !ze.talking && k("Listening");
+      if (conversation && conversation === voiceConversation.current) {
+        conversation.turnComplete = true;
+        scheduleVoiceFollowup();
+      }
     }
   }
   function Ii(I) {
@@ -48780,6 +48855,11 @@ Playing media: ${Boolean(page?.playing)}`;
       return;
     }
     if (I.event === "configChanged" && I.config) {
+      if (I.config.microphone === false || (I.config.continuousVoice === false && voiceConversation.current) ||
+          (I.config.cloudVoiceAutoSubmit === false && xe.current.cfg?.cloudVoiceAutoSubmit === true && services.active !== "local")) {
+        stopMicrophone();
+      }
+      xe.current.cfg = { ...xe.current.cfg, ...I.config };
       e((prev) => ({ ...prev, ...I.config }));
       if (I.shortcuts) setShortcuts(I.shortcuts);
       return;
@@ -48807,60 +48887,67 @@ Playing media: ${Boolean(page?.playing)}`;
       (rt) => rt.map(
         (pn) => pn.id === I.id ? { ...pn, content: pn.content + I.delta } : pn
       )
-    ), /^\s*(\{|```)/.test(De.buf) && (De.json = true), i.speak && voiceOutputReady && !De.json && isSpeakableSentenceEnd(De.buf) && (ze.say(De.buf, i), De.buf = ""));
+    ), /^\s*(\{|```)/.test(De.buf) && (De.json = true));
+    if (!De.suggest && !De.speechInterrupted && i.speak && voiceOutputReady && !De.json && isSpeakableSentenceEnd(De.buf)) {
+      ze.say(De.buf, i);
+      De.buf = "";
+      De.spoke = true;
+    }
   }
   Object.assign(xe.current, {
     submit: ci,
     heard: (I, lang = "") => {
       if (lang && lang !== "en") tt("Heard (" + lang.toUpperCase() + "): " + I.slice(0, 48));
-      if (mailDraft) return;
+      if (mailDraft) {
+        endVoiceConversation();
+        return;
+      }
       if (_ === "Settings" && b === "AI & Vision") {
+        endVoiceConversation();
         tt("Close AI settings before dictating.");
         return;
       }
-      if (services.active !== "local") {
+      const reviewTranscript = (message) => {
+        endVoiceConversation();
         d("Home");
-        te(I);
-        tt("Review your transcript, then press Send.");
-        return;
+        te((draft) => [draft, I].filter((text) => text.trim()).join("\n").slice(0, 6e3));
+        tt(message);
+      };
+      const cfg = xe.current.cfg;
+      const cloudVoice = Boolean(remote && cfg.internet && !cfg.offlineMode && cfg.cloudVoiceAutoSubmit === true);
+      if (services.active !== "local" && !cloudVoice) return reviewTranscript("Review your transcript, then press Send.");
+      if (Q || xe.current.sending) return reviewTranscript("Kai is busy. Review your transcript, then press Send.");
+      if (It) return reviewTranscript("Check your note, then press Send.");
+      const command = lm(I)[0];
+      if (["power", "end", "delete memory"].includes(command)) {
+        return reviewTranscript("Review this command, then press Send to continue.");
       }
-      if (Q || xe.current.sending) {
-        te(I), tt("Kai is busy. Review your transcript, then press Send.");
-        return;
+      if (cloudVoice && (H || command || I.startsWith("/") || wy(I) || parseKaiAction(I))) {
+        return reviewTranscript("Review this transcript, then press Send to continue.");
       }
-      if (It && !H) {
-        d("Home"), te(I), tt("Check your note, then press Send.");
-        return;
-      }
-      if (!remote && !H && typeof ze === "object") {
-        ze.onSpeechEnd = () => xe.current.onSpeechEnd?.();
-      }
+      if (cloudVoice) return ci(I, { preserveDraft: true, cloudVoice: true });
       if (I.trim().startsWith("/briefing")) {
+        endVoiceConversation();
         Ii("Briefing");
-        te("");
         return;
       }
       if (I.trim().startsWith("/files")) {
+        endVoiceConversation();
         Ii("Files");
-        te("");
         return;
       }
       if (!H && !It) {
         const allR = [...defaultRoutines, ...customRoutines];
-        const lowQ = _e.toLowerCase().replace(/^(?:please\s+)?(?:run|start|activate)\s+(?:my\s+|the\s+)?/i, "").replace(/[.!?]+$/, "").trim();
+        const lowQ = I.toLowerCase().replace(/^(?:please\s+)?(?:run|start|activate)\s+(?:my\s+|the\s+)?/i, "").replace(/[.!?]+$/, "").trim();
         const hitR = allR.find((rt2) => rt2.trigger?.toLowerCase() === lowQ);
         if (hitR) {
+          endVoiceConversation();
           Ii("Routines");
           setAutoRoutineTrigger(hitR.trigger);
-          te("");
           return;
         }
       }
-      if (["power", "end", "delete memory"].includes(lm(I)[0])) {
-        d("Home"), te(I), tt("Review this command, then press Send to continue.");
-        return;
-      }
-      ci(I);
+      return ci(I, { preserveDraft: true, conversation: voiceConversation.current });
     },
     gesture: ee,
     model: Je,
@@ -48876,15 +48963,8 @@ Playing media: ${Boolean(page?.playing)}`;
     rows: O,
     setVitalsOpen,
     services,
-    onSpeechEnd: () => {
-      if (xe.current.cfg?.continuousVoice === true && xe.current.services?.active === "local" && !ze.input && !document.hidden) {
-        setTimeout(() => {
-          if (xe.current.cfg?.continuousVoice === true && xe.current.services?.active === "local" && !ze.input && !ze.talking && !xe.current.busy) {
-            Ve(() => ln());
-          }
-        }, 420);
-      }
-    },
+    voiceConversationAvailable: !mailDraft && !_ && p === "Home" && !H && !It,
+    resumeVoice: (conversation) => ln("once", conversation),
     weather: async () => {
       if (!et || !i.internet) return;
       const gen = weatherGen.current;
@@ -48893,6 +48973,13 @@ Playing media: ${Boolean(page?.playing)}`;
       if (weatherGen.current === gen) V({ place, data });
     }
   }), ht.useEffect(() => {
+    ze.onSpeechEnd = scheduleVoiceFollowup;
+    const stopHiddenVoice = () => {
+      if (document.hidden && (voiceConversation.current || voiceOpening.current || ze.micMode === "once")) {
+        stopMicrophone();
+      }
+    };
+    document.addEventListener("visibilitychange", stopHiddenVoice);
     const I = window.kai.listen((Jt) => xe.current.streamEvent(Jt));
     Ve(li);
     const _e = setInterval(() => {
@@ -48922,12 +49009,17 @@ Playing media: ${Boolean(page?.playing)}`;
     }), 3e4), pn = setInterval(() => xe.current.weather().catch(() => {
     }), 18e5), Qt = (Jt) => {
       if (document.querySelector("dialog[open]")) return;
-      Jt.key === "Escape" && (document.querySelector(".dialog") ? v("") : document.querySelector(".bloom-vitals-pop") ? xe.current.setVitalsOpen?.(false) : xe.current.busy && Ki()), Jt.key === "/" && !Jt.ctrlKey && !Jt.metaKey && !Jt.altKey && !Jt.target.isContentEditable && !document.querySelector(".dialog") && !["TEXTAREA", "INPUT", "SELECT"].includes(Jt.target.tagName) && (Jt.preventDefault(), Ce(""), v("Commands"));
+      Jt.key === "Escape" && (document.querySelector(".dialog") ? v("") : document.querySelector(".bloom-vitals-pop") ? xe.current.setVitalsOpen?.(false) : (xe.current.busy || ze.micMode === "once" || voiceConversation.current) && Ki()), Jt.key === "/" && !Jt.ctrlKey && !Jt.metaKey && !Jt.altKey && !Jt.target.isContentEditable && !document.querySelector(".dialog") && !["TEXTAREA", "INPUT", "SELECT"].includes(Jt.target.tagName) && (Jt.preventDefault(), Ce(""), v("Commands"));
     };
     return window.addEventListener("keydown", Qt), () => {
+      if (voiceConversation.current || voiceOpening.current || ze.micMode) stopMicrophone();
+      ze.onSpeechEnd = undefined;
+      document.removeEventListener("visibilitychange", stopHiddenVoice);
       I(), [_e, De, rt, pn].forEach(clearInterval), window.removeEventListener("keydown", Qt);
     };
   }, []), ht.useEffect(() => {
+    if (!xe.current.voiceConversationAvailable && voiceConversation.current) stopMicrophone();
+  }, [p, _, H, It, mailDraft]), ht.useEffect(() => {
     !scrollLocked.current && ke.current && (ke.current.scrollTop = ke.current.scrollHeight);
   }, [pe, p]), ht.useEffect(() => {
     if (_ === "Settings") navigator.mediaDevices.enumerateDevices().then(xt).catch(Ht);
@@ -48976,7 +49068,7 @@ Playing media: ${Boolean(page?.playing)}`;
     ...(n.apps || []).map((I) => ["Open " + I, "open " + I])
   ].filter(
     ([I, _e]) => (I + " " + _e).toLowerCase().includes(W.toLowerCase())
-  ), Ge = !!ze.input, We = (I = false) => L.jsxs("div", {
+  ), Ge = !!ze.input, micActive = Boolean(ze.micMode), We = (I = false) => L.jsxs("div", {
     className: "feed",
     children: [
       M.slice(0, I ? 100 : 4).map(
@@ -49047,7 +49139,7 @@ Playing media: ${Boolean(page?.playing)}`;
           }),
           L.jsxs("div", {
             className: "bloom-subline",
-            children: ["How shall we ", L.jsx("em", { children: "bloom" }), " today?"]
+            children: ["What would you like to ", L.jsx("em", { children: "do" }), "?"]
           }),
           L.jsx("div", { className: "bloom-tagline", children: "Write · Learn · Create · Solve" })
         ]
@@ -49065,12 +49157,12 @@ Playing media: ${Boolean(page?.playing)}`;
         children: [
           L.jsx("button", {
             type: "button",
-            className: "bloom-voice-btn" + (Ge ? " active" : ""),
-            "aria-label": Ge ? "Stop listening" : "Start voice listening",
-            "aria-pressed": Ge,
-            title: Ge ? "Stop listening" : "Talk to Kai",
+            className: "bloom-voice-btn" + (micActive ? " active" : ""),
+            "aria-label": micActive ? "Stop listening" : "Start voice listening",
+            "aria-pressed": micActive,
+            title: micActive ? "Stop listening" : "Talk to Kai",
             onClick: () => Ve(() => ln()),
-            children: L.jsx(BloomIcon, { name: Ge ? "mic" : "micOff", size: 17 })
+            children: L.jsx(BloomIcon, { name: micActive ? "mic" : "micOff", size: 17 })
           }),
           L.jsx(BloomWaveform, { active: Ge || ze.talking, level: ae }),
           L.jsx("button", {
@@ -49092,7 +49184,7 @@ Playing media: ${Boolean(page?.playing)}`;
         "data-state": C,
         children: [
           L.jsx("i", { "aria-hidden": "true" }),
-          C === "Listening" ? "Voice mode · Listening" : C === "Transcribing" ? "Voice mode · Transcribing…" : C === "Speaking" ? "Voice mode · Speaking" : C === "Thinking" ? "Kai · Thinking…" : C === "Looking" ? "Kai · Looking…" : C === "Error" ? "Kai · Check status" : voiceInputReady && voiceOutputReady ? "Voice mode · Ready" : voiceInputReady ? "Microphone · Ready" : voiceOutputReady ? "Voice playback · Ready" : "Kai · Ready"
+          C === "Opening microphone" ? "Opening microphone…" : C === "Listening" ? "Voice mode · Listening" : C === "Transcribing" ? "Voice mode · Transcribing…" : C === "Speaking" ? "Voice mode · Speaking" : C === "Thinking" ? "Kai · Thinking…" : C === "Looking" ? "Kai · Looking…" : C === "Error" ? "Kai · Check status" : voiceInputReady && voiceOutputReady ? "Voice mode · Ready" : voiceInputReady ? "Microphone · Ready" : voiceOutputReady ? "Voice playback · Ready" : "Kai · Ready"
         ]
       }),
       !!pe.length && L.jsx("div", {
@@ -49148,7 +49240,7 @@ Playing media: ${Boolean(page?.playing)}`;
                       children: rt
                     })
                   },
-                  children: I.content || (Q === I.id && Ut.getTime() - I.started > 3e3 ? "Waiting for " + displayModel + " · " + Math.floor((Ut.getTime() - I.started) / 1e3) + " s" : "•••")
+                  children: I.content || (Q === I.id && Ut.getTime() - I.started > 3e3 ? "Waiting for " + (!remote && Je === "auto" ? "local AI" : displayModel) + " · " + Math.floor((Ut.getTime() - I.started) / 1e3) + " s" : "•••")
                 }),
                 I.file && L.jsx("small", {
                   style: { userSelect: "text" },
@@ -49317,7 +49409,7 @@ Playing media: ${Boolean(page?.playing)}`;
     Ye({
       ...I,
       Ollama: _e.online ? "Connected" : "Offline",
-      [Je]: _e.detail,
+      [displayModel]: _e.detail,
       "Reply test": Et?.model === Je && Et.message ? Et.message : "Not tested",
       Microphone: Ge ? "Active" : micTestResult || "Not tested",
       "Speech recognition": voiceInputReady ? "Ready" : "Whisper model needed",
@@ -49378,7 +49470,7 @@ Playing media: ${Boolean(page?.playing)}`;
                 Dt("browserEngine", ["Brave", "Edge (Bing)"], "Brave")
               ),
               at("Temperature", Dt("unit", ["°C", "°F"])),
-              /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "About Kai", /* @__PURE__ */ ht.createElement("small", null, "Desktop companion")), /* @__PURE__ */ ht.createElement("small", null, "Version 2.0 Preview 1")),
+              /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "About Kai", /* @__PURE__ */ ht.createElement("small", null, "Desktop companion")), /* @__PURE__ */ ht.createElement("small", null, "Version " + (n.version || "2.1.0"))),
               /* @__PURE__ */ ht.createElement(UpdaterSection, { ht, call: vt, notify: tt }),
               L.jsxs("div", {
                 className: "actions",
@@ -49506,7 +49598,17 @@ Playing media: ${Boolean(page?.playing)}`;
                     ),
                     at(
                       "2. Local model",
-                      Dt("model", ["qwen2.5vl:7b", "qwen2.5vl:3b"], Je)
+                      L.jsxs("select", {
+                        "aria-label": "Local model",
+                        value: Je,
+                        onChange: (event) => ti({ model: event.target.value }),
+                        children: [
+                          L.jsx("option", { value: "auto", children: "Automatic" }),
+                          L.jsx("option", { value: "qwen2.5vl:7b", children: "Qwen2.5-VL 7B" }),
+                          L.jsx("option", { value: "qwen2.5vl:3b", children: "Qwen2.5-VL 3B" })
+                        ]
+                      }),
+                      "Automatic picks an installed model for each request."
                     ),
                     at(
                       o.installed ? "Model installed" : "Download via Ollama",
@@ -49517,7 +49619,7 @@ Playing media: ${Boolean(page?.playing)}`;
                           tt(result.detail);
                         }),
                         children: "Verify model"
-                      }) : o.online ? Kt("pull", "Download") : L.jsx("button", {
+                      }) : o.online ? Kt("pull", "Download " + (Je === "auto" ? o.recommended || preferredModel(n.hardware) : Je)) : L.jsx("button", {
                         className: "soft",
                         onClick: () => Ve(() => ei()),
                         children: "Check again"
@@ -49560,6 +49662,10 @@ Playing media: ${Boolean(page?.playing)}`;
                 L.jsx("p", {
                   children: "Use a multilingual Whisper model so Kai accurately understands English, Hindi, Hinglish, and 90+ languages offline. Audio is automatically resampled to 16 kHz and normalized."
                 }),
+                St("continuousVoice", "Continuous voice conversation (Local AI only)",
+                  "Start with Talk to Kai. Listening resumes after each reply so you can ask follow-ups hands-free."),
+                St("cloudVoiceAutoSubmit", "Auto-send voice transcripts to Cloud AI",
+                  "When Cloud AI is active, send recognized text to the selected provider automatically. Audio is transcribed on this device. Recognized commands and attachments still require review."),
                 at(
                   "Input language",
                   L.jsx("select", {
@@ -50469,9 +50575,9 @@ Playing media: ${Boolean(page?.playing)}`;
               }),
               L.jsx("button", {
                 type: "button",
-                className: "bloom-tool-btn" + (Ge ? " active" : ""),
-                title: Ge ? "Stop listening" : "Talk to Kai",
-                "aria-label": Ge ? "Stop listening" : "Talk to Kai",
+                className: "bloom-tool-btn" + (micActive ? " active" : ""),
+                title: micActive ? "Stop listening" : "Talk to Kai",
+                "aria-label": micActive ? "Stop listening" : "Talk to Kai",
                 onClick: () => Ve(() => ln()),
                 children: L.jsx(BloomIcon, { name: "mic", size: 17 })
               }),
@@ -50973,7 +51079,7 @@ Playing media: ${Boolean(page?.playing)}`;
             children: [
               L.jsx("img", { src: "./assets/bloom-logo.svg", alt: "" }),
               L.jsx("span", { className: "bloom-brand__word", children: "KAI" }),
-              L.jsx("span", { className: "bloom-brand__sub", children: "BLOOM ASSISTANT" })
+              L.jsx("span", { className: "bloom-brand__sub", children: "AI ASSISTANT" })
             ]
           }),
           L.jsxs("nav", {
@@ -51224,7 +51330,7 @@ Playing media: ${Boolean(page?.playing)}`;
                     type: "button",
                     className: "recording",
                     onClick: () => {
-                      ze.stopMic(), Oe.stop(), vt("killSensors").catch(() => {});
+                      stopMicrophone(), Oe.stop(), vt("killSensors").catch(() => {});
                     },
                     title: "Stop active sensors (mic / system audio / camera / screen)",
                     "aria-label": "Stop active sensors",
@@ -51466,7 +51572,7 @@ Playing media: ${Boolean(page?.playing)}`;
         config: i,
         setConfig: ti,
         onVerify: ei,
-        onPull: (model) => Ve(() => { ti({ model }); dn("AI & Vision"); }),
+        onPull: (model) => Ve(async () => { dn("AI & Vision"); await ni("pull", model); }),
         onComplete: () => setShowOnboarding(false)
       }),
       N && L.jsxs("button", {

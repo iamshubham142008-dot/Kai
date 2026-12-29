@@ -2,8 +2,13 @@ const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { createInterface } = require("node:readline");
 
+const { ExecutionGate, TraceStore, createWindowBinding } = require("./execution-gate.cjs");
+const { isMessageFieldControl, requiresApproval } = require("./consent.cjs");
+const { buildFrameFromNativeImage, ViewBaseline } = require("./cv-watch.cjs");
+
 const WINDOW_ID = /^window:([1-9]\d{0,19}):\d{1,10}$/;
-const CONTROL_ACTIONS = new Set(["invoke", "setValue", "scroll"]);
+const CONTROL_ACTIONS = new Set(["invoke", "toggle", "select", "setValue", "scroll"]);
+const STATEFUL_ACTIONS = new Set(["toggle", "select", "setValue"]);
 const KEYS = new Set([
   "Enter", "Tab", "Shift+Tab", "Backspace", "Delete", "Space", "Home", "End",
   "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
@@ -15,6 +20,8 @@ const NATIVE_STALE_CONTROL = new Set([
   "The control is disabled.",
   "The control does not support this action.",
   "The control can no longer be invoked.",
+  "The control can no longer be toggled.",
+  "The control can no longer be selected.",
   "The control can no longer be edited.",
   "The control can no longer scroll.",
 ]);
@@ -108,8 +115,10 @@ function actionRequest(args, snapshot) {
   let control;
   switch (op) {
     case "invoke":
+    case "toggle":
+    case "select":
       control = selectedControl(args, snapshot, op);
-      detail = `Activate ${controlLabel(control)}.`;
+      detail = `${op === "toggle" ? "Toggle" : op === "select" ? "Select" : "Activate"} ${controlLabel(control)}.`;
       break;
     case "scroll":
       if (args.direction !== "up" && args.direction !== "down") throw Error("Choose scroll up or down.");
@@ -132,10 +141,12 @@ function actionRequest(args, snapshot) {
       break;
     }
     case "click":
+    case "dblclick":
+    case "rclick":
       if (!fraction(args.x) || !fraction(args.y)) throw Error("Choose a point inside the selected window.");
       command.x = args.x;
       command.y = args.y;
-      detail = `Left-click ${Math.round(args.x * 100)}% from the left and ${Math.round(args.y * 100)}% from the top.`;
+      detail = `${op === "dblclick" ? "Double-click" : op === "rclick" ? "Right-click" : "Left-click"} ${Math.round(args.x * 100)}% from the left and ${Math.round(args.y * 100)}% from the top.`;
       break;
     case "key": {
       if (!KEYS.has(args.key)) throw Error("That key is unavailable in live control.");
@@ -185,26 +196,102 @@ function targetChanged(previous, before, command, control, nativeImage) {
   return focused?.id !== next?.id || focused?.name !== next?.name || focused?.role !== next?.role;
 }
 
-function observedChange(before, after) {
-  if (windowStateChanged(before, after) || before.image !== after.image) return true;
+function changeEvidence(before, after) {
+  if (windowStateChanged(before, after)) return "structure";
   const byId = new Map(after.controls.map((control) => [control.id, control]));
-  return before.controls.length !== after.controls.length || before.controls.some((control) => {
+  const controlsChanged = before.controls.length !== after.controls.length || before.controls.some((control) => {
     const next = byId.get(control.id);
     return !next || JSON.stringify(control) !== JSON.stringify(next);
   });
+  if (controlsChanged) return "structure";
+  const visualChange = after.cvDelta?.isVisualChange ?? (before.image !== after.image);
+  return visualChange ? "visual" : null;
+}
+
+function actionOutcome(stateful, change, verification, attempts) {
+  if (verification?.status === "matched" || verification?.status === "already_satisfied") {
+    return { status: "verified", evidence: verification.status === "matched" ? "control_state" : "already_satisfied", attempts };
+  }
+  if (stateful) {
+    const unavailable = !verification || verification.status === "unavailable";
+    return { status: "unverified", evidence: unavailable ? "state_unavailable" : "state_mismatch", attempts };
+  }
+  return change
+    ? { status: "observed_change", evidence: change, attempts }
+    : { status: "unverified", evidence: "no_change", attempts };
 }
 
 function createLiveSession({
   desktopCapturer, nativeImage, globalShortcut, confirm, onStop, appPath, authorizeProcess,
+  notch, cursorOverlay,
   spawnProcess = spawn, platform = process.platform, idleMs = 300_000, operationMs = 10_000, settleMs = 200,
 }) {
   let current;
+  let options = {
+    controlMode: "always",
+    showNotch: true,
+    showCursor: true,
+    instantCursor: false,
+  };
+  const gate = new ExecutionGate();
+  const trace = new TraceStore();
+  const baseline = new ViewBaseline();
+
+  function setOptions(patch = {}) {
+    if (patch.controlMode === "always" || patch.controlMode === "smart") options.controlMode = patch.controlMode;
+    if (typeof patch.showNotch === "boolean") {
+      options.showNotch = patch.showNotch;
+      if (!options.showNotch) notch?.hide?.();
+      else if (current?.active) notch?.show?.({ phase: "ready", text: current.title || "Kai Live active" });
+    }
+    if (typeof patch.showCursor === "boolean") {
+      options.showCursor = patch.showCursor;
+      if (!options.showCursor) cursorOverlay?.hide?.();
+    }
+    if (typeof patch.instantCursor === "boolean") options.instantCursor = patch.instantCursor;
+    return { ...options };
+  }
+
+  function screenPointFor(snapshot, x, y) {
+    if (!snapshot || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+    if (!Number.isFinite(snapshot.left) || !Number.isFinite(snapshot.top)) return null;
+    return {
+      x: snapshot.left + Math.round(x * Math.max(1, snapshot.width - 1)),
+      y: snapshot.top + Math.round(y * Math.max(1, snapshot.height - 1)),
+    };
+  }
+
+  function preGlide({ x, y, label: text = "", instant } = {}) {
+    if (!current?.active || !options.showCursor || !cursorOverlay) return false;
+    const pt = screenPointFor(current.latest, x, y);
+    if (!pt) return false;
+    return cursorOverlay.moveTo({ ...pt, label: text, click: false, instant: instant ?? options.instantCursor });
+  }
+
+  function annotate({ id, x, y, label: text = "" } = {}) {
+    if (!current?.active || !cursorOverlay || !current.latest) return false;
+    const snap = current.latest;
+    const control = id ? snap.controls.find((c) => c.id === id) : null;
+    if (control?.bounds) {
+      return cursorOverlay.annotate({ box: control.bounds, label: text || control.name || control.role });
+    }
+    const pt = screenPointFor(snap, control?.x ?? x, control?.y ?? y);
+    if (!pt) return false;
+    return cursorOverlay.annotate({
+      box: { left: pt.x - 42, top: pt.y - 22, width: 84, height: 44 },
+      label: text || control?.name || "Target",
+    });
+  }
 
   function endSession(reason, notify = true) {
     if (!current) return false;
     const session = current;
     current = undefined;
     clearTimeout(session.idle);
+    gate.bumpCancelGeneration();
+    baseline.reset();
+    notch?.hide?.();
+    cursorOverlay?.hide?.();
     const error = Error(reason);
     session.abort.abort(error);
     session.action?.abort.abort(error);
@@ -213,6 +300,7 @@ function createLiveSession({
     }
     session.helper?.close(error);
     session.latest = undefined;
+    trace.record({ kind: "stop", summary: reason });
     if (session.active && notify) onStop?.(reason);
     return true;
   }
@@ -227,6 +315,10 @@ function createLiveSession({
     if (session && (!session.active || session.action?.nativePending)) {
       stop(session.active ? "Live session ended while pausing a Windows operation." : reason);
     } else if (session) {
+      gate.bumpCancelGeneration();
+      cursorOverlay?.hide?.();
+      notch?.update?.({ phase: "paused", text: "Paused" });
+      trace.record({ kind: "pause", summary: reason });
       session.observationVersion++;
       session.latest = undefined;
       session.action?.abort.abort(Error(reason));
@@ -303,8 +395,8 @@ function createLiveSession({
     }
   }, "Windows control timed out.", action);
 
-  async function nativeState(session, action) {
-    const result = await request(session, { op: "observe" }, action);
+  async function nativeState(session, action, verifyAction) {
+    const result = await request(session, verifyAction ? { op: "observe", verifyAction: true } : { op: "observe" }, action);
     if (authorizeProcess && (typeof result.processName !== "string" || !result.processName
       || authorizeProcess(result.processName) === false)) {
       throw Error("Control isn't allowed for the selected app.");
@@ -316,25 +408,51 @@ function createLiveSession({
     return result;
   }
 
-  async function capture(session, action) {
-    const result = await nativeState(session, action);
+  async function capture(session, action, verifyAction = false) {
+    const result = await nativeState(session, action, verifyAction);
+    if (verifyAction) action.verification = result.verification;
     const source = await sourceFor(session, true, action);
-    return {
+    const jpegBuf = source.thumbnail.toJPEG(80);
+    const image = jpegBuf.toString("base64");
+    const controls = result.controls.filter((control) => typeof control?.id === "string").map((control) => ({
+      id: control.id,
+      name: label(control.name),
+      role: label(control.role),
+      actions: Array.isArray(control.actions) ? control.actions.filter((action) => CONTROL_ACTIONS.has(action)).sort() : [],
+      x: fraction(control.x) ? control.x : null,
+      y: fraction(control.y) ? control.y : null,
+      focused: control.focused === true,
+      ...(control.bounds && Number.isFinite(control.bounds.left) ? { bounds: control.bounds } : {}),
+    }));
+    const boundsObj = Number.isFinite(result.left) && Number.isFinite(result.top)
+      ? { left: result.left, top: result.top, width: result.width, height: result.height }
+      : null;
+    const frame = nativeImage ? buildFrameFromNativeImage(nativeImage, jpegBuf, { hwnd: session.hwnd, bounds: boundsObj }) : null;
+    const cvInfo = frame ? baseline.update(frame, image, controls) : null;
+    const out = {
       ok: true,
       title: label(result.title) || label(source.name) || "Selected window",
-      controls: result.controls.filter((control) => typeof control?.id === "string").map((control) => ({
-        id: control.id,
-        name: label(control.name),
-        role: label(control.role),
-        actions: Array.isArray(control.actions) ? control.actions.filter((action) => CONTROL_ACTIONS.has(action)).sort() : [],
-        x: fraction(control.x) ? control.x : null,
-        y: fraction(control.y) ? control.y : null,
-        focused: control.focused === true,
-      })),
+      controls,
       width: result.width,
       height: result.height,
-      image: source.thumbnail.toJPEG(80).toString("base64"),
+      image,
+      ...(boundsObj ? { left: result.left, top: result.top } : {}),
+      ...(result.diff ? { diff: result.diff } : {}),
+      ...(cvInfo ? {
+        cvDelta: {
+          changedTiles: cvInfo.delta.changedTiles,
+          globalMad: cvInfo.delta.globalMad,
+          edgeMad: cvInfo.delta.edgeMad,
+          dirtyMaskHex: cvInfo.delta.dirtyMaskHex,
+          isVisualChange: cvInfo.delta.isVisualChange,
+          dtMs: cvInfo.dtMs,
+        },
+        imageDeduped: cvInfo.deduped,
+        ...(cvInfo.dirtyBbox ? { dirtyBbox: cvInfo.dirtyBbox } : {}),
+      } : {}),
     };
+    session.binding = createWindowBinding({ hwnd: session.hwnd, processName: result.processName, title: out.title });
+    return out;
   }
 
   async function start({ id } = {}) {
@@ -342,7 +460,7 @@ function createLiveSession({
     const match = typeof id === "string" && id.match(WINDOW_ID);
     if (!match) throw Error("Choose a window for live control.");
     if (current) throw Error("A live session is already open.");
-    const session = { sourceId: id, hwnd: match[1], abort: new AbortController(), observationVersion: 0 };
+    const session = { sourceId: id, hwnd: match[1], abort: new AbortController(), observationVersion: 0, manualSeq: 0 };
     current = session;
     touch(session);
     try {
@@ -362,8 +480,13 @@ function createLiveSession({
       const result = await nativeState(session);
       ensureCurrent(session);
       session.active = true;
+      session.title = label(result.title) || title;
+      gate.reset();
+      baseline.reset();
+      trace.reset(session.title);
+      if (options.showNotch) notch?.show?.({ phase: "ready", text: session.title });
       touch(session);
-      return { ok: true, title: label(result.title) || title };
+      return { ok: true, title: session.title };
     } catch (error) {
       if (current === session) stop(error.message);
       throw error;
@@ -431,12 +554,53 @@ function createLiveSession({
     }
   }
 
-  const act = (args) => runAction(async (session, action) => {
+  async function settledObservation(session, action, verifyAction) {
+    let settle;
+    try {
+      await waitFor(session, () => new Promise((resolve) => { settle = setTimeout(resolve, settleMs); }), undefined, action);
+    } finally {
+      clearTimeout(settle);
+    }
+    return capture(session, action, verifyAction);
+  }
+
+  const act = (rawArgs) => runAction(async (session, action) => {
+    const args = rawArgs?.action && typeof rawArgs.action === "object" ? rawArgs.action : rawArgs;
+    const meta = rawArgs?.action ? rawArgs : {};
     const previous = session.latest;
     if (!previous) throw Error("Observe the selected window before acting.");
     const { command, detail, control } = actionRequest(args, previous);
-    await ask(session, "Allow this live action?", `Window: ${previous.title}\n\n${detail}`, action);
-    ensureCurrent(session, action);
+
+    const riskCheck = requiresApproval(command, previous, options.controlMode);
+    const actionKey = Number.isSafeInteger(meta.seq) && meta.seq > 0
+      ? { runId: `plan:${meta.runId || "live"}`, planRevision: meta.planRevision || 0, seq: meta.seq }
+      : { runId: "manual", planRevision: 0, seq: ++session.manualSeq };
+    const gateCheck = gate.check({
+      ...actionKey,
+      op: command.op,
+      usesElementId: Boolean(control),
+      boundWindow: session.binding,
+      currentWindow: session.binding,
+      isConsequential: riskCheck.consequential && options.controlMode === "smart",
+      consequentialAuthorized: false,
+    });
+    if (!gateCheck.allow && gateCheck.code !== "CONSENT_REQUIRED") {
+      throw Error(gateCheck.reason);
+    }
+
+    if (riskCheck.required) {
+      const heading = options.controlMode === "smart" && riskCheck.consequential
+        ? `Confirm consequential action (${riskCheck.reason})?`
+        : "Allow this live action?";
+      await ask(session, heading, `Window: ${previous.title}\n\n${detail}`, action);
+      ensureCurrent(session, action);
+    }
+
+    if (options.showCursor && cursorOverlay) {
+      const pt = screenPointFor(previous, control?.x ?? command.x, control?.y ?? command.y);
+      if (pt) cursorOverlay.moveTo({ ...pt, label: control?.name || command.op, click: command.op.includes("click"), instant: options.instantCursor });
+    }
+    notch?.update?.({ phase: "acting", text: control?.name ? `${command.op} “${control.name}”` : command.op });
 
     session.latest = undefined;
     let performed = false;
@@ -445,27 +609,64 @@ function createLiveSession({
       await request(session, { op: "focus", ownerPid: process.pid }, action);
       const before = await capture(session, action);
       if (targetChanged(previous, before, command, control, nativeImage)) throw staleTarget();
-      await request(session, command, action);
-      performed = true;
-      let settle;
-      try {
-        await waitFor(session, () => new Promise((resolve) => { settle = setTimeout(resolve, settleMs); }), undefined, action);
-      } finally {
-        clearTimeout(settle);
+      const currentRisk = requiresApproval(command, before, options.controlMode);
+      if (currentRisk.required && !riskCheck.required) throw staleTarget("Approval is now required for the action.");
+      const canRetry = !currentRisk.required && command.op === "setValue" && control?.role === "edit" && control.name &&
+        !isMessageFieldControl(control) && !/[\r\n\t]/u.test(command.text);
+      const stateful = STATEFUL_ACTIONS.has(command.op);
+      gate.commit({ ...actionKey, op: command.op, isConsequential: currentRisk.consequential });
+      const result = await request(session, canRetry ? { ...command, allowRetry: true } : command, action);
+      let attempts = result.dispatched === false ? 0 : 1;
+      performed = attempts > 0;
+      let observation = await settledObservation(session, action, stateful);
+      let change = changeEvidence(before, observation);
+      if (canRetry && performed && action.verification?.status === "unchanged" && action.verification.retryable === true &&
+          !change && before.left === observation.left && before.top === observation.top &&
+          !targetChanged(before, observation, command, control, nativeImage) &&
+          !requiresApproval(command, observation, options.controlMode).required) {
+        const retried = await request(session, { ...command, retry: true }, action);
+        if (retried.dispatched !== false) attempts++;
+        observation = await settledObservation(session, action, stateful);
+        change = changeEvidence(before, observation);
       }
-      const observation = await capture(session, action);
       ensureCurrent(session, action);
       session.latest = observation;
-      return { ok: true, changed: observedChange(before, observation), observation };
+      gate.bumpDomGeneration();
+      const outcome = actionOutcome(stateful, change, action.verification, attempts);
+      const changed = Boolean(change) || outcome.evidence === "control_state";
+      const status = outcome.status === "verified" ? "Verified" : outcome.status === "observed_change" ? "Window updated" : "Action unverified";
+      notch?.update?.({ phase: "verifying", text: status });
+      return { ok: true, changed, observation, outcome };
     } catch (error) {
-      if (current !== session || action.abort.signal.aborted || error.code === "LIVE_STALE_TARGET") throw error;
+      if (current !== session || action.abort.signal.aborted || (!performed && error.code === "LIVE_STALE_TARGET")) throw error;
       const message = performed ? "The action ran, but Kai couldn't verify it. Live session ended." : error.message;
       stop(message);
       throw Error(message);
     }
   });
 
-  return { start, switchWindow, observe, act, pause, stop, active: () => Boolean(current?.active) };
+  async function semanticWait({ op, pattern = "", id = "", timeoutMs = 4000 } = {}) {
+    const session = activeSession();
+    if (!["wait_for", "wait_gone", "watch_id"].includes(op)) throw Error("Invalid wait op.");
+    notch?.update?.({ phase: "watching", text: `Waiting for ${pattern || id}` });
+    const res = await request(session, { op, pattern, id, timeoutMs });
+    if (res.observation) {
+      const obs = await capture(session);
+      session.latest = obs;
+      return { ok: true, matched: Boolean(res.matched), elapsedMs: res.elapsedMs || 0, observation: obs };
+    }
+    return { ok: true, matched: Boolean(res.matched), elapsedMs: res.elapsedMs || 0 };
+  }
+
+  return {
+    start, switchWindow, observe, act, pause, stop,
+    setOptions, getOptions: () => ({ ...options }),
+    preGlide, annotate, semanticWait,
+    traceSnapshot: () => trace.snapshot(),
+    recordTrace: (entry) => trace.record(entry),
+    exportTrace: (format = "md") => format === "json" ? trace.toJSON() : trace.toMarkdown(),
+    active: () => Boolean(current?.active),
+  };
 }
 
 module.exports = { createLiveSession };

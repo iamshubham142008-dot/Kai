@@ -7,6 +7,7 @@ const { createLiveSession } = require("../electron/live-session.cjs");
 const sourceId = "window:10984:0";
 const otherSourceId = "window:847:0";
 const control = { id: "button-1", name: "Next", role: "button", actions: ["invoke"], x: 0.45, y: 0.75 };
+const edit = { id: "edit-1", name: "Filter", role: "edit", actions: ["setValue"] };
 
 function fixture(options = {}) {
   const calls = [];
@@ -98,6 +99,7 @@ test("consent precedes capture and each approved action is scoped to the selecte
   const actionBeginning = calls.length;
   const result = await session.act({ op: "invoke", id: control.id, hwnd: "1" });
   assert.equal(result.changed, true);
+  assert.deepEqual(result.outcome, { status: "observed_change", evidence: "structure", attempts: 1 });
   assert.equal(result.observation.controls[0].name, "Done");
   const actionCalls = calls.slice(actionBeginning);
   assert.deepEqual(actionCalls[0].slice(0, 3), ["confirm", "Allow this live action?", "Window: Notebook\n\nActivate “Next”."]);
@@ -117,8 +119,108 @@ test("reports a pixel change and an unchanged observation", async (t) => {
   t.after(() => session.stop());
   await session.start({ id: sourceId });
   await session.observe();
-  assert.equal((await session.act({ op: "key", key: "Tab" })).changed, false);
-  assert.equal((await session.act({ op: "key", key: "Enter" })).changed, true);
+  const unchanged = await session.act({ op: "key", key: "Tab" });
+  assert.equal(unchanged.changed, false);
+  assert.deepEqual(unchanged.outcome, { status: "unverified", evidence: "no_change", attempts: 1 });
+  const changed = await session.act({ op: "key", key: "Enter" });
+  assert.equal(changed.changed, true);
+  assert.deepEqual(changed.outcome, { status: "observed_change", evidence: "visual", attempts: 1 });
+});
+
+test("uses matched control state even if the screenshot is unchanged and keeps native values private", async (t) => {
+  let alreadySatisfied = false;
+  const { session, state } = fixture({
+    native(command, state, reply) {
+      if (command.op === "setValue") return { ok: true, dispatched: !alreadySatisfied };
+      if (command.verifyAction) return { ...reply(), verification: {
+        status: alreadySatisfied ? "already_satisfied" : "matched", privateValue: "local field text",
+      } };
+      return reply();
+    },
+  });
+  t.after(() => session.stop());
+  state.controls = [edit];
+  await session.start({ id: sourceId });
+  await session.observe();
+  const action = { op: "setValue", id: edit.id, text: "Report" };
+  const result = await session.act(action);
+  assert.equal(result.changed, true);
+  assert.deepEqual(result.outcome, { status: "verified", evidence: "control_state", attempts: 1 });
+  assert.doesNotMatch(JSON.stringify(result), /privateValue|local field text/);
+  alreadySatisfied = true;
+  const repeated = await session.act(action);
+  assert.equal(repeated.changed, false);
+  assert.deepEqual(repeated.outcome, { status: "verified", evidence: "already_satisfied", attempts: 0 });
+});
+
+test("retries a confirmed unchanged Smart Confirm edit once and blocks duplicate planner dispatches", async (t) => {
+  const { session, state, calls } = fixture({
+    native(command, state, reply) {
+      if (command.verifyAction) return { ...reply(), verification: { status: "unchanged", retryable: true } };
+      return reply();
+    },
+  });
+  t.after(() => session.stop());
+  state.controls = [edit];
+  session.setOptions({ controlMode: "smart" });
+  await session.start({ id: sourceId });
+  await session.observe();
+  const args = { action: { op: "setValue", id: edit.id, text: "Report" }, runId: "planner", planRevision: 5, seq: 1 };
+  const result = await session.act(args);
+  assert.deepEqual(result.outcome, { status: "unverified", evidence: "state_mismatch", attempts: 2 });
+  await assert.rejects(session.act(args), /already dispatched/);
+  assert.deepEqual(calls.filter(([kind, command]) => kind === "command" && command.op === "setValue").map(([, command]) => command), [
+    { ...args.action, allowRetry: true, hwnd: "10984" }, { ...args.action, retry: true, hwnd: "10984" },
+  ]);
+  assert.equal(calls.filter(([kind]) => kind === "confirm").length, 1);
+});
+
+test("reports verification when a Smart Confirm retry applies the requested value", async (t) => {
+  let matched = false;
+  const { session, state } = fixture({
+    native(command, state, reply) {
+      if (command.retry) matched = true;
+      if (command.verifyAction) return { ...reply(), verification: { status: matched ? "matched" : "unchanged", retryable: !matched } };
+      return reply();
+    },
+  });
+  t.after(() => session.stop());
+  state.controls = [edit];
+  session.setOptions({ controlMode: "smart" });
+  await session.start({ id: sourceId });
+  await session.observe();
+  const result = await session.act({ op: "setValue", id: edit.id, text: "Report" });
+  assert.deepEqual(result.outcome, { status: "verified", evidence: "control_state", attempts: 2 });
+});
+
+test("requires unchanged UI and low-risk Smart Confirm consent for an automatic retry", async (t) => {
+  for (const scenario of ["always", "consequential", "message field", "changed view", "mismatch", "unavailable", "toggle"]) {
+    await t.test(scenario, async (t) => {
+      const { session, state, calls } = fixture({
+        native(command, state, reply) {
+          if (scenario === "changed view" && command.op === "setValue") state.image = "updated JPEG";
+          if (command.verifyAction) return { ...reply(), verification: {
+            status: ["mismatch", "unavailable"].includes(scenario) ? scenario : "unchanged", retryable: true,
+          } };
+          return reply();
+        },
+      });
+      t.after(() => session.stop());
+      const target = scenario === "toggle" ? { ...control, actions: ["toggle"] } : { ...edit };
+      if (scenario === "consequential") target.name = "Delete";
+      if (scenario === "message field") target.name = "Compose message";
+      state.controls = [target];
+      session.setOptions({ controlMode: scenario === "always" ? "always" : "smart" });
+      await session.start({ id: sourceId });
+      await session.observe();
+      const action = scenario === "toggle" ? { op: "toggle", id: target.id } : { op: "setValue", id: target.id, text: "Report" };
+      const result = await session.act(action);
+      assert.equal(result.outcome.status, "unverified");
+      assert.equal(result.outcome.attempts, 1);
+      assert.equal(calls.some(([kind, command]) => kind === "command" && command.retry), false);
+      assert.equal(calls.filter(([kind]) => kind === "confirm").length, ["always", "consequential"].includes(scenario) ? 2 : 1);
+    });
+  }
 });
 
 test("an action waits for an in-progress preview and uses its observation", async (t) => {

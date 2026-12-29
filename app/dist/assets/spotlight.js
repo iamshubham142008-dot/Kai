@@ -75,7 +75,7 @@ function updateModeBadge() {
     modeBadge.textContent = p ? `Cloud · ${p.name}` : "Cloud";
     modeBadge.className = "spot-pill cloud";
   } else {
-    modeBadge.textContent = `Local · ${config.model || "qwen2.5vl:3b"}`;
+    modeBadge.textContent = `Local · ${!config.model || config.model === "auto" ? "Automatic" : config.model}`;
     modeBadge.className = "spot-pill local";
   }
 }
@@ -358,7 +358,7 @@ async function runLivePalette(query) {
     addGroupLabel("Ask AI");
     addResultItem({
       title: `Ask Kai: “${q}”`,
-      subtitle: config.offlineMode ? "Runs locally (offline mode)" : services.active !== "local" ? `Send to ${services.active}` : `Local · ${config.model || "qwen2.5vl:3b"}`,
+      subtitle: config.offlineMode ? "Runs locally (offline mode)" : services.active !== "local" ? `Send to ${services.active}` : `Local · ${!config.model || config.model === "auto" ? "Automatic" : config.model}`,
       tag: "AI",
       onClick: () => askModel(q, activeScreenImage()),
     });
@@ -575,7 +575,7 @@ async function askModel(promptText, image = "") {
     showDiff = false;
   }
   const useCloud = services.active && services.active !== "local" && !config.offlineMode;
-  statusEl.textContent = useCloud ? `Asking ${services.active}…` : `Thinking locally (${config.model || "qwen2.5vl:3b"})…`;
+  statusEl.textContent = useCloud ? `Asking ${services.active}…` : `Thinking locally (${!config.model || config.model === "auto" ? "Automatic" : config.model})…`;
   try {
     let reply;
     if (useCloud) {
@@ -589,7 +589,7 @@ async function askModel(promptText, image = "") {
       }, reqId);
     } else {
       reply = await call("chat", {
-        model: config.model || "qwen2.5vl:3b",
+        model: config.model || "auto",
         text: promptText,
         history,
         image: image || undefined,

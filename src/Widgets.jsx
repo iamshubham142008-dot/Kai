@@ -1,7 +1,6 @@
 function preferredModel(hardware) {
-  return hardware?.ramGB < 20 && hardware?.vram < 6
-    ? "qwen2.5vl:3b"
-    : "qwen2.5vl:7b";
+  const canRunLargerModel = hardware?.ramGB >= 20 || hardware?.vram >= 6;
+  return hardware?.recommendedModel || (canRunLargerModel ? "qwen2.5vl:7b" : "qwen2.5vl:3b");
 }
 function Glyph({ kind }) {
   const paths = {

@@ -20,6 +20,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
@@ -36,6 +37,8 @@ public sealed class KaiLive
     private const uint KeyUnicode = 0x0004;
     private const uint MouseDown = 0x0002;
     private const uint MouseUp = 0x0004;
+    private const uint MouseRightDown = 0x0008;
+    private const uint MouseRightUp = 0x0010;
     private const uint MouseWheel = 0x0800;
 
     private static readonly TreeWalker Walker = TreeWalker.ControlViewWalker;
@@ -55,6 +58,7 @@ public sealed class KaiLive
     private long nextId;
     private Dictionary<string, Control> previousByRuntimeId = new Dictionary<string, Control>();
     private Dictionary<string, Control> controls = new Dictionary<string, Control>();
+    private ActionVerification pendingVerification;
 
     private sealed class Control
     {
@@ -64,6 +68,16 @@ public sealed class KaiLive
         internal string RuntimeId;
         internal string[] Actions;
         internal AutomationElement Element;
+    }
+
+    private sealed class ActionVerification
+    {
+        internal string Id;
+        internal string Operation;
+        internal string Before;
+        internal string Expected;
+        internal bool AlreadySatisfied;
+        internal bool RetryAllowed;
     }
 
     private sealed class RequestError : Exception
@@ -97,10 +111,15 @@ public sealed class KaiLive
                 throw new RequestError("The selected window changed.");
 
             if (op == "observe")
-                return json.Serialize(Observe(window, process));
+                return json.Serialize(Observe(window, process, FlagArg(request, "verifyAction")));
+            bool retry = op == "setValue" && FlagArg(request, "retry");
+            if (!retry)
+                pendingVerification = null;
+            if (op == "wait_for" || op == "wait_gone" || op == "watch_id")
+                return json.Serialize(SemanticWait(window, process, op, request));
 
-            if (op != "focus" && op != "click" && op != "type" && op != "key" &&
-                op != "invoke" && op != "setValue" && op != "scroll")
+            if (op != "focus" && op != "click" && op != "dblclick" && op != "rclick" && op != "type" && op != "key" &&
+                op != "invoke" && op != "toggle" && op != "select" && op != "setValue" && op != "scroll")
                 throw new RequestError("Unsupported live operation.");
             if (window != observedWindow)
                 throw new RequestError("Observe the selected window first.");
@@ -113,7 +132,13 @@ public sealed class KaiLive
                 switch (op)
                 {
                     case "click":
-                        MouseAt(window, CoordinateArg(request, "x"), CoordinateArg(request, "y"), 0);
+                        MouseAt(window, CoordinateArg(request, "x"), CoordinateArg(request, "y"), 0, 1);
+                        break;
+                    case "dblclick":
+                        MouseAt(window, CoordinateArg(request, "x"), CoordinateArg(request, "y"), 0, 2);
+                        break;
+                    case "rclick":
+                        MouseAt(window, CoordinateArg(request, "x"), CoordinateArg(request, "y"), 0, -1);
                         break;
                     case "type":
                         TypeText(window, TextArg(request, false));
@@ -124,9 +149,14 @@ public sealed class KaiLive
                     case "invoke":
                         Invoke(window, GetControl(window, request, op));
                         break;
-                    case "setValue":
-                        SetValue(window, GetControl(window, request, op), TextArg(request, true));
+                    case "toggle":
+                        Toggle(window, GetControl(window, request, op));
                         break;
+                    case "select":
+                        return json.Serialize(new { ok = true, dispatched = Select(window, GetControl(window, request, op)) });
+                    case "setValue":
+                        return json.Serialize(new { ok = true, dispatched = SetValue(window, GetControl(window, request, op),
+                            TextArg(request, true), retry, FlagArg(request, "allowRetry")) });
                     case "scroll":
                         Scroll(window, request);
                         break;
@@ -148,8 +178,10 @@ public sealed class KaiLive
         }
     }
 
-    private object Observe(IntPtr window, uint process)
+    private object Observe(IntPtr window, uint process, bool verifyAction = false)
     {
+        if (!verifyAction)
+            pendingVerification = null;
         Bounds bounds = WindowBounds(window);
         AutomationElement root = AutomationElement.FromHandle(window);
         CacheRequest cache = ObservationCache();
@@ -193,6 +225,22 @@ public sealed class KaiLive
         using (Process target = Process.GetProcessById(checked((int)process)))
             processName = target.ProcessName;
 
+        var diffAdded = new List<string>();
+        int diffRemoved = 0;
+        if (window == observedWindow && previousByRuntimeId.Count > 0)
+        {
+            foreach (var kv in byRuntimeId)
+            {
+                if (!previousByRuntimeId.ContainsKey(kv.Key) && !string.IsNullOrWhiteSpace(kv.Value.Name) && diffAdded.Count < 8)
+                    diffAdded.Add(kv.Value.Name.Length > 40 ? kv.Value.Name.Substring(0, 40) : kv.Value.Name);
+            }
+            foreach (var kv in previousByRuntimeId)
+            {
+                if (!byRuntimeId.ContainsKey(kv.Key))
+                    diffRemoved++;
+            }
+        }
+
         observedWindow = window;
         observedProcess = process;
         observedBounds = bounds;
@@ -200,9 +248,65 @@ public sealed class KaiLive
         previousByRuntimeId = byRuntimeId;
         return new
         {
-            ok = true, title = title.ToString(), controls = listed, width = bounds.Width, height = bounds.Height,
-            pid = process, processName = processName, foreground = GetForegroundWindow() == window
+            ok = true, title = title.ToString(), controls = listed,
+            left = bounds.Left, top = bounds.Top, width = bounds.Width, height = bounds.Height,
+            pid = process, processName = processName, foreground = GetForegroundWindow() == window,
+            diff = (diffAdded.Count > 0 || diffRemoved > 0) ? new { added = diffAdded, removed = diffRemoved } : null,
+            verification = verifyAction ? VerifyAction(window) : null
         };
+    }
+
+    private object SemanticWait(IntPtr window, uint process, string op, Dictionary<string, object> request)
+    {
+        int timeoutMs = 4000;
+        object rawTimeout;
+        if (request.TryGetValue("timeoutMs", out rawTimeout) && (rawTimeout is int || rawTimeout is long))
+            timeoutMs = Math.Max(200, Math.Min(10000, Convert.ToInt32(rawTimeout)));
+        string pattern = op == "watch_id" ? "" : StringArg(request, "pattern").ToLowerInvariant();
+        string watchId = op == "watch_id" ? StringArg(request, "id") : "";
+        string baselineName = "";
+        Control baselineCtrl;
+        if (op == "watch_id" && controls.TryGetValue(watchId, out baselineCtrl))
+            baselineName = baselineCtrl.Name;
+        var terms = pattern.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries);
+        var sw = Stopwatch.StartNew();
+        bool matched = false;
+        while (sw.ElapsedMilliseconds < timeoutMs)
+        {
+            Observe(window, process);
+            if (op == "wait_for")
+            {
+                foreach (var c in controls.Values)
+                {
+                    string n = (c.Name ?? "").ToLowerInvariant();
+                    foreach (var t in terms)
+                        if (n.Contains(t.Trim())) { matched = true; break; }
+                    if (matched) break;
+                }
+            }
+            else if (op == "wait_gone")
+            {
+                bool found = false;
+                foreach (var c in controls.Values)
+                {
+                    string n = (c.Name ?? "").ToLowerInvariant();
+                    foreach (var t in terms)
+                        if (n.Contains(t.Trim())) { found = true; break; }
+                    if (found) break;
+                }
+                if (!found) matched = true;
+            }
+            else if (op == "watch_id")
+            {
+                Control cur;
+                if (!controls.TryGetValue(watchId, out cur) || cur.Name != baselineName)
+                    matched = true;
+            }
+            if (matched) break;
+            Thread.Sleep(180);
+        }
+        var obs = Observe(window, process);
+        return new { ok = true, matched = matched, elapsedMs = sw.ElapsedMilliseconds, observation = obs };
     }
 
     private static CacheRequest ObservationCache()
@@ -217,6 +321,8 @@ public sealed class KaiLive
         request.Add(AutomationElement.IsEnabledProperty);
         request.Add(AutomationElement.HasKeyboardFocusProperty);
         request.Add(AutomationElement.IsInvokePatternAvailableProperty);
+        request.Add(AutomationElement.IsTogglePatternAvailableProperty);
+        request.Add(AutomationElement.IsSelectionItemPatternAvailableProperty);
         request.Add(AutomationElement.IsValuePatternAvailableProperty);
         request.Add(ValuePattern.IsReadOnlyProperty);
         request.Add(ScrollPattern.VerticallyScrollableProperty);
@@ -245,6 +351,10 @@ public sealed class KaiLive
         {
             if (CacheFlag(element, AutomationElement.IsInvokePatternAvailableProperty))
                 actions.Add("invoke");
+            if (CacheFlag(element, AutomationElement.IsTogglePatternAvailableProperty))
+                actions.Add("toggle");
+            if (CacheFlag(element, AutomationElement.IsSelectionItemPatternAvailableProperty))
+                actions.Add("select");
             if (CacheFlag(element, AutomationElement.IsValuePatternAvailableProperty) &&
                 object.Equals(element.GetCachedPropertyValue(ValuePattern.IsReadOnlyProperty, true), false))
                 actions.Add("setValue");
@@ -277,7 +387,8 @@ public sealed class KaiLive
             id = id, name = name.Length > 240 ? name.Substring(0, 240) : name, role = role,
             actions = control.Actions, focused = CacheFlag(element, AutomationElement.HasKeyboardFocusProperty),
             x = Math.Round((left + (right - left) / 2 - bounds.Left) / bounds.Width, 5),
-            y = Math.Round((top + (bottom - top) / 2 - bounds.Top) / bounds.Height, 5)
+            y = Math.Round((top + (bottom - top) / 2 - bounds.Top) / bounds.Height, 5),
+            bounds = new { left = (int)Math.Round(left), top = (int)Math.Round(top), width = (int)Math.Round(right - left), height = (int)Math.Round(bottom - top) }
         };
     }
 
@@ -339,8 +450,13 @@ public sealed class KaiLive
 
     private Control GetControl(IntPtr window, Dictionary<string, object> request, string action)
     {
+        return GetControl(window, StringArg(request, "id"), action);
+    }
+
+    private Control GetControl(IntPtr window, string id, string action)
+    {
         Control control;
-        if (!controls.TryGetValue(StringArg(request, "id"), out control))
+        if (!controls.TryGetValue(id, out control))
             throw new RequestError("The control is stale. Observe the window again.");
         if (Array.IndexOf(control.Actions, action) < 0)
             throw new RequestError("The control does not support this action.");
@@ -378,14 +494,129 @@ public sealed class KaiLive
         ((InvokePattern)pattern).Invoke();
     }
 
-    private static void SetValue(IntPtr window, Control control, string text)
+    private void Toggle(IntPtr window, Control control)
+    {
+        object pattern;
+        if (!control.Element.TryGetCurrentPattern(TogglePattern.Pattern, out pattern))
+            throw new RequestError("The control can no longer be toggled.");
+        var toggle = (TogglePattern)pattern;
+        pendingVerification = new ActionVerification
+        {
+            Id = control.Id, Operation = "toggle", Before = ReadState(() => toggle.Current.ToggleState.ToString())
+        };
+        RequireForeground(window);
+        toggle.Toggle();
+    }
+
+    private bool Select(IntPtr window, Control control)
+    {
+        object pattern;
+        if (!control.Element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out pattern))
+            throw new RequestError("The control can no longer be selected.");
+        var selection = (SelectionItemPattern)pattern;
+        string before = ReadState(() => selection.Current.IsSelected.ToString());
+        pendingVerification = new ActionVerification
+        {
+            Id = control.Id, Operation = "select", Before = before, Expected = bool.TrueString,
+            AlreadySatisfied = before == bool.TrueString
+        };
+        if (pendingVerification.AlreadySatisfied)
+            return false;
+        RequireForeground(window);
+        selection.Select();
+        return true;
+    }
+
+    private bool SetValue(IntPtr window, Control control, string text, bool retry, bool allowRetry)
     {
         object pattern;
         if (!control.Element.TryGetCurrentPattern(ValuePattern.Pattern, out pattern) ||
             ((ValuePattern)pattern).Current.IsReadOnly)
             throw new RequestError("The control can no longer be edited.");
+        var value = (ValuePattern)pattern;
+        string before = ReadState(() => ValueFingerprint(value.Current.Value));
+        string expected = ValueFingerprint(text);
+        if (retry)
+        {
+            var previous = pendingVerification;
+            pendingVerification = null;
+            if (previous == null || !previous.RetryAllowed || previous.Operation != "setValue" ||
+                previous.Id != control.Id || previous.Expected != expected)
+                return false;
+            // Recheck against the original value immediately before retrying. A user edit wins.
+            pendingVerification = previous;
+            previous.RetryAllowed = false;
+            if (before != previous.Before)
+                return false;
+        }
+        else
+        {
+            pendingVerification = new ActionVerification
+            {
+                Id = control.Id, Operation = "setValue", Before = before, Expected = expected,
+                AlreadySatisfied = before == expected,
+                RetryAllowed = allowRetry && control.Role == "edit" && before != null &&
+                    text.IndexOfAny(new[] { '\r', '\n', '\t' }) < 0
+            };
+            if (pendingVerification.AlreadySatisfied)
+                return false;
+        }
         RequireForeground(window);
-        ((ValuePattern)pattern).SetValue(text);
+        value.SetValue(text);
+        return true;
+    }
+
+    // Only the result of the comparison leaves the helper.
+    private object VerifyAction(IntPtr window)
+    {
+        var action = pendingVerification;
+        pendingVerification = null;
+        if (action == null)
+            return null;
+
+        string after = ReadState(() =>
+        {
+            var element = GetControl(window, action.Id, action.Operation).Element;
+            object pattern;
+            if (action.Operation == "setValue" && element.TryGetCurrentPattern(ValuePattern.Pattern, out pattern))
+                return ValueFingerprint(((ValuePattern)pattern).Current.Value);
+            if (action.Operation == "select" && element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out pattern))
+                return ((SelectionItemPattern)pattern).Current.IsSelected.ToString();
+            if (action.Operation == "toggle" && element.TryGetCurrentPattern(TogglePattern.Pattern, out pattern))
+                return ((TogglePattern)pattern).Current.ToggleState.ToString();
+            return null;
+        });
+
+        if (after == null || (action.Operation == "toggle" && action.Before == null))
+            return new { status = "unavailable", retryable = false };
+        if (action.Operation == "toggle" ? after != action.Before : after == action.Expected)
+            return new { status = action.AlreadySatisfied ? "already_satisfied" : "matched", retryable = false };
+        bool unchanged = after == action.Before;
+        bool retryable = unchanged && action.RetryAllowed && GetForegroundWindow() == window;
+        if (retryable)
+            pendingVerification = action;
+        return new { status = unchanged ? "unchanged" : "mismatch", retryable = retryable };
+    }
+
+    private static string ReadState(Func<string> read)
+    {
+        try { return read(); }
+        catch (RequestError) { return null; }
+        catch (ElementNotAvailableException) { return null; }
+        catch (InvalidOperationException) { return null; }
+        catch (COMException) { return null; }
+    }
+
+    private static string ValueFingerprint(string value)
+    {
+        if (value == null || value.Length > MaxText)
+            return null;
+        // Preserve UTF-16 code units for exact comparison, including unpaired surrogates.
+        var characters = value.ToCharArray();
+        var bytes = new byte[characters.Length * sizeof(char)];
+        Buffer.BlockCopy(characters, 0, bytes, 0, bytes.Length);
+        using (var sha256 = SHA256.Create())
+            return Convert.ToBase64String(sha256.ComputeHash(bytes));
     }
 
     private void Scroll(IntPtr window, Dictionary<string, object> request)
@@ -396,7 +627,7 @@ public sealed class KaiLive
         bool up = direction == "up";
         if (!request.ContainsKey("id"))
         {
-            MouseAt(window, 0.5, 0.5, up ? 120 : -120);
+            MouseAt(window, 0.5, 0.5, up ? 120 : -120, 0);
             return;
         }
 
@@ -409,7 +640,7 @@ public sealed class KaiLive
         ((ScrollPattern)pattern).Scroll(ScrollAmount.NoAmount, up ? ScrollAmount.SmallDecrement : ScrollAmount.SmallIncrement);
     }
 
-    private void MouseAt(IntPtr window, double x, double y, int wheel)
+    private void MouseAt(IntPtr window, double x, double y, int wheel, int clicks)
     {
         Bounds bounds = WindowBounds(window);
         if (bounds.Width != observedBounds.Width || bounds.Height != observedBounds.Height)
@@ -431,9 +662,15 @@ public sealed class KaiLive
         if (GetAncestor(WindowFromPoint(point), 2) != window)
             throw new RequestError("That point is covered or outside the selected window.");
         RequireForeground(window);
-        Input[] inputs = wheel == 0
-            ? new[] { MouseEvent(MouseDown, 0), MouseEvent(MouseUp, 0) }
-            : new[] { MouseEvent(MouseWheel, wheel) };
+        Input[] inputs;
+        if (wheel != 0)
+            inputs = new[] { MouseEvent(MouseWheel, wheel) };
+        else if (clicks == -1)
+            inputs = new[] { MouseEvent(MouseRightDown, 0), MouseEvent(MouseRightUp, 0) };
+        else if (clicks == 2)
+            inputs = new[] { MouseEvent(MouseDown, 0), MouseEvent(MouseUp, 0), MouseEvent(MouseDown, 0), MouseEvent(MouseUp, 0) };
+        else
+            inputs = new[] { MouseEvent(MouseDown, 0), MouseEvent(MouseUp, 0) };
         Send(inputs);
     }
 
@@ -550,6 +787,12 @@ public sealed class KaiLive
         if (!request.TryGetValue(name, out value) || !(value is string))
             throw new RequestError("Invalid " + name + " argument.");
         return (string)value;
+    }
+
+    private static bool FlagArg(Dictionary<string, object> request, string name)
+    {
+        object value;
+        return request.TryGetValue(name, out value) && object.Equals(value, true);
     }
 
     private static string TextArg(Dictionary<string, object> request, bool allowEmpty)

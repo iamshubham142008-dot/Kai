@@ -3,6 +3,20 @@
   "use strict";
 
   const call = (op, data = {}) => window.kai.call(op, data);
+  window.kaiLiveV2 = true;
+  let steererPromise;
+  let liveSteerer = null;
+  let agendaTimer = null;
+  const loadSteerer = () => {
+    if (!steererPromise) {
+      steererPromise = import("./live-steerer.js").then((m) => {
+        liveSteerer = new m.IncrementalWordSteerer({ stride: 3 });
+        return liveSteerer;
+      }).catch(() => null);
+    }
+    return steererPromise;
+  };
+  void loadSteerer();
   const icons = {
     monitor: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/><circle cx="12" cy="10.5" r="2"/>',
     window: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18m-14-2.5h.01m3-.01h.01"/>',
@@ -27,7 +41,7 @@
   let connection = "", task = "idle", manual = false, switching = false, pausing = false;
   let handoffPending = false;
   let connectedGeneration = 0, runGeneration = 0, manualGeneration = 0, pickerGeneration = 0, voiceGeneration = 0;
-  let observing, controlsSignature, lastActivity, voiceActive = false;
+  let observing, controlsSignature, lastActivity, contextSnapshot, voiceActive = false;
 
   const el = (id) => panel.querySelector("#kl-" + id);
   const errorText = (error) =>
@@ -195,6 +209,27 @@
     list.scrollTop = scrollTop;
   }
 
+  function renderContext(view, controls) {
+    const focused = controls.find((control) => control.focused);
+    const focusLabel = focused ? [focused.name || "Unnamed control", focused.role].filter(Boolean).join(" · ") : "No focused control detected";
+    const title = view.title || activeWindow.title;
+    const controlNames = controls.map((control) => [control.id, control.name, control.role].join("\u0000")).sort().join("\u0001");
+    const next = { title, focus: focused ? [focused.id, focused.name, focused.role].join("\u0000") : "", controlNames, count: controls.length };
+    el("context-focus").textContent = focusLabel;
+    el("context-controls").textContent = controls.length + (controls.length === 1 ? " accessible control" : " accessible controls");
+    if (!contextSnapshot) {
+      el("context-change").textContent = "First observation captured.";
+    } else {
+      const changes = [];
+      if (next.title !== contextSnapshot.title) changes.push("Window title changed");
+      if (next.focus !== contextSnapshot.focus) changes.push(focused ? "Focus moved to " + focusLabel : "Focus no longer detected");
+      if (next.controlNames !== contextSnapshot.controlNames) changes.push("Accessible controls changed");
+      if (view.cvDelta?.isVisualChange) changes.push("Preview changed");
+      if (changes.length) el("context-change").textContent = changes.join(" · ") + ".";
+    }
+    contextSnapshot = next;
+  }
+
   function renderObservation(view) {
     if (!view || !activeWindow) return;
     observation = view;
@@ -208,12 +243,18 @@
     el("frame").hidden = !view.image;
     el("empty-preview").hidden = Boolean(view.image);
     el("preview-caption").textContent = view.image ? "Click the preview to interact" : "Preview unavailable";
-    renderControls(Array.isArray(view.controls) ? view.controls : []);
+    updateCvBadge(view);
+    const controls = Array.isArray(view.controls) ? view.controls : [];
+    renderControls(controls);
+    renderContext(view, controls);
     update();
   }
 
   function clearPreview() {
-    observation = observedImage = controlsSignature = undefined;
+    observation = observedImage = controlsSignature = contextSnapshot = undefined;
+    el("context-focus").textContent = "Waiting for an observation";
+    el("context-controls").textContent = "No controls observed";
+    el("context-change").textContent = "Changes will appear here.";
     el("frame").hidden = true;
     el("preview").removeAttribute("src");
     el("empty-preview").hidden = false;
@@ -396,10 +437,14 @@
       const result = check(await call("liveAct", { action }));
       if (token !== manualGeneration) return;
       if (result?.observation) renderObservation(result.observation);
-      const resultText = result?.changed ? "Action completed. Window changed." : "Action completed. No visible change.";
-      activity(resultText, "success");
+      const status = result?.outcome?.status;
+      const resultText = status === "verified" ? "Action verified."
+        : status === "observed_change" ? "Action completed. Window changed; the result was not verified."
+        : status === "unverified" ? "Action completed, but the result could not be verified."
+        : result?.changed ? "Action completed. Window changed." : "Action completed. No visible change.";
+      activity(resultText, status === "verified" ? "success" : "");
       step(task === "paused" ? "Paused" : "Ready for an instruction");
-      message(resultText, "success");
+      message(resultText, status === "verified" ? "success" : "");
     } catch (error) {
       if (token === manualGeneration) {
         step(task === "paused" ? "Paused" : "Review the window");
@@ -430,9 +475,10 @@
     try {
       await observing;
       if (token !== runGeneration) return;
+      let needsReview = false;
       const result = await window.kaiLiveRun(goal, (progress, view, action) => {
         if (token === runGeneration) step(progress, action, view);
-      });
+      }, () => { needsReview = true; });
       if (token !== runGeneration) return;
       const final = String(result || "Goal finished.");
       const handoff = window.kaiLiveTakeHandoff?.();
@@ -443,6 +489,10 @@
         el("goal").value = String(handoff).slice(0, 800);
         message("Switch windows, then review or edit the instruction and resume.");
         activity("Waiting for a window switch");
+      } else if (needsReview) {
+        task = "paused";
+        message("Review the window and instruction before resuming.");
+        activity(final);
       } else {
         message("Goal run finished.", "success");
         activity(final, "success");
@@ -462,21 +512,136 @@
     }
   }
 
-  function voiceText(transcript) {
+  function voiceText(transcript, isPartial = false) {
     if (typeof transcript !== "string" || !transcript.trim()) return;
-    const command = transcript.trim().toLowerCase().replace(/[.!?]+$/, "").replace(/^kai[,\s]+/, "");
-    if (/^(?:stop(?: live(?: session)?| the session)?|take over)$/.test(command)) {
-      void stop();
-    } else if (/^pause(?: (?:the )?(?:goal|task|run))?$/.test(command)) {
-      void pause().catch(() => {});
-    } else if (/^(?:resume|continue)(?: (?:the )?(?:goal|task|run))?$/.test(command)) {
-      if (task === "paused") void run();
-    } else {
-      void pause().catch(() => {});
-      el("goal").value = transcript.trim().slice(0, 800);
-      message(task === "paused" ? "Voice instruction updated. Review it before resuming." : "Voice instruction added. Review it before running.");
-      update();
+    const text = transcript.trim();
+    const steer = liveSteerer
+      ? (isPartial ? liveSteerer.onPartial(text) : liveSteerer.onFinal(text))
+      : { type: "finalize", signal: "speech", full: text };
+    if (steer.type === "none" || steer.type === "prepare") {
+      if (steer.type === "prepare") el("voice-status").textContent = "Listening (ready)…";
+      return;
     }
+    if (steer.signal === "stop" || steer.type === "stop") {
+      void stop();
+      return;
+    }
+    if (steer.signal === "clear_stack" || steer.type === "clear_stack") {
+      window.kaiLiveAgenda?.clear?.();
+      renderAgenda();
+      message("Paused task stack cleared.");
+      activity("Cleared paused tasks (0 ms local)");
+      return;
+    }
+    if (steer.signal === "pause" || steer.type === "hold") {
+      void pause().catch(() => {});
+      return;
+    }
+    if (steer.signal === "resume" || steer.type === "resume") {
+      if (task === "paused") void run();
+      return;
+    }
+    if (steer.type === "partial" && steer.full) {
+      const localPartial = window.kaiLiveLocalHandle?.(steer.full, observation);
+      if (localPartial?.kind === "action" && activeWindow && !manual && task !== "running") {
+        void act(localPartial.action);
+        return;
+      }
+      el("goal").value = steer.full.slice(0, 800);
+      el("voice-status").textContent = `Live steer (rev ${steer.revision})…`;
+      update();
+      return;
+    }
+    // Final transcript: check 0-ms local commands first, then push interrupted goal to LIFO agenda.
+    const localCmd = window.kaiLiveLocalHandle?.(text, observation);
+    if (localCmd?.kind === "meta") {
+      if (localCmd.op === "hide_notch") { void call("liveNotch", { show: false }); return; }
+      if (localCmd.op === "show_notch") { void call("liveNotch", { show: true }); return; }
+      if (localCmd.op === "stop_listening") { stopVoice(); update(); return; }
+      if (localCmd.op === "drop_prev") { window.kaiLiveAgenda?.dropLatest?.(); renderAgenda(); message(localCmd.summary); return; }
+    }
+    if (localCmd?.kind === "annotate") {
+      void call("liveAnnotate", { id: localCmd.control.id, label: localCmd.control.name || localCmd.control.role });
+      message(localCmd.summary, "success");
+      activity(localCmd.summary, "success");
+      return;
+    }
+    if (localCmd?.kind === "action" && activeWindow && !manual && task !== "running") {
+      void act(localCmd.action);
+      return;
+    }
+    const prevGoal = el("goal").value.trim();
+    if (task === "running" && prevGoal && prevGoal.toLowerCase() !== text.toLowerCase()) {
+      window.kaiLiveAgenda?.push?.({ goal: prevGoal, windowId: activeWindow?.id || "", windowTitle: activeWindow?.title || "" });
+      renderAgenda();
+      void pause().catch(() => {});
+    } else if (task === "running") {
+      void pause().catch(() => {});
+    }
+    el("goal").value = text.slice(0, 800);
+    message(task === "paused" ? "Voice instruction updated. Review it before resuming." : "Voice instruction added. Review it before running.");
+    update();
+  }
+
+  function renderAgenda() {
+    const host = el("agenda");
+    const list = el("agenda-list");
+    if (!host || !list) return;
+    const items = window.kaiLiveAgenda?.list?.() || [];
+    host.hidden = items.length === 0;
+    list.replaceChildren();
+    items.slice().reverse().forEach((item) => {
+      const li = document.createElement("li");
+      const label = document.createElement("span");
+      label.textContent = item.goal;
+      const resumeBtn = document.createElement("button");
+      resumeBtn.type = "button";
+      resumeBtn.textContent = "Resume";
+      resumeBtn.addEventListener("click", () => {
+        window.kaiLiveAgenda?.dropById?.(item.id);
+        el("goal").value = item.goal;
+        renderAgenda();
+        update();
+        if (activeWindow && task !== "running") void run();
+      });
+      const dropBtn = document.createElement("button");
+      dropBtn.type = "button";
+      dropBtn.textContent = "Drop";
+      dropBtn.addEventListener("click", () => {
+        window.kaiLiveAgenda?.dropById?.(item.id);
+        renderAgenda();
+      });
+      li.append(label, resumeBtn, dropBtn);
+      list.append(li);
+    });
+  }
+
+  function syncDiveOptions() {
+    if (!panel || !window.kaiLiveSetOptions) return;
+    const opts = {
+      controlMode: el("opt-mode").value === "smart" ? "smart" : "always",
+      showNotch: el("opt-notch").checked,
+      showCursor: el("opt-cursor").checked,
+      partialSteer: el("opt-partial").checked,
+      speculativeNav: el("opt-specnav").checked,
+      compactRil: el("opt-ril").checked,
+      instantCursor: el("opt-instant").checked,
+      reflexUrl: el("opt-reflex").value.trim(),
+    };
+    window.kaiLiveSetOptions(opts);
+    void call("liveReflexStatus", { endpoint: opts.reflexUrl }).then((st) => {
+      if (el("reflex-status")) el("reflex-status").textContent = st?.summary || "Not configured";
+    }).catch(() => {});
+  }
+
+  function updateCvBadge(view) {
+    const badge = el("cv-badge");
+    if (!badge || !view) return;
+    const parts = [];
+    if (view.cvDelta) parts.push(`${view.cvDelta.changedTiles}/48 tiles`);
+    if (view.imageDeduped) parts.push("deduped");
+    if (view.diff?.added?.length || view.diff?.removed) parts.push(`UIA +${view.diff.added?.length || 0}/-${view.diff.removed || 0}`);
+    badge.textContent = parts.join(" · ") || "Ready";
   }
 
   function stopVoice() {
@@ -499,13 +664,18 @@
     el("voice-status").textContent = "Starting microphone…";
     update();
     try {
+      const opts = window.kaiLiveGetOptions?.() || {};
       const started = await window.kaiVoiceSteer.start(
-        (transcript) => { if (token === voiceGeneration) voiceText(transcript); },
+        (transcript) => { if (token === voiceGeneration) voiceText(transcript, false); },
         (state) => {
           if (token !== voiceGeneration) return;
           voiceActive = window.kaiVoiceSteer.active ?? voiceActive;
           el("voice-status").textContent = state === "Microphone off." ? "" : state;
           update();
+        },
+        {
+          partialEnabled: Boolean(opts.partialSteer),
+          onPartial: (partial) => { if (token === voiceGeneration) voiceText(partial, true); },
         },
       );
       if (token === voiceGeneration && started === false) {
@@ -561,7 +731,11 @@
       '<button id="kl-send-key" type="button" data-active>Press key</button></div></div></div>' +
       '<div class="kl-control-heading"><h3>Accessible controls</h3><span id="kl-control-count" class="kl-muted">0 available</span></div>' +
       '<div id="kl-controls" class="kl-controls"></div></div></details></div>' +
-      '<div class="kl-column"><section class="kl-card kl-goal-card"><div class="kl-card-head"><h2><label for="kl-goal">Instruction</label></h2>' +
+      '<div class="kl-column"><section class="kl-card kl-context"><div class="kl-card-head"><h2>Window context</h2></div>' +
+      '<div class="kl-card-body"><dl><div><dt>Focused</dt><dd id="kl-context-focus">Waiting for an observation</dd></div>' +
+      '<div><dt>Controls</dt><dd id="kl-context-controls">No controls observed</dd></div>' +
+      '<div><dt>Latest change</dt><dd id="kl-context-change">Changes will appear here.</dd></div></dl></div></section>' +
+      '<section class="kl-card kl-goal-card"><div class="kl-card-head"><h2><label for="kl-goal">Instruction</label></h2>' +
       '<button id="kl-voice" class="kl-icon kl-voice" type="button" aria-pressed="false" aria-label="Start voice steering">' + icon("voice") + '</button></div>' +
       '<div class="kl-card-body"><textarea id="kl-goal" rows="3" maxlength="800" placeholder="What should Kai do in this window?"></textarea>' +
       '<div class="kl-goal-actions"><span id="kl-voice-status" class="kl-muted" role="status"></span>' +
@@ -569,8 +743,22 @@
       '<section class="kl-card kl-step"><div class="kl-card-head"><h2>' + icon("target") + ' Current step</h2></div>' +
       '<div class="kl-card-body"><p id="kl-progress" role="status">Waiting for a window</p>' +
       '<p id="kl-target-label" class="kl-target-label" hidden></p></div></section>' +
-      '<section class="kl-card kl-activity"><div class="kl-card-head"><h2>' + icon("history") + ' Activity</h2></div>' +
-      '<div class="kl-card-body"><ol id="kl-activity-list"></ol><p id="kl-activity-empty" class="kl-muted">Session activity appears here.</p></div></section></div></div>' +
+      '<section class="kl-card kl-activity"><div class="kl-card-head"><h2>' + icon("history") + ' Activity</h2><span id="kl-cv-badge" class="kl-muted"></span></div>' +
+      '<div class="kl-card-body"><ol id="kl-activity-list"></ol><p id="kl-activity-empty" class="kl-muted">Session activity appears here.</p>' +
+      '<div class="kl-trace-actions"><button id="kl-export-md" type="button">Export .md</button><button id="kl-export-json" type="button">Export .json</button></div></div></section>' +
+      '<section id="kl-agenda" class="kl-card kl-agenda" hidden><div class="kl-card-head"><h2>Paused task stack</h2></div><div class="kl-card-body"><ul id="kl-agenda-list"></ul></div></section>' +
+      '<details class="kl-card kl-dive"><summary>' + icon("target") + '<span>Dive Engine · Speed, Safety &amp; Reflex</span>' + icon("chevron") + '</summary>' +
+      '<div class="kl-dive-body">' +
+      '<label class="kl-dive-row"><span>Approval mode</span><select id="kl-opt-mode"><option value="always">Confirm every action</option><option value="smart">Smart confirm (consequential only)</option></select></label>' +
+      '<label class="kl-dive-check"><input id="kl-opt-notch" type="checkbox" checked><span>Floating Notch overlay</span></label>' +
+      '<label class="kl-dive-check"><input id="kl-opt-cursor" type="checkbox" checked><span>Click-through cursor &amp; pre-glide</span></label>' +
+      '<label class="kl-dive-check"><input id="kl-opt-partial" type="checkbox" checked><span>Mid-speech ~3-word steering</span></label>' +
+      '<label class="kl-dive-check"><input id="kl-opt-specnav" type="checkbox"><span>Speculative reversible nav</span></label>' +
+      '<label class="kl-dive-check"><input id="kl-opt-ril" type="checkbox"><span>Compact RIL v2 dialect</span></label>' +
+      '<label class="kl-dive-check"><input id="kl-opt-instant" type="checkbox"><span>Instant cursor (0 ms glide)</span></label>' +
+      '<label class="kl-dive-row"><span>Local reflex URL (loopback)</span><input id="kl-opt-reflex" type="url" placeholder="http://127.0.0.1:8080"></label>' +
+      '<p id="kl-reflex-status" class="kl-muted">Not configured (optional loopback llama-server)</p>' +
+      '</div></details></div></div>' +
       '<footer class="kl-footer"><kbd>Esc</kbd> ends the live session<span id="kl-pause-shortcut" hidden> · <kbd></kbd> pauses actions</span></footer></div>';
     main.append(panel);
     el("close").addEventListener("click", () => {
@@ -602,6 +790,21 @@
     });
     el("send-type").addEventListener("click", () => act({ op: "type", text: el("type").value }));
     el("send-key").addEventListener("click", () => act({ op: "key", key: el("key").value }));
+    ["opt-mode", "opt-notch", "opt-cursor", "opt-partial", "opt-specnav", "opt-ril", "opt-instant", "opt-reflex"].forEach((id) => {
+      el(id).addEventListener("change", syncDiveOptions);
+    });
+    el("export-md").addEventListener("click", () => {
+      void call("liveExportTrace", { format: "md", save: true }).then((r) => {
+        if (r?.ok) message("Saved trace to " + r.filePath, "success");
+      }).catch((e) => message(errorText(e), "error"));
+    });
+    el("export-json").addEventListener("click", () => {
+      void call("liveExportTrace", { format: "json", save: true }).then((r) => {
+        if (r?.ok) message("Saved trace to " + r.filePath, "success");
+      }).catch((e) => message(errorText(e), "error"));
+    });
+    syncDiveOptions();
+    renderAgenda();
     clearPreview();
     update();
     setInterval(observe, 1800);

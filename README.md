@@ -1,24 +1,24 @@
 <p align="center">
-  <img src="media/kai-2.0-hero.png" alt="Kai 2.0 Preview 1 — Local-first Windows desktop AI companion" width="100%" />
+  <img src="media/kai-2.1-home.png" alt="Kai 2.1 — Local-first Windows desktop AI companion" width="100%" />
 </p>
 
-<h1 align="center">Kai 2.0 Preview 1</h1>
+<h1 align="center">Kai 2.1</h1>
 
 <p align="center">
   <strong>A private, local-first Windows AI platform for live window guidance, voice steering, Spotlight search, Knowledge 2.0, meetings, sync, and everyday automation.</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/iamshubham142008-dot/Kai/releases/tag/v2.0.0-preview.1"><img src="https://img.shields.io/badge/release-v2.0.0--preview.1-b983d8?style=for-the-badge" alt="Release v2.0.0-preview.1" /></a>
+  <a href="https://github.com/iamshubham142008-dot/Kai/releases/tag/v2.1.0"><img src="https://img.shields.io/badge/release-v2.1.0-d65d25?style=for-the-badge" alt="Release v2.1.0" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-3b2d4a?style=for-the-badge&logo=windows" alt="Windows 10/11 x64" />
   <img src="https://img.shields.io/badge/runtime-Electron%2044%20%2B%20Python-5b456d?style=for-the-badge" alt="Electron 44 + Python" />
   <img src="https://img.shields.io/badge/privacy-offline--first-6d9e9b?style=for-the-badge" alt="Offline-First Privacy" />
-  <img src="https://img.shields.io/badge/tests-158%20passing-7bb896?style=for-the-badge" alt="158 automated tests passing" />
+  <img src="https://img.shields.io/badge/tests-189%20passing-7bb896?style=for-the-badge" alt="189 automated tests passing" />
 </p>
 
 <p align="center">
-  <a href="https://github.com/iamshubham142008-dot/Kai/releases/download/v2.0.0-preview.1/Kai-2.0.0-preview.1-Update.zip"><strong>Download 2.0.0-preview.1 Update</strong></a> ·
-  <a href="https://github.com/iamshubham142008-dot/Kai/releases/tag/v2.0.0-preview.1">Release Notes</a> ·
+  <a href="https://github.com/iamshubham142008-dot/Kai/releases/download/v2.1.0/Kai-2.1.0-Update.zip"><strong>Download 2.1.0 Update</strong></a> ·
+  <a href="https://github.com/iamshubham142008-dot/Kai/releases/tag/v2.1.0">Release Notes</a> ·
   <a href="https://github.com/iamshubham142008-dot/Kai/releases/download/v1.2.0/Kai-1.2.0-Windows-x64.zip">Full Installer (v1.2.0)</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
   <a href="docs/User-Guide.md">User Guide</a> ·
@@ -26,6 +26,17 @@
 </p>
 
 ---
+
+## What's new in Kai 2.1
+
+- Animated Ember workspace with a glowing core and reactive voice waveforms.
+- Local hands-free voice with follow-ups and playback interruption. Cloud voice auto-send is opt-in.
+- Kai Live shows keyboard focus, available controls, and recent changes. It verifies supported control states before proceeding.
+- Automatic routing chooses between installed Qwen2.5-VL models. Local chat can recall saved preferences and relevant project notes.
+
+| Kai Live | Voice settings | AI models |
+| --- | --- | --- |
+| [![Kai Live](media/kai-2.1-live.png)](media/kai-2.1-live.png) | [![Voice settings](media/kai-2.1-voice.png)](media/kai-2.1-voice.png) | [![AI models](media/kai-2.1-models.png)](media/kai-2.1-models.png) |
 
 ## Why Kai 2.0 Preview 1 Is a Major Leap
 
@@ -108,17 +119,17 @@ flowchart LR
 
 ## Quick Start & Install
 
-### Option A — Upgrade an existing Kai install (`1.0.0` – `1.9.0`)
+### Option A — Upgrade an existing Kai install (`1.0.0` – `2.0.0`)
 
-Quit Kai from its tray menu (**Quit Kai**), then run this in PowerShell to download `Kai-2.0.0-preview.1-Update.zip`, verify its SHA-256 digest, install safely with an automatic backup, and clean up:
+Quit Kai from its tray menu (**Quit Kai**), then run this in PowerShell to download `Kai-2.1.0-Update.zip`, verify its SHA-256 digest, install safely with an automatic backup, and clean up:
 
 ```powershell
 $ErrorActionPreference = 'Stop'
 $dir = Join-Path $env:TEMP ("Kai-Update-" + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $dir | Out-Null
-$zip = Join-Path $dir 'Kai-2.0.0-preview.1-Update.zip'
-Invoke-WebRequest 'https://github.com/iamshubham142008-dot/Kai/releases/download/v2.0.0-preview.1/Kai-2.0.0-preview.1-Update.zip' -OutFile $zip
-if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne '224429E74225F51512E24130781CF8C3EFCCEEB058C40F1876EFB91BD4824524') { throw 'Download checksum mismatch' }
+$zip = Join-Path $dir 'Kai-2.1.0-Update.zip'
+Invoke-WebRequest 'https://github.com/iamshubham142008-dot/Kai/releases/download/v2.1.0/Kai-2.1.0-Update.zip' -OutFile $zip
+if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne '9422C422CBBDB0B69C833BA39D08EF80CC4AD744FFBCADCE81C276038042D217') { throw 'Download checksum mismatch' }
 Expand-Archive -LiteralPath $zip -DestinationPath $dir
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir 'Install-Kai.ps1')
 Remove-Item -LiteralPath $dir -Recurse -Force
@@ -141,11 +152,11 @@ Expand-Archive -LiteralPath $zip -DestinationPath $dir
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir 'Install.ps1')
 ```
 
-Then run **Option A** above to jump straight to **`2.0.0-preview.1`**.
+Then run **Option A** above to jump straight to **`2.1.0`**.
 
 ---
 
-## Try Kai 2.0 Preview 1
+## Try Kai 2.1
 
 | Feature | How to Try It |
 | --- | --- |
@@ -175,10 +186,11 @@ ollama pull qwen2.5vl:3b
 
 ---
 
-## Release Timeline (`v1.1.0` → `v2.0.0-preview.1`)
+## Release Timeline (`v1.1.0` → `v2.1.0`)
 
 | Version | Headline |
 | --- | --- |
+| **`2.1.0`** | Ember, hands-free voice, action verification, local routing, and memory |
 | **`2.0.0-preview.1`** | **Kai Live Voice Steering, Pause/Resume (`Ctrl+Alt+P`), Window Switching, stale-target recovery, read-only guardrail & Bloom 2.0 UI** |
 | **`1.9.0`** | Kai Live single-window vision & Windows UI Automation control |
 | **`1.8.0`** | Built-in WinRT OCR, WASAPI Meeting Loopback, LAN Phone Sync PWA + `.kaisync`, Ed25519 Signed Auto-Updater, Map-Reduce summaries, Watched folders & Wake-word v2 |
@@ -206,9 +218,6 @@ Full details in [CHANGELOG.md](CHANGELOG.md).
 
 ## Verification & Development
 
-Latest **`2.0.0-preview.1`** automated verification:
-- **Node unit tests**: `77 / 77` (`app/tests/*.test.cjs`) + `26 / 26` (`tests/*.test.cjs`) + `19 / 19` (`tests/*.test.mjs`) = **`122 / 122` passed**
-- **Python unit tests**: `24 / 24` (`app/tests/test_*.py`) + `9 / 9` (`tests/test_*.py`) + `3 / 3` (`tests/test_gaps_180.py`) = **`36 / 36` passed**
-- **Total**: **`158 / 158` automated tests passing**, plus SHA-256 manifest verification and live local upgrade from `1.9.0` → `2.0.0-preview.1`.
+Kai 2.1 passed 147 JavaScript tests and 42 Python tests, plus simulated voice checks, a Windows control-state check, and a verified local upgrade from 2.0 Preview 1.
 
 See [docs/Development.md](docs/Development.md) · [docs/User-Guide.md](docs/User-Guide.md) · [Third-Party-Notices.md](Third-Party-Notices.md) · [Renderer-Licenses.txt](Renderer-Licenses.txt).

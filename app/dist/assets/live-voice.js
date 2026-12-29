@@ -5,6 +5,8 @@ const preRollFrames = framesIn(0.25);
 const endSilenceFrames = framesIn(0.7);
 const minimumSpeechFrames = framesIn(0.12);
 const maximumClipFrames = framesIn(25);
+const defaultPartialIntervalFrames = framesIn(0.9);
+const maxPartialClipFrames = framesIn(5);
 
 function speechDetector(setting) {
   const threshold = Number(setting) > 0 ? Number(setting) : 0.014;
@@ -12,7 +14,8 @@ function speechDetector(setting) {
   let noiseFloor = 0.004;
   let speechFrames = 0;
   let silenceFrames = 0;
-  return (samples) => {
+  let framesSincePartial = 0;
+  return (samples, { allowPartial = false, partialIntervalFrames = defaultPartialIntervalFrames } = {}) => {
     let sum = 0;
     let squareSum = 0;
     for (const sample of samples) {
@@ -24,6 +27,7 @@ function speechDetector(setting) {
     if (speech) {
       speechFrames++;
       silenceFrames = 0;
+      framesSincePartial++;
     } else {
       silenceFrames++;
       if (!speechFrames) noiseFloor = noiseFloor * 0.94 + rms * 0.06;
@@ -34,6 +38,19 @@ function speechDetector(setting) {
       if (frames.length > preRollFrames) frames.shift();
       return null;
     }
+
+    // Opt-in mid-speech partial snapshot for ~3-word streaming steering.
+    if (
+      allowPartial &&
+      speechFrames >= minimumSpeechFrames &&
+      silenceFrames < endSilenceFrames &&
+      framesSincePartial >= partialIntervalFrames
+    ) {
+      framesSincePartial = 0;
+      const start = Math.max(0, frames.length - maxPartialClipFrames);
+      return { kind: "partial", clip: frames.slice(start) };
+    }
+
     if (silenceFrames < endSilenceFrames && frames.length < maximumClipFrames) return null;
 
     const clip = speechFrames >= minimumSpeechFrames
@@ -42,7 +59,8 @@ function speechDetector(setting) {
     frames = [];
     speechFrames = 0;
     silenceFrames = 0;
-    return clip;
+    framesSincePartial = 0;
+    return clip ? { kind: "final", clip } : null;
   };
 }
 
@@ -95,10 +113,10 @@ export function createVoiceSteering(env) {
     current = null;
     session.unlisten?.();
     if (session.transcription) bridge.call("cancel", {}, session.transcription).catch(() => {});
+    if (session.partialTranscription) bridge.call("cancel", {}, session.partialTranscription).catch(() => {});
     if (session.processor) session.processor.onaudioprocess = null;
     closeStream(session.stream);
     if (session.context) session.context.close().catch(() => {});
-    // Serialize sensor release with activation, including when stopped during the activation IPC.
     deviceTransition = deviceTransition.then(() => {
       if (session.deviceOn && !deviceAlreadyOff) return bridge.call("device", { name: "microphone", on: false });
     }).catch(() => {});
@@ -106,8 +124,35 @@ export function createVoiceSteering(env) {
     return deviceTransition;
   }
 
+  async function transcribePartial(session, clip) {
+    if (current !== session || session.transcription || session.partialTranscription) return;
+    try {
+      const id = env.crypto.randomUUID();
+      session.partialTranscription = id;
+      const config = getSettings?.()?.config || session.config;
+      const result = await bridge.call("stt", {
+        data: encodeClip(clip, env),
+        language: config.sttLang || "auto",
+        task: config.sttTask || "transcribe",
+        sttModel: config.sttModel || "small",
+        meta: true,
+      }, id);
+      if (current !== session) return;
+      session.partialTranscription = null;
+      const text = (typeof result === "string" ? result : result?.text || "").trim();
+      if (text && !session.transcription) session.onPartial?.(text);
+    } catch {
+      if (session.partialTranscription) session.partialTranscription = null;
+    }
+  }
+
   async function transcribe(session, clip) {
     try {
+      if (session.partialTranscription) {
+        const stale = session.partialTranscription;
+        session.partialTranscription = null;
+        bridge.call("cancel", {}, stale).catch(() => {});
+      }
       const id = env.crypto.randomUUID();
       session.transcription = id;
       const config = getSettings?.()?.config || session.config;
@@ -131,9 +176,17 @@ export function createVoiceSteering(env) {
     }
   }
 
-  async function start(onText, onState) {
+  async function start(onText, onState, options = {}) {
     if (current) return false;
-    const session = { onText, onState };
+    const session = {
+      onText,
+      onState,
+      onPartial: typeof options?.onPartial === "function" ? options.onPartial : null,
+      partialEnabled: options?.partialEnabled === true && typeof options?.onPartial === "function",
+      partialIntervalFrames: Number(options?.partialIntervalFrames) > 0
+        ? Number(options.partialIntervalFrames)
+        : defaultPartialIntervalFrames,
+    };
     current = session;
     try {
       onState("Opening microphone…");
@@ -184,8 +237,13 @@ export function createVoiceSteering(env) {
       const detectSpeech = speechDetector(settings.config.threshold);
       processor.onaudioprocess = (event) => {
         if (current !== session || session.transcription) return;
-        const clip = detectSpeech(event.inputBuffer.getChannelData(0));
-        if (clip) void transcribe(session, clip);
+        const result = detectSpeech(event.inputBuffer.getChannelData(0), {
+          allowPartial: session.partialEnabled && !session.partialTranscription,
+          partialIntervalFrames: session.partialIntervalFrames,
+        });
+        if (!result) return;
+        if (result.kind === "partial") void transcribePartial(session, result.clip);
+        else void transcribe(session, result.clip);
       };
       onState("Listening…");
       return current === session;

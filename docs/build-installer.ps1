@@ -1,11 +1,11 @@
 <#
-  Build a standalone Windows x64 bundle for Kai 2.0.0-preview.1 using an existing Kai runtime.
+  Build a standalone Windows x64 bundle for Kai 2.1.0 using an existing Kai runtime.
   Optionally signs executables via Authenticode signtool.exe (-CertPath / -PfxPassword)
   and signs SHA256SUMS.txt with Ed25519 (-Ed25519Key) via sign-release.py.
 #>
 param(
   [string]$RuntimeDir = (Join-Path $env:LOCALAPPDATA 'Programs\Kai'),
-  [string]$OutDir = (Join-Path (Split-Path $PSScriptRoot -Parent) 'Releases\2.0.0-preview.1'),
+  [string]$OutDir = (Join-Path (Split-Path $PSScriptRoot -Parent) 'Releases\2.1.0'),
   [string]$CertPath = '',
   [string]$PfxPassword = '',
   [string]$Ed25519Key = ''
@@ -57,12 +57,12 @@ try {
   }
 
   New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
-  $zip = Join-Path $OutDir 'Kai-2.0.0-preview.1-Windows-x64.zip'
+  $zip = Join-Path $OutDir 'Kai-2.1.0-Windows-x64.zip'
   if (Test-Path $zip) { Remove-Item $zip -Force }
   Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -CompressionLevel Optimal
   $hash = (Get-FileHash -Path $zip -Algorithm SHA256).Hash
   $sums = Join-Path $OutDir 'SHA256SUMS.txt'
-  Add-Content -Path $sums -Value "$hash  Kai-2.0.0-preview.1-Windows-x64.zip"
+  Add-Content -Path $sums -Value "$hash  Kai-2.1.0-Windows-x64.zip"
 
   if ($Ed25519Key -and (Test-Path $Ed25519Key)) {
     & $py -B (Join-Path $PSScriptRoot 'sign-release.py') sign --sums $sums --key $Ed25519Key
