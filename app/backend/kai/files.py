@@ -74,7 +74,7 @@ def _file_snippet(p, ext, size):
             return ""
     if ext in SNIPPET_DOC_EXTS and size <= 8 * 1024 * 1024:
         try:
-            info = knowledge.extract_document(p)
+            info = knowledge.extract_document(p, allow_ocr=False)
             joined = " ".join(txt for _, txt in info.get("sections", [])[:4])
             return " ".join(joined.split())[:1400]
         except Exception:

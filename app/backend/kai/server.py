@@ -11,7 +11,7 @@ from pathlib import Path
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from kai import brain, devices, files, knowledge, semantic
+from kai import brain, devices, files, knowledge, semantic, wake
 from kai.storage import Store
 
 
@@ -185,12 +185,32 @@ async def main():
             doc["collection"] = knowledge.clean_collection(p.get("collection"))
             db.knowledge_put(doc["id"], doc)
             return knowledge.list_docs(db)
+        elif op == "knowledgeListFolders":
+            return db.knowledge_folders_get()
+        elif op == "knowledgeRemoveFolder":
+            return db.knowledge_folders_remove(str(p.get("path") or ""))
         elif op == "knowledgeSync":
             docs = db.knowledge_all()
             updated, stats = await asyncio.to_thread(knowledge.sync_records_fs, docs)
             for rec in updated:
                 db.knowledge_put(rec["id"], rec)
-            return dict(stats=stats, docs=knowledge.list_docs(db))
+            # Also discover newly dropped files across every watched folder!
+            folders = db.knowledge_folders_get()
+            existing_map = {d["id"]: d for d in db.knowledge_all()}
+            added_new = 0
+            for f_entry in folders:
+                fp = str(f_entry.get("path") or "")
+                col = knowledge.clean_collection(f_entry.get("collection") or "General")
+                if not fp or not Path(fp).is_dir():
+                    continue
+                recs, _ = await asyncio.to_thread(knowledge.scan_folder_records, fp, 60, col, existing_map)
+                for rec in recs:
+                    if rec["id"] not in existing_map:
+                        db.knowledge_put(rec["id"], rec)
+                        existing_map[rec["id"]] = rec
+                        added_new += 1
+            stats["added"] = added_new
+            return dict(stats=stats, docs=knowledge.list_docs(db), folders=folders)
         elif op == "knowledgeEmbed":
             embed_model = await semantic.detect_embedding_model(force=True)
             if not embed_model:
@@ -233,13 +253,15 @@ async def main():
             return dict(added=added, errors=errors, docs=knowledge.list_docs(db))
         elif op == "knowledgeAddFolder":
             col = knowledge.clean_collection(p.get("collection") or "General")
+            folder_str = str(p.get("folder") or "")
             existing_map = {d["id"]: d for d in db.knowledge_all()}
-            records, skipped = await asyncio.to_thread(knowledge.scan_folder_records, str(p.get("folder") or ""), int(p.get("maxFiles") or 60), col, existing_map)
+            records, skipped = await asyncio.to_thread(knowledge.scan_folder_records, folder_str, int(p.get("maxFiles") or 60), col, existing_map)
             added = []
             for rec in records:
                 db.knowledge_put(rec["id"], rec)
                 added.append(knowledge.strip_chunks(rec))
-            return dict(added=len(added), skipped=skipped[:20], docs=added, allDocs=knowledge.list_docs(db))
+            folders = db.knowledge_folders_add(folder_str, col)
+            return dict(added=len(added), skipped=skipped[:20], docs=added, allDocs=knowledge.list_docs(db), folders=folders)
         elif op == "knowledgeRemove":
             db.knowledge_remove(str(p.get("id") or ""))
             return knowledge.list_docs(db)
@@ -360,6 +382,11 @@ async def main():
             if "location" in p:
                 db.put("forecast", dict(place=p["location"], data=data))
             return data
+        elif op == "currentLocation":
+            cfg = db.get("config", {})
+            return await brain.current_location({**p, "offline": cfg.get("offlineMode") is True})
+        elif op == "wakeCheck":
+            return await asyncio.to_thread(wake.check_wake_word, str(p.get("data") or ""), str(p.get("wakeWord") or "Kai"))
         elif op == "news":
             if db.get("config", {}).get("offlineMode") is True:
                 raise ValueError("Offline mode is enabled. Live news is paused.")

@@ -42,11 +42,11 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'kai-studio-ui-'))
     await context.addInitScript(() => {
       const cfg = { model: 'qwen2.5vl:3b', internet: true, microphone: true, offlineMode: false, redactSensitive: true }
       const routines = [{
-        id: 'starter-study-mode',
-        name: 'Student Study Mode',
-        trigger: 'study mode',
-        description: 'Open docs + timer',
-        steps: [{ type: 'notify', value: 'Study!', label: 'Notify' }],
+        id: 'starter-clean-downloads',
+        name: 'Organize Downloads (Preview)',
+        trigger: 'clean downloads',
+        description: 'Run dry-run preview',
+        steps: [{ type: 'organize_downloads_preview', value: 'downloads', label: 'Preview Downloads cleanup' }],
       }]
       window.kai = {
         listen: (fn) => { window._kaiListen = fn; return () => {} },
@@ -76,15 +76,34 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'kai-studio-ui-'))
           if (op === 'filesSearch') return { needsIndex: false, meta: { count: 1, contentIndexed: 1 }, results: [{ name: 'notes.pdf', path: 'C:/Docs/notes.pdf', folder: 'Docs', size: 2048, mtime: Date.now(), ext: '.pdf', matchReason: 'Semantic', snippet: 'Thermodynamics entropy summary.' }] }
           if (op === 'filesPreview') return { name: 'notes.pdf', path: 'C:/Docs/notes.pdf', ext: '.pdf', size: 2048, status: 'ok', preview: '[Page 1]\nEntropy always increases.' }
           if (op === 'filesDuplicates') return { totalGroups: 1, recoverableBytes: 4096, groups: [{ hash: 'abc', size: 4096, files: [{ name: 'a.pdf', path: 'C:/Docs/a.pdf', folder: 'Docs' }, { name: 'a-copy.pdf', path: 'C:/Docs/a-copy.pdf', folder: 'Docs' }] }] }
-          if (op === 'knowledgeList') return [{ id: 'd1', title: 'biology.pdf', ext: '.pdf', collection: 'Biology', chunkCount: 4, wordCount: 420, readingMin: 2, size: 4096, status: 'ok', topics: ['cells', 'atp'], summary: 'Overview of cellular energy.', preview: 'Cells and ATP.' }]
+          if (op === 'filesPreviewOrganize') return { root: 'C:/Downloads', total: 2, counts: { Documents: 2 }, moves: [{ name: 'a.pdf', src: 'C:/Downloads/a.pdf', dst: 'C:/Downloads/Documents/a.pdf', category: 'Documents', size: 1024 }, { name: 'b.pdf', src: 'C:/Downloads/b.pdf', dst: 'C:/Downloads/Documents/b.pdf', category: 'Documents', size: 2048 }] }
+          if (op === 'syncStatus') return { running: false, urls: [], pairingCode: '', pairedDevices: 0 }
+          if (op === 'syncStart') return { running: true, urls: ['http://192.168.1.5:47831'], localUrl: 'http://127.0.0.1:47831', pairingCode: '654321', pairedDevices: 0 }
+          if (op === 'updateCheck') return { ok: true, available: false, currentVersion: '1.8.0', latestVersion: '1.8.0', hasPinnedKey: false }
+          if (op === 'knowledgeList') return [{ id: 'd1', title: 'biology.pdf', ext: '.pdf', collection: 'Biology', chunkCount: 4, wordCount: 420, readingMin: 2, size: 4096, status: 'ok_ocr', topics: ['cells', 'atp'], summary: 'Overview of cellular energy.', preview: 'Cells and ATP.' }]
           if (op === 'knowledgeCollections') return [{ name: 'Biology', count: 1 }]
+          if (op === 'knowledgeListFolders') return [{ path: 'C:/Docs', collection: 'Biology', addedAt: Date.now() }]
+          if (op === 'knowledgeSync') return { stats: { added: 1, reindexed: 0, unchanged: 1, missing: 0 }, folders: [{ path: 'C:/Docs', collection: 'Biology', addedAt: Date.now() }] }
           if (op === 'knowledgeChatLoad') return []
-          if (op === 'knowledgeSearch') return { excerpts: [{ docId: 'd1', title: 'biology.pdf', locator: 'Page 1', path: 'C:/Docs/biology.pdf', text: 'ATP powers cells.', highlight: 'ATP powers cells.' }], context: '[1] biology.pdf (Page 1): ATP powers cells.' }
+          if (op === 'knowledgeSearch') {
+            window._knowledgeSearchQueries = window._knowledgeSearchQueries || []
+            window._knowledgeSearchQueries.push(args.query)
+            return { excerpts: [{ docId: 'd1', title: 'biology.pdf', locator: 'Page 1', path: 'C:/Docs/biology.pdf', text: 'ATP powers cells.', highlight: 'ATP powers cells.' }], context: '[1] biology.pdf (Page 1): ATP powers cells.' }
+          }
+          if (op === 'discoverApps') return { apps: ['vs code', 'notepad', 'chrome', 'vlc'], discovered: ['vlc'] }
+          if (op === 'currentLocation') return { ok: true, name: 'Current location (28.61, 77.21)', lat: 28.61, lon: 77.21, source: 'windows' }
+          if (op === 'weather') return { current: { time: '2026-12-28T12:00', temperature_2m: 22, relative_humidity_2m: 45, wind_speed_10m: 8, weather_code: 0 }, hourly: { time: ['2026-12-28T12:00'], temperature_2m: [22], weather_code: [0] }, daily: { time: ['2026-12-28'], temperature_2m_max: [24], temperature_2m_min: [12], weather_code: [0] } }
           if (op === 'semanticStatus') return { engine: 'Hybrid Semantic', embeddingModel: null, offline: true }
           if (op === 'spotlightSearch') return { query: args.query, math: args.query === '24 * 7' ? '168' : null, files: [{ name: 'notes.pdf', path: 'C:/Docs/notes.pdf', folder: 'Docs', size: 2048, matchReason: 'Semantic' }], knowledge: [{ title: 'biology.pdf', locator: 'Page 1', path: 'C:/Docs/biology.pdf', highlight: 'Cells and ATP', matchReason: 'Exact' }], memories: [] }
           if (op === 'classifyText') return { kind: 'error', suggested: 'error', label: 'Error / Log' }
-          if (op === 'chat' && args.text && args.text.includes('flashcards')) return 'Q1: What powers cells?\nA1: ATP molecules.\n\nQ2: Where is ATP made?\nA2: Mitochondria.'
-          if (op === 'chat') return 'Transformed result from Kai [1]'
+          if (op === 'chat') {
+            window._chatCalls = window._chatCalls || []
+            window._chatCalls.push({ text: String(args.text || ''), historyLen: Array.isArray(args.history) ? args.history.length : 0 })
+            if (args.text && args.text.includes('flashcards')) return 'Q1: What powers cells?\nA1: ATP molecules.\n\nQ2: Where is ATP made?\nA2: Mitochondria.'
+            if (args.text && args.text.includes('Summarize part')) return 'Summary: Part summary.\nKey Decisions:\n- Ship 1.8.0\nAction Items:\n- Test full transcript'
+            if (args.text && args.text.includes('deduplicated report')) return '1. Summary\nFull meeting covered.\n2. Key Decisions\n- Ship 1.8.0\n3. Action Items\n- Test full transcript'
+            return 'Transformed result from Kai [1]'
+          }
           if (op === 'captureSources') return [{ id: 'screen:1', name: 'Display 1', kind: 'screen', thumbnail: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' }]
           if (op === 'briefingData') return { generatedAt: Date.now(), name: 'Alex', offline: false, tasks: [], reminders: [], overdue: [], todayDue: [], projects: [], suggestions: ['1 suggestion'], knowledgeCount: 1, fileIndex: { count: 1 } }
           if (op === 'accessLog') return [{ id: 1, category: 'cloud', target: 'OpenAI', detail: 'Redacted 1 item', local: false, redacted: 1, at: Date.now() }]
@@ -104,6 +123,14 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'kai-studio-ui-'))
     await page.goto('http://localhost/')
     await page.getByLabel('Message Kai').waitFor()
 
+    // Test Weather Use my location button
+    await page.getByLabel('Message Kai').fill('/weather')
+    await page.getByRole('button', { name: 'Send', exact: true }).click()
+    const weatherDlg = page.getByRole('dialog', { name: 'Weather' })
+    await weatherDlg.getByRole('button', { name: 'Use my location' }).click()
+    await weatherDlg.getByText('Current location (28.61, 77.21)').waitFor()
+    await page.keyboard.press('Escape')
+
     // Navigate all new Workspace studio views
     await page.getByRole('button', { name: 'Files', exact: true }).click()
     await page.getByText('Semantic File Search').waitFor()
@@ -117,16 +144,38 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'kai-studio-ui-'))
     await page.getByText('Personal Knowledge').waitFor()
     await page.getByText('biology.pdf').waitFor()
     await page.getByText('Hybrid Semantic', { exact: true }).waitFor()
+    await page.getByText('OCR Indexed').waitFor()
     await page.getByRole('button', { name: 'Flashcards' }).click()
     await page.getByText('Flashcard 1 / 2').waitFor()
     await page.locator('.studio-flashcard').click()
     await page.locator('.studio-flashcard').getByText('ATP molecules.').waitFor()
     await page.getByRole('button', { name: '[1] biology.pdf · Page 1' }).click()
     await page.locator('.studio-preview-box').getByText('ATP powers cells.').waitFor()
+    await page.getByText('Watched folders:').waitFor()
+    await page.getByText('Docs (Biology)').waitFor()
+    // Follow-up memory check: ask a question, then a short anaphoric follow-up
+    const askInput = page.locator('input[placeholder^="Ask "]')
+    await askInput.fill('How does cellular respiration work?')
+    await page.getByRole('button', { name: 'Ask', exact: true }).click()
+    await page.waitForFunction(() => (window._knowledgeSearchQueries || []).length >= 2)
+    await askInput.fill('explain the second point')
+    await page.getByRole('button', { name: 'Ask', exact: true }).click()
+    await page.waitForFunction(() => (window._knowledgeSearchQueries || []).length >= 3)
+    const kState = await page.evaluate(() => ({ queries: window._knowledgeSearchQueries, calls: window._chatCalls }))
+    assert.ok(kState.queries[kState.queries.length - 1].includes('respiration'), 'Follow-up query must expand with previous turn')
+    assert.ok(kState.calls[kState.calls.length - 1].historyLen >= 2, 'Follow-up chat call must pass conversation history')
 
     await page.getByRole('button', { name: 'Routines', exact: true }).click()
     await page.getByText('Smart Routines').waitFor()
-    await page.getByText('Student Study Mode').waitFor()
+    await page.getByText('Organize Downloads (Preview)').waitFor()
+    // Verify real end-to-end execution of organize_downloads_preview routine
+    await page.getByRole('button', { name: 'Run', exact: true }).first().click()
+    await page.getByText('Apply 2 moves').waitFor()
+
+    await page.getByRole('button', { name: 'Sync', exact: true }).click()
+    await page.getByText('Phone & Cross-Device Sync').waitFor()
+    await page.getByRole('button', { name: 'Start Phone Sync' }).click()
+    await page.getByText('654321').waitFor()
 
     await page.getByRole('button', { name: 'Briefing', exact: true }).click()
     await page.getByRole('heading', { name: /Good (morning|afternoon|evening), Alex/ }).waitFor()
@@ -134,10 +183,19 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'kai-studio-ui-'))
 
     await page.getByRole('button', { name: 'Meeting', exact: true }).click()
     await page.getByText('Meeting Assistant').waitFor()
+    await page.getByLabel('Audio source').selectOption('both')
     const startRec = page.getByRole('button', { name: 'Start recording' })
     assert.equal(await startRec.isDisabled(), true, 'Meeting recording must require consent first')
     await page.locator('.studio-consent-box input[type="checkbox"]').check()
     assert.equal(await startRec.isDisabled(), false)
+    // Verify map-reduce full meeting summary across >6,000 chars
+    const beforeCalls = await page.evaluate(() => (window._chatCalls || []).length)
+    await page.getByRole('button', { name: '+ Add line' }).click()
+    await page.locator('.studio-segment input[type="text"]').fill('Decision review point. '.repeat(350))
+    await page.getByRole('button', { name: 'Generate summary & actions' }).click()
+    await page.getByText('Covered full transcript:', { exact: false }).waitFor()
+    const afterCalls = await page.evaluate(() => (window._chatCalls || []).length)
+    assert.ok(afterCalls - beforeCalls >= 3, `Expected >= 3 map-reduce chat calls, got ${afterCalls - beforeCalls}`)
 
     await page.getByRole('button', { name: 'Activity', exact: true }).click()
     await page.getByText('Privacy & Access Log').waitFor()
@@ -146,10 +204,16 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'kai-studio-ui-'))
     // Verify Trust Center inside Settings -> Privacy + Offline pill
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     const settingsDlg = page.getByRole('dialog', { name: 'Settings' })
+    await settingsDlg.getByText('Updates & Signed Verification').waitFor()
+    await settingsDlg.getByRole('button', { name: 'Check for updates' }).click()
+    await settingsDlg.getByText('Current: 1.8.0', { exact: false }).waitFor()
     await settingsDlg.getByRole('button', { name: 'Voice', exact: true }).click()
     await settingsDlg.getByText('Companion Personality & Modes').waitFor()
     await settingsDlg.getByRole('button', { name: 'Privacy', exact: true }).click()
     await settingsDlg.getByText('Trust & Security Center').waitFor()
+    await settingsDlg.getByRole('button', { name: 'Scan installed Windows apps' }).click()
+    await settingsDlg.locator('.studio-perm-row').filter({ hasText: 'vlc' }).locator('select').waitFor()
+    assert.equal(await settingsDlg.locator('.studio-perm-row').filter({ hasText: 'vlc' }).locator('select').inputValue(), 'ask')
     await settingsDlg.getByLabel('Complete offline mode').check()
     await page.getByText('OFFLINE', { exact: true }).waitFor()
 

@@ -859,3 +859,52 @@ async def define_word(args):
         except (httpx.HTTPError, ValueError):
             pass
     raise ValueError(f"No dictionary definition found for “{word}”.")
+
+
+async def current_location(args=None):
+    """Detect current coordinates via Windows WinRT Geolocator first; optional consent-gated IP fallback."""
+    args = args if isinstance(args, dict) else {}
+    if args.get("offline"):
+        raise ValueError("Offline mode is enabled. Location weather lookup is paused.")
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    if sys.platform == "win32":
+        script = Path(__file__).with_name("location.ps1")
+        if script.is_file():
+            sys_root = os.environ.get("SystemRoot", r"C:\Windows")
+            ps = os.path.join(sys_root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+            try:
+                proc = await asyncio.to_thread(
+                    subprocess.run,
+                    [ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(script)],
+                    capture_output=True,
+                    timeout=14,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+                raw = proc.stdout.decode("utf-8", errors="ignore").strip()
+                if raw:
+                    data = json.loads(raw.splitlines()[-1])
+                    if data.get("ok") and "lat" in data and "lon" in data:
+                        lat, lon = float(data["lat"]), float(data["lon"])
+                        name = f"Current location ({lat:.2f}, {lon:.2f})"
+                        return dict(ok=True, name=name, lat=lat, lon=lon, source="windows")
+            except (OSError, subprocess.SubprocessError, ValueError, json.JSONDecodeError):
+                pass
+
+    if not args.get("allowIpFallback"):
+        raise ValueError(
+            "Windows Location Services are unavailable or disabled. Enable Location in Windows Settings, or allow approximate IP lookup."
+        )
+
+    async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
+        resp = await client.get("https://ipwho.is/")
+        data = resp.raise_for_status().json()
+        if not isinstance(data, dict) or data.get("success") is False:
+            raise ValueError("Could not determine approximate location.")
+        lat = float(data["latitude"])
+        lon = float(data["longitude"])
+        label = ", ".join(filter(None, [data.get("city"), data.get("region"), data.get("country")])) or "Current location"
+        return dict(ok=True, name=label, lat=round(lat, 4), lon=round(lon, 4), source="ip")

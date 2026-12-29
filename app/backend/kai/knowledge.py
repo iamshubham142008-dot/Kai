@@ -7,9 +7,12 @@ auto-summary/topics + incremental sync. All data stored encrypted in kai.sqlite.
 """
 
 import hashlib
+import json
 import math
 import os
 import re
+import subprocess
+import sys
 import time
 import xml.etree.ElementTree as ET
 import zipfile
@@ -350,7 +353,48 @@ def _extract_pdf_text_from_stream(data, cmap):
     return _clean_text(out)
 
 
-def _extract_pdf(path):
+def ocr_pdf_winrt(path, max_pages=25, timeout=90):
+    """Run offline Windows 10/11 built-in WinRT PdfDocument + OcrEngine on a scanned PDF."""
+    if sys.platform != "win32":
+        return [], "needs_ocr"
+    script = Path(__file__).with_name("ocr.ps1")
+    if not script.is_file():
+        return [], "needs_ocr"
+    sys_root = os.environ.get("SystemRoot", r"C:\Windows")
+    ps = os.path.join(sys_root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+    if not os.path.isfile(ps):
+        ps = "powershell.exe"
+    try:
+        proc = subprocess.run(
+            [
+                ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                "-File", str(script), "-PdfPath", str(Path(path).resolve()),
+                "-MaxPages", str(max_pages),
+            ],
+            capture_output=True,
+            timeout=timeout,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        raw_out = proc.stdout.decode("utf-8", errors="ignore").strip()
+        if not raw_out:
+            return [], "needs_ocr"
+        last_line = raw_out.splitlines()[-1]
+        data = json.loads(last_line)
+        if not data.get("ok"):
+            return [], "needs_ocr"
+        sections = []
+        for entry in data.get("pages") or []:
+            txt = _clean_text(entry.get("text", ""))
+            if len(txt) >= 4:
+                sections.append((f"Page {int(entry.get('page', len(sections) + 1))} (OCR)", txt))
+        if not sections:
+            return [], "needs_ocr"
+        return sections, "ok_ocr"
+    except (OSError, subprocess.SubprocessError, ValueError, json.JSONDecodeError):
+        return [], "needs_ocr"
+
+
+def _extract_pdf(path, allow_ocr=True):
     raw = path.read_bytes()
     if not raw.startswith(b"%PDF-"):
         raise ValueError("Not a valid PDF file.")
@@ -390,6 +434,8 @@ def _extract_pdf(path):
         if len(sections) >= 120:
             break
     if not sections:
+        if allow_ocr:
+            return ocr_pdf_winrt(path)
         return [], "needs_ocr"
     return sections, "ok"
 
@@ -400,7 +446,7 @@ def _strip_html(raw_html):
     return _clean_text(text)
 
 
-def extract_document(file_path):
+def extract_document(file_path, allow_ocr=True):
     """Return dict(title, path, ext, size, mtime, status, sections=[(locator, text)])."""
     p = Path(file_path)
     if not p.is_file():
@@ -420,7 +466,7 @@ def extract_document(file_path):
     elif ext == ".xlsx":
         sections = _extract_xlsx(p)
     elif ext == ".pdf":
-        sections, status = _extract_pdf(p)
+        sections, status = _extract_pdf(p, allow_ocr=allow_ocr)
     else:
         raw = p.read_bytes()
         if b"\x00" in raw[:4096]:
@@ -486,7 +532,7 @@ def build_doc_record(file_path, collection="General", existing=None):
     p = Path(file_path)
     if existing and p.is_file():
         st = p.stat()
-        if existing.get("size") == st.st_size and existing.get("mtime") == int(st.st_mtime * 1000) and existing.get("topics") is not None:
+        if existing.get("size") == st.st_size and existing.get("mtime") == int(st.st_mtime * 1000) and existing.get("topics") is not None and existing.get("status") != "needs_ocr":
             return existing
     info = extract_document(file_path)
     chunks = chunk_sections(info["sections"])
@@ -574,7 +620,7 @@ def sync_records_fs(docs):
             continue
         try:
             st = p.stat()
-            if doc.get("size") == st.st_size and doc.get("mtime") == int(st.st_mtime * 1000) and doc.get("topics") is not None:
+            if doc.get("size") == st.st_size and doc.get("mtime") == int(st.st_mtime * 1000) and doc.get("topics") is not None and doc.get("status") != "needs_ocr":
                 stats["unchanged"] += 1
                 continue
             rec = build_doc_record(p, collection=doc.get("collection", "General"))

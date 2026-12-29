@@ -29,7 +29,7 @@ export function formatBytes(n) {
   return `${(num / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function FilesPanel({ ht, call, notify, onAskFile, config, setConfig }) {
+export function FilesPanel({ ht, call, notify, onAskFile, config, setConfig, routineAction = null, onRoutineDone }) {
   const h = ht.createElement;
   const [query, setQuery] = ht.useState("");
   const [meta, setMeta] = ht.useState({ roots: [], count: 0, contentIndexed: 0, indexedAt: 0 });
@@ -159,8 +159,52 @@ export function FilesPanel({ ht, call, notify, onAskFile, config, setConfig }) {
   }
 
   ht.useEffect(() => {
-    loadMeta().then(() => runSearch(""));
+    loadMeta().then(() => {
+      if (!routineAction) runSearch("");
+    });
   }, []);
+
+  ht.useEffect(() => {
+    if (!routineAction?.id) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        if (routineAction.type === "search") {
+          const q = String(routineAction.query || "");
+          setQuery(q);
+          setBusy(true);
+          const res = await call("filesSearch", { query: q, limit: 35 });
+          if (cancelled) return;
+          setMeta(res?.meta || meta);
+          const items = res?.results || [];
+          setResults(items);
+          setFilters(res?.filters || null);
+          setNeedsIndex(Boolean(res?.needsIndex));
+          onRoutineDone?.(routineAction.id, {
+            ok: true,
+            detail: res?.needsIndex
+              ? "Index needed — click Index now"
+              : `Found ${items.length} file${items.length === 1 ? "" : "s"} for “${q}”`,
+          });
+        } else if (routineAction.type === "preview") {
+          setBusy(true);
+          const targetFolder = routineAction.folder && routineAction.folder !== "downloads" ? routineAction.folder : "";
+          const p = await call("filesPreviewOrganize", targetFolder ? { folder: targetFolder } : {});
+          if (cancelled) return;
+          setPreview(p);
+          onRoutineDone?.(routineAction.id, {
+            ok: true,
+            detail: p?.total ? `Preview ready: ${p.total} move${p.total === 1 ? "" : "s"} (nothing moved yet)` : "Downloads already organized",
+          });
+        }
+      } catch (e) {
+        if (!cancelled) onRoutineDone?.(routineAction.id, { ok: false, detail: e.message || "Action failed" });
+      } finally {
+        if (!cancelled) setBusy(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [routineAction?.id]);
 
   const toggleFolder = (key) => {
     const next = selectedKeys.includes(key) ? selectedKeys.filter((k) => k !== key) : [...selectedKeys, key];
@@ -335,10 +379,63 @@ function parseFlashcards(raw) {
   return cards.slice(0, 12);
 }
 
+let lastKnowledgeAutoSync = 0;
+
+function isFollowUpQuery(q) {
+  const words = String(q || "").trim().split(/\s+/).filter(Boolean);
+  if (!words.length || words.length >= 10) return false;
+  return /\b(?:it|that|this|those|these|them|he|she|they|second|first|third|fourth|next|previous|more|above|example|elaborate|simpler|explain again|why|how so|details?)\b/i.test(q);
+}
+
+export function chunkTranscript(text, maxChars = 4600, overlapLines = 2) {
+  const clean = String(text || "").trim();
+  if (!clean) return [];
+  if (clean.length <= maxChars) return [clean];
+  const rawLines = clean.split(/\r?\n/);
+  const lines = [];
+  for (const line of rawLines) {
+    if (line.length <= maxChars) {
+      lines.push(line);
+      continue;
+    }
+    let pos = 0;
+    while (pos < line.length) {
+      let end = Math.min(line.length, pos + maxChars);
+      if (end < line.length) {
+        const sp = line.lastIndexOf(" ", end);
+        if (sp > pos + Math.floor(maxChars * 0.5)) end = sp;
+      }
+      lines.push(line.slice(pos, end).trim());
+      pos = end;
+    }
+  }
+  const chunks = [];
+  let cur = [];
+  let curLen = 0;
+  for (const ln of lines) {
+    const addLen = ln.length + (cur.length ? 1 : 0);
+    if (cur.length && curLen + addLen > maxChars) {
+      chunks.push(cur.join("\n"));
+      const tail = overlapLines > 0 ? cur.slice(-overlapLines) : [];
+      let tailLen = tail.reduce((a, b) => a + b.length + 1, 0);
+      while (tail.length && tailLen + ln.length + 1 > maxChars) {
+        tailLen -= tail.shift().length + 1;
+      }
+      cur = tail;
+      curLen = cur.length ? cur.join("\n").length : 0;
+    }
+    cur.push(ln);
+    curLen += ln.length + (cur.length > 1 ? 1 : 0);
+  }
+  if (cur.length) chunks.push(cur.join("\n"));
+  return chunks;
+}
+
 export function KnowledgePanel({ ht, call, notify, config, services, initialPath = "", onClearInitial }) {
   const h = ht.createElement;
   const [docs, setDocs] = ht.useState([]);
   const [collections, setCollections] = ht.useState([{ name: "General", count: 0 }]);
+  const [folders, setFolders] = ht.useState([]);
   const [activeCol, setActiveCol] = ht.useState("All");
   const [newColName, setNewColName] = ht.useState("");
   const [selected, setSelected] = ht.useState([]);
@@ -358,15 +455,20 @@ export function KnowledgePanel({ ht, call, notify, config, services, initialPath
 
   async function refresh() {
     try {
-      const [list, cols, sem] = await Promise.all([
+      const [list, cols, sem, watched] = await Promise.all([
         call("knowledgeList"),
         call("knowledgeCollections"),
         call("semanticStatus"),
+        call("knowledgeListFolders").catch(() => []),
       ]);
       if (Array.isArray(list)) setDocs(list);
       if (Array.isArray(cols) && cols.length) setCollections(cols);
       if (sem) setSemStatus(sem);
-    } catch {}
+      if (Array.isArray(watched)) setFolders(watched);
+      return Array.isArray(watched) ? watched : [];
+    } catch {
+      return [];
+    }
   }
 
   async function loadChat(colName) {
@@ -399,8 +501,9 @@ export function KnowledgePanel({ ht, call, notify, config, services, initialPath
     setBusy(true);
     try {
       const res = await call("knowledgeAddFolder", { folder, collection: chatScope });
+      if (Array.isArray(res?.folders)) setFolders(res.folders);
       await refresh();
-      notify(`Indexed ${res.added} file${res.added === 1 ? "" : "s"} into ${chatScope}.`);
+      notify(`Indexed ${res.added} file${res.added === 1 ? "" : "s"} into ${chatScope} (watching folder for new files).`);
     } catch (e) {
       notify(e.message || "Could not index folder.");
     } finally {
@@ -408,17 +511,30 @@ export function KnowledgePanel({ ht, call, notify, config, services, initialPath
     }
   }
 
-  async function syncChanged() {
-    setBusy(true);
+  async function removeWatchedFolder(folderPath) {
+    try {
+      const updated = await call("knowledgeRemoveFolder", { path: folderPath });
+      setFolders(Array.isArray(updated) ? updated : []);
+      notify("Stopped watching folder.");
+    } catch (e) {
+      notify(e.message || "Could not remove watched folder.");
+    }
+  }
+
+  async function syncChanged(silent = false) {
+    if (!silent) setBusy(true);
     try {
       const res = await call("knowledgeSync");
+      lastKnowledgeAutoSync = Date.now();
+      if (Array.isArray(res?.folders)) setFolders(res.folders);
       await refresh();
       const s = res?.stats || {};
-      notify(`Synced: ${s.reindexed || 0} updated, ${s.unchanged || 0} unchanged, ${s.missing || 0} missing.`);
+      const msg = `Synced: ${s.added || 0} new, ${s.reindexed || 0} updated, ${s.unchanged || 0} unchanged, ${s.missing || 0} missing.`;
+      if (!silent || (s.added || 0) > 0 || (s.reindexed || 0) > 0) notify(msg);
     } catch (e) {
-      notify(e.message || "Sync failed.");
+      if (!silent) notify(e.message || "Sync failed.");
     } finally {
-      setBusy(false);
+      if (!silent) setBusy(false);
     }
   }
 
@@ -468,24 +584,36 @@ export function KnowledgePanel({ ht, call, notify, config, services, initialPath
     }
     setBusy(true);
     const userLabel = mode === "qa" ? (question.trim() || q) : `(${mode}) ${question.trim() || chatScope}`;
+    const validHistory = chatLog
+      .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && !m.content.startsWith("Error:") && !m.content.startsWith("No readable text excerpts matched"))
+      .slice(isCloud ? -6 : -8)
+      .map((m) => ({ role: m.role, content: m.content.slice(0, 1200) }));
+    const prevUserTurn = [...validHistory].reverse().find((m) => m.role === "user")?.content || "";
+    const isFollowUp = mode === "qa" && Boolean(prevUserTurn) && isFollowUpQuery(q);
+    const searchQuery = isFollowUp ? `${prevUserTurn} ${q}`.slice(0, 320) : q;
     try {
       const found = await call("knowledgeSearch", {
-        query: q,
+        query: searchQuery,
         limit: mode === "compare" ? 8 : 6,
         docIds: selected.length ? selected : undefined,
         collection: activeCol === "All" ? "" : activeCol,
         cloud: Boolean(isCloud),
       });
-      const list = found?.excerpts || [];
-      setExcerpts(list);
-      const context = found?.context || "";
+      let list = found?.excerpts || [];
+      let context = found?.context || "";
+      if (!context && isFollowUp && excerpts.length) {
+        list = excerpts;
+        context = excerpts.map((x, idx) => `[${idx + 1}] ${x.title} (${x.locator}):\n${x.text}`).join("\n\n");
+      } else {
+        setExcerpts(list);
+      }
       if (!context) {
         const msg = "No readable text excerpts matched yet. (Scanned PDFs need OCR before Kai can read them.)";
         setChatLog((prev) => [...prev, { role: "assistant", content: msg, citations: [], at: Date.now() }]);
         return;
       }
       const prompts = {
-        qa: `Answer this question using ONLY the document excerpts below. Cite sources like [1] Title (Page X).\n\nQuestion: ${question || q}`,
+        qa: `Answer this question using ONLY the document excerpts and conversation history below. Cite sources like [1] Title (Page X).\n\nQuestion: ${question || q}`,
         notes: "Create clean, structured revision notes with bullet points, key definitions, and citations [1], [2].",
         quiz: "Create a 5-question mock test (mix of MCQ and short answer) from these excerpts with an answer key at the end.",
         flashcards: "Create 6 concise study flashcards formatted EXACTLY as:\nQ1: <question>\nA1: <short answer>\n\nQ2: ...\nA2: ...",
@@ -499,9 +627,9 @@ export function KnowledgePanel({ ht, call, notify, config, services, initialPath
       let reply;
       if (isCloud) {
         const prov = (services.providers || []).find((x) => x.id === services.active);
-        reply = await call("cloudChat", { provider: services.active, model: prov?.model, text: finalPrompt }, reqId);
+        reply = await call("cloudChat", { provider: services.active, model: prov?.model, text: finalPrompt, history: validHistory }, reqId);
       } else {
-        reply = await call("chat", { model: config.model || "qwen2.5vl:3b", text: finalPrompt, knowledge: context }, reqId);
+        reply = await call("chat", { model: config.model || "qwen2.5vl:3b", text: finalPrompt, knowledge: context, history: validHistory }, reqId);
       }
       const ansText = typeof reply === "string" ? reply : "Done.";
       if (mode === "flashcards") {
@@ -540,7 +668,13 @@ export function KnowledgePanel({ ht, call, notify, config, services, initialPath
     }
   }
 
-  ht.useEffect(() => { refresh(); }, []);
+  ht.useEffect(() => {
+    refresh().then((watched) => {
+      if (watched.length > 0 && config.autoSyncKnowledge !== false && Date.now() - lastKnowledgeAutoSync > 60000) {
+        syncChanged(true);
+      }
+    });
+  }, []);
   ht.useEffect(() => { loadChat(chatScope); }, [chatScope]);
   ht.useEffect(() => {
     if (initialPath) {
@@ -563,7 +697,7 @@ export function KnowledgePanel({ ht, call, notify, config, services, initialPath
       h("div", { className: "studio-head-actions" },
         h("span", { className: "studio-badge local", title: "Active local retrieval engine" }, semStatus.embeddingModel ? `Neural: ${semStatus.embeddingModel}` : "Hybrid Semantic"),
         h("span", { className: "studio-badge " + (isCloud ? "cloud" : "local") }, isCloud ? `Cloud (${config.cloudKnowledge ? "Opt-in ON" : "Blocked"})` : "Encrypted Local"),
-        h("button", { type: "button", className: "soft", disabled: busy, onClick: syncChanged }, "Sync changed"),
+        h("button", { type: "button", className: "soft", disabled: busy, onClick: () => syncChanged(false) }, "Sync changed"),
         h("button", { type: "button", className: "soft", disabled: busy, onClick: addFolder }, "Add folder"),
         h("button", { type: "button", className: "primary", disabled: busy, onClick: addFiles }, "Add documents")
       )
@@ -594,6 +728,21 @@ export function KnowledgePanel({ ht, call, notify, config, services, initialPath
           },
         }),
         semStatus.embeddingModel && h("button", { type: "button", className: "soft", disabled: busy, onClick: embedDocs }, "Embed docs")
+      ),
+      folders.length > 0 && h("div", { className: "studio-chips", style: { marginTop: 8 } },
+        h("small", { style: { color: "var(--muted)", marginRight: 4, alignSelf: "center" } }, "Watched folders:"),
+        folders.map((f) => {
+          const base = String(f.path || "").split(/[\\/]/).filter(Boolean).pop() || f.path;
+          return h("span", { key: f.path, className: "studio-chip", title: `${f.path} → ${f.collection || "General"}` },
+            `${base} (${f.collection || "General"}) `,
+            h("button", {
+              type: "button",
+              "aria-label": `Stop watching ${base}`,
+              style: { background: "none", border: 0, color: "inherit", cursor: "pointer", padding: "0 2px", fontWeight: 700 },
+              onClick: () => removeWatchedFolder(f.path),
+            }, "×")
+          );
+        })
       )
     ),
 
@@ -669,7 +818,7 @@ export function KnowledgePanel({ ht, call, notify, config, services, initialPath
               h("div", { key: d.id, className: "studio-item" },
                 h("div", { className: "studio-item__body" },
                   h("strong", null, d.title),
-                  h("small", null, `${d.ext} · ${d.chunkCount} chunks · ${d.wordCount || 0} words · ${d.readingMin || 1} min read · ${formatBytes(d.size)} · ${d.status === "ok" ? "Readable" : d.status === "needs_ocr" ? "Needs OCR" : d.status}`),
+                  h("small", null, `${d.ext} · ${d.chunkCount} chunks · ${d.wordCount || 0} words · ${d.readingMin || 1} min read · ${formatBytes(d.size)} · ${d.status === "ok" ? "Readable" : d.status === "ok_ocr" ? "OCR Extracted" : d.status === "needs_ocr" ? "Needs OCR" : d.status}`),
                   (d.summary || d.preview) && h("small", { style: { opacity: 0.78 } }, (d.summary || d.preview).slice(0, 180)),
                   d.topics?.length > 0 && h("div", { className: "studio-topic-row" },
                     d.topics.slice(0, 5).map((t) => h("span", { key: t, className: "studio-topic" }, t))
@@ -677,7 +826,7 @@ export function KnowledgePanel({ ht, call, notify, config, services, initialPath
                 ),
                 h("div", { className: "studio-item__acts" },
                   d.hasEmbeddings && h("span", { className: "studio-badge local" }, "Neural"),
-                  h("span", { className: "studio-badge " + (d.status === "ok" ? "ok" : "warn") }, d.status === "ok" ? "Indexed" : d.status),
+                  h("span", { className: "studio-badge " + (d.status === "ok" || d.status === "ok_ocr" ? "ok" : "warn") }, d.status === "ok_ocr" ? "OCR Indexed" : d.status === "ok" ? "Indexed" : d.status),
                   h("select", { className: "studio-col-select", "aria-label": "Notebook", value: d.collection || "General", onChange: (e) => moveDocCollection(d.id, e.target.value) },
                     colNames.map((cn) => h("option", { key: cn, value: cn }, cn))
                   ),
@@ -858,7 +1007,7 @@ export function RoutinesPanel({ ht, call, notify, defaults = [], custom = [], ap
   );
 }
 
-export function BriefingPanel({ ht, call, notify, config, onNavigate }) {
+export function BriefingPanel({ ht, call, notify, config, onNavigate, routineAction = null, onRoutineDone }) {
   const h = ht.createElement;
   const [data, setData] = ht.useState(null);
   const [summary, setSummary] = ht.useState("");
@@ -868,35 +1017,47 @@ export function BriefingPanel({ ht, call, notify, config, onNavigate }) {
     try {
       const d = await call("briefingData");
       setData(d);
+      return d;
     } catch (e) {
       notify(e.message || "Could not load briefing.");
+      return null;
     }
   }
 
-  async function summarizeBriefing() {
-    if (!data) return;
+  async function summarizeBriefing(loadedData = data) {
+    const src = loadedData || data;
+    if (!src) return { ok: false, detail: "No briefing data" };
     setBusy(true);
     try {
       const facts = [
-        `Open tasks (${data.tasks.length}): ${data.tasks.slice(0, 6).map((t) => t.text).join("; ") || "none"}`,
-        `Overdue reminders (${data.overdue.length}): ${data.overdue.slice(0, 4).map((t) => t.text).join("; ") || "none"}`,
-        `Due today (${data.todayDue.length}): ${data.todayDue.slice(0, 4).map((t) => t.text).join("; ") || "none"}`,
-        `Active projects (${data.projects.length}): ${data.projects.slice(0, 4).map((p) => p.text.split("\n")[0]).join("; ") || "none"}`,
-        data.forecast?.data?.current ? `Weather in ${data.forecast.place?.name}: ${data.forecast.data.current.temperature_2m}°` : "Weather: not set",
+        `Open tasks (${src.tasks.length}): ${src.tasks.slice(0, 6).map((t) => t.text).join("; ") || "none"}`,
+        `Overdue reminders (${src.overdue.length}): ${src.overdue.slice(0, 4).map((t) => t.text).join("; ") || "none"}`,
+        `Due today (${src.todayDue.length}): ${src.todayDue.slice(0, 4).map((t) => t.text).join("; ") || "none"}`,
+        `Active projects (${src.projects.length}): ${src.projects.slice(0, 4).map((p) => p.text.split("\n")[0]).join("; ") || "none"}`,
+        src.forecast?.data?.current ? `Weather in ${src.forecast.place?.name}: ${src.forecast.data.current.temperature_2m}°` : "Weather: not set",
       ].join("\n");
       const text = await call("chat", {
         model: config.model || "qwen2.5vl:3b",
         text: `Give a crisp, energizing 4-bullet daily briefing plan from these facts:\n${facts}`,
       });
-      setSummary(typeof text === "string" ? text : "");
+      const out = typeof text === "string" ? text : "";
+      setSummary(out);
+      return { ok: true, detail: `Briefing summarized (${src.tasks.length} tasks, ${src.overdue.length} overdue)` };
     } catch (e) {
       setSummary(`Could not generate summary: ${e.message}`);
+      return { ok: true, detail: `Loaded briefing (AI summary skipped: ${e.message})` };
     } finally {
       setBusy(false);
     }
   }
 
-  ht.useEffect(() => { load(); }, []);
+  ht.useEffect(() => {
+    load().then((d) => {
+      if (routineAction?.id && routineAction.type === "summarize" && d) {
+        summarizeBriefing(d).then((res) => onRoutineDone?.(routineAction.id, res));
+      }
+    });
+  }, [routineAction?.id]);
 
   const hour = new Date().getHours();
   const greet = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
@@ -1018,18 +1179,21 @@ export function MeetingPanel({ ht, call, notify, config, onSaveTask }) {
     }
   }
 
+  const [audioMode, setAudioMode] = ht.useState("mic");
+
   async function stopRecording() {
     const r = recRef.current;
     r.active = false;
     clearInterval(r.timer);
     await flushChunk();
     try { r.proc?.disconnect(); } catch {}
-    try { r.stream?.getTracks().forEach((t) => t.stop()); } catch {}
+    try { (r.streams || [r.stream]).filter(Boolean).forEach((s) => s.getTracks().forEach((t) => t.stop())); } catch {}
     try { await r.ctx?.close(); } catch {}
-    recRef.current = { stream: null, ctx: null, proc: null, timer: null, buf: [], active: false };
+    recRef.current = { stream: null, streams: [], ctx: null, proc: null, timer: null, buf: [], active: false };
     call("device", { name: "microphone", on: false }).catch(() => {});
+    call("meetingSysAudio", { on: false }).catch(() => {});
     setRecording(false);
-    setStatusMsg("Recording stopped. Microphone released.");
+    setStatusMsg("Recording stopped. Audio sources released.");
   }
 
   async function startRecording() {
@@ -1037,26 +1201,50 @@ export function MeetingPanel({ ht, call, notify, config, onSaveTask }) {
       notify("Confirm participant consent before starting recording.");
       return;
     }
+    const wantMic = audioMode === "mic" || audioMode === "both";
+    const wantSys = audioMode === "system" || audioMode === "both";
+    const streams = [];
     try {
-      await call("device", { name: "microphone", on: true });
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
       const ctx = new AudioContext();
-      const src = ctx.createMediaStreamSource(stream);
       const proc = ctx.createScriptProcessor(4096, 1, 1);
       const mute = ctx.createGain(); mute.gain.value = 0;
-      const state = { stream, ctx, proc, timer: null, buf: [], active: true };
+      const mixer = ctx.createGain(); mixer.gain.value = 1;
+      const state = { stream: null, streams, ctx, proc, timer: null, buf: [], active: true };
+
+      if (wantMic) {
+        await call("device", { name: "microphone", on: true });
+        const micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+        streams.push(micStream);
+        ctx.createMediaStreamSource(micStream).connect(mixer);
+      }
+      if (wantSys) {
+        await call("meetingSysAudio", { on: true });
+        const dispStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+        // Immediately stop video track: Kai captures loopback audio only, never video frames.
+        dispStream.getVideoTracks().forEach((t) => t.stop());
+        if (!dispStream.getAudioTracks().length) {
+          dispStream.getTracks().forEach((t) => t.stop());
+          throw Error("No system audio track returned by Windows loopback.");
+        }
+        streams.push(dispStream);
+        ctx.createMediaStreamSource(dispStream).connect(mixer);
+      }
+      state.stream = streams[0] || null;
       proc.onaudioprocess = (ev) => {
         if (!state.active) return;
         state.buf.push(Float32Array.from(ev.inputBuffer.getChannelData(0)));
       };
-      src.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
+      mixer.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
       state.timer = setInterval(() => { if (state.active) flushChunk(); }, 6500);
       recRef.current = state;
       setRecording(true);
-      setStatusMsg("Listening locally with Whisper… (Mic active)");
+      const label = wantMic && wantSys ? "Mic + System Audio" : wantSys ? "System Audio (Zoom/Teams/Apps)" : "Microphone";
+      setStatusMsg(`Transcribing locally with Whisper… (${label} active)`);
     } catch (e) {
+      streams.forEach((s) => s.getTracks().forEach((t) => t.stop()));
       call("device", { name: "microphone", on: false }).catch(() => {});
-      notify(e.message || "Could not access microphone.");
+      call("meetingSysAudio", { on: false }).catch(() => {});
+      notify(e.message || "Could not start audio capture.");
     }
   }
 
@@ -1066,13 +1254,52 @@ export function MeetingPanel({ ht, call, notify, config, onSaveTask }) {
       notify("Record or paste transcript lines first.");
       return;
     }
+    const model = config.model || "qwen2.5vl:3b";
     setBusy(true);
     try {
-      const reply = await call("chat", {
-        model: config.model || "qwen2.5vl:3b",
-        text: `Summarize this meeting transcript into three sections:\n1. Summary\n2. Key Decisions\n3. Action Items (bullet list)\n\nTitle: ${title}\nTranscript:\n${transcript.slice(0, 6000)}`,
+      const chunks = chunkTranscript(transcript, 4600, 2);
+      if (chunks.length === 1) {
+        const reply = await call("chat", {
+          model,
+          text: `Summarize this meeting transcript into three sections:\n1. Summary\n2. Key Decisions\n3. Action Items (bullet list)\n\nTitle: ${title}\nTranscript:\n${chunks[0]}`,
+        });
+        setSummary(typeof reply === "string" ? reply : "");
+        return;
+      }
+      const partials = [];
+      for (let i = 0; i < chunks.length; i++) {
+        setStatusMsg(`Summarizing part ${i + 1} / ${chunks.length}…`);
+        const partReply = await call("chat", {
+          model,
+          text: `Summarize part ${i + 1} of ${chunks.length} of this meeting transcript concisely. Preserve every key decision and action item.\nFormat:\nSummary: ...\nKey Decisions:\n- ...\nAction Items:\n- ...\n\nTitle: ${title}\nPart ${i + 1}:\n${chunks[i]}`,
+        });
+        if (typeof partReply === "string" && partReply.trim()) {
+          partials.push(`Part ${i + 1}:\n${partReply.trim().slice(0, 1400)}`);
+        }
+      }
+      // Hierarchically fold if many chunks exceed the prompt budget
+      let merged = partials;
+      while (merged.join("\n\n").length > 4800 && merged.length > 1) {
+        const nextLevel = [];
+        for (let i = 0; i < merged.length; i += 3) {
+          const group = merged.slice(i, i + 3).join("\n\n").slice(0, 4800);
+          setStatusMsg(`Consolidating summaries (${nextLevel.length + 1})…`);
+          const folded = await call("chat", {
+            model,
+            text: `Combine these partial meeting notes without dropping decisions or action items:\n\n${group}`,
+          });
+          nextLevel.push(typeof folded === "string" && folded.trim() ? folded.trim().slice(0, 1600) : group.slice(0, 1600));
+        }
+        merged = nextLevel;
+      }
+      setStatusMsg(`Synthesizing final notes across ${chunks.length} parts…`);
+      const finalReply = await call("chat", {
+        model,
+        text: `Combine these meeting notes into one deduplicated report with three sections:\n1. Summary\n2. Key Decisions\n3. Action Items (bullet list)\n\nTitle: ${title}\nNotes:\n${merged.join("\n\n").slice(0, 4800)}`,
       });
-      setSummary(typeof reply === "string" ? reply : "");
+      const body = typeof finalReply === "string" ? finalReply.trim() : "";
+      setSummary(`${body}\n\n_(Covered full transcript: ${transcript.length.toLocaleString()} chars across ${chunks.length} parts.)_`);
+      setStatusMsg(`Full summary complete (${chunks.length} parts covered).`);
     } catch (e) {
       notify(e.message || "Summary failed.");
     } finally {
@@ -1101,16 +1328,27 @@ export function MeetingPanel({ ht, call, notify, config, onSaveTask }) {
     h("div", { className: "studio-head" },
       h("div", null,
         h("h1", null, "Meeting Assistant"),
-        h("p", null, "Local Whisper transcription, summary & action items — consent-first. Captures microphone input (no loopback driver bundled).")
+        h("p", null, "Local Whisper transcription for Microphone, Windows System Audio (Zoom/Teams/Meet), or both — consent-first, in-memory only.")
       ),
       h("div", { className: "studio-head-actions" },
-        recording && h("span", { className: "studio-badge danger" }, h("i", { className: "studio-rec-dot" }), "MIC RECORDING"),
+        recording && h("span", { className: "studio-badge danger" }, h("i", { className: "studio-rec-dot" }), audioMode === "system" ? "SYS AUDIO" : audioMode === "both" ? "MIC + SYS" : "MIC RECORDING"),
         h("span", { className: "studio-badge local" }, "In-Memory Audio")
       )
     ),
     h("div", { className: "studio-card" },
       h("div", { className: "studio-row" },
         h("input", { type: "text", value: title, placeholder: "Meeting title", onChange: (e) => setTitle(e.target.value) }),
+        h("select", {
+          "aria-label": "Audio source",
+          value: audioMode,
+          disabled: recording,
+          style: { maxWidth: 230 },
+          onChange: (e) => setAudioMode(e.target.value),
+        },
+          h("option", { value: "mic" }, "Microphone only"),
+          h("option", { value: "system" }, "System audio (Zoom/Teams/Apps)"),
+          h("option", { value: "both" }, "Mic + System audio (Mixed)")
+        ),
         recording
           ? h("button", { type: "button", className: "primary", onClick: stopRecording }, "Stop recording")
           : h("button", { type: "button", className: "primary", disabled: !consent, onClick: startRecording }, "Start recording"),
@@ -1205,13 +1443,27 @@ export function AccessLogView({ ht, call, notify }) {
   );
 }
 
-export function TrustCenterExtras({ ht, call, notify, config, setConfig, apps = [], shortcuts = {} }) {
+export function TrustCenterExtras({ ht, call, notify, config, setConfig, apps = [], discoveredApps = [], onAppsUpdated, shortcuts = {} }) {
   const h = ht.createElement;
   const [sample, setSample] = ht.useState("");
   const [preview, setPreview] = ht.useState(null);
+  const [scanningApps, setScanningApps] = ht.useState(false);
 
   const appPerms = config.appPermissions || {};
   const setAppPerm = (name, mode) => setConfig({ appPermissions: { ...appPerms, [name]: mode } });
+
+  async function scanApps() {
+    setScanningApps(true);
+    try {
+      const res = await call("discoverApps");
+      onAppsUpdated?.(res);
+      notify(`Discovered ${res?.discovered?.length || 0} installed Windows apps (default: Ask before opening).`);
+    } catch (e) {
+      notify(e.message || "App scan failed.");
+    } finally {
+      setScanningApps(false);
+    }
+  }
 
   async function testRedact() {
     const res = await call("redactPreview", { text: sample });
@@ -1272,18 +1524,22 @@ export function TrustCenterExtras({ ht, call, notify, config, setConfig, apps = 
     ),
     preview && h("small", { style: { color: "var(--muted)" } }, `Redacted ${preview.count} item(s): ${preview.text}`),
 
-    h("h3", { style: { marginTop: 6 } }, "Per-application permissions"),
+    h("div", { className: "studio-head", style: { marginTop: 6 } },
+      h("h3", null, `Per-application permissions (${apps.length})`),
+      h("button", { type: "button", className: "soft", disabled: scanningApps, onClick: scanApps }, scanningApps ? "Scanning…" : "Scan installed Windows apps")
+    ),
     h("div", { className: "studio-perm-grid" },
-      apps.map((name) =>
-        h("div", { key: name, className: "studio-perm-row" },
-          h("span", null, name),
-          h("select", { value: appPerms[name] || "allow", onChange: (e) => setAppPerm(name, e.target.value) },
+      apps.map((name) => {
+        const defaultPerm = discoveredApps.includes(name) ? "ask" : "allow";
+        return h("div", { key: name, className: "studio-perm-row" },
+          h("span", null, name, discoveredApps.includes(name) ? " *" : ""),
+          h("select", { value: appPerms[name] || defaultPerm, onChange: (e) => setAppPerm(name, e.target.value) },
             h("option", { value: "allow" }, "Allow"),
             h("option", { value: "ask" }, "Ask"),
             h("option", { value: "deny" }, "Deny")
           )
-        )
-      )
+        );
+      })
     ),
 
     h("h3", { style: { marginTop: 6 } }, "Global shortcuts"),
@@ -1457,5 +1713,128 @@ export function OnboardingModal({ ht, call, notify, hardware, modelStatus, onPul
         )
       )
     )
+  );
+}
+
+export function SyncPanel({ ht, call, notify }) {
+  const h = ht.createElement;
+  const [st, setSt] = ht.useState({ running: false, urls: [], pairingCode: "", pairedDevices: 0 });
+  const [pass, setPass] = ht.useState("");
+  const [busy, setBusy] = ht.useState(false);
+
+  async function refresh() {
+    try { setSt(await call("syncStatus")); } catch {}
+  }
+  ht.useEffect(() => { refresh(); }, []);
+
+  async function toggle() {
+    setBusy(true);
+    try {
+      const next = await call(st.running ? "syncStop" : "syncStart");
+      setSt(next);
+      notify(next.running ? "Phone Sync server started on your local Wi-Fi." : "Phone Sync stopped.");
+    } catch (e) {
+      notify(e.message || "Could not toggle Phone Sync.");
+    } finally { setBusy(false); }
+  }
+
+  return h("section", { className: "studio-page" },
+    h("div", { className: "studio-head" },
+      h("div", null,
+        h("h1", null, "Phone & Cross-Device Sync"),
+        h("p", null, "Sync notes, tasks, reminders, and recent chats directly over your local Wi-Fi with zero third-party cloud server.")
+      ),
+      h("div", { className: "studio-head-actions" },
+        h("span", { className: "studio-badge " + (st.running ? "ok" : "") }, st.running ? `Active · ${st.pairedDevices} paired` : "Off (Private)"),
+        h("button", { type: "button", className: "primary", disabled: busy, onClick: toggle }, st.running ? "Stop Sync Server" : "Start Phone Sync")
+      )
+    ),
+    st.running && h("div", { className: "studio-card" },
+      h("h3", null, "Pair your phone (Installable PWA)"),
+      h("p", { style: { margin: 0, fontSize: 13, color: "var(--ink-dim)" } }, "Open one of these local Wi-Fi addresses in your phone browser (same network), then enter the 6-digit code:"),
+      h("div", { className: "studio-list" },
+        (st.urls?.length ? st.urls : [st.localUrl]).filter(Boolean).map((u) =>
+          h("div", { key: u, className: "studio-item" },
+            h("strong", { style: { fontFamily: "JetBrains Mono, monospace" } }, u),
+            h("button", { type: "button", className: "soft", onClick: () => call("copy", { text: u }).then(() => notify("Copied URL.")) }, "Copy URL")
+          )
+        )
+      ),
+      h("div", { className: "studio-row" },
+        h("span", { className: "studio-badge local", style: { fontSize: 18, padding: "8px 16px", letterSpacing: "0.2em" } }, st.pairingCode || "------"),
+        h("button", { type: "button", className: "soft", onClick: async () => setSt(await call("syncRotateCode")) }, "Rotate code")
+      )
+    ),
+    h("div", { className: "studio-card" },
+      h("h3", null, "Encrypted Offline Sync Bundle (.kaisync)"),
+      h("small", { style: { color: "var(--muted)" } }, "Transfer notes, tasks, reminders, and briefing between devices using AES-256-GCM encryption."),
+      h("div", { className: "studio-row" },
+        h("input", { type: "password", placeholder: "Passphrase (6+ characters)", value: pass, onChange: (e) => setPass(e.target.value) }),
+        h("button", {
+          type: "button", className: "soft",
+          onClick: async () => {
+            try {
+              const r = await call("syncExportBundle", { passphrase: pass });
+              if (r?.ok) notify(`Exported encrypted bundle to ${r.path}`);
+            } catch (e) { notify(e.message); }
+          },
+        }, "Export .kaisync"),
+        h("button", {
+          type: "button", className: "soft",
+          onClick: async () => {
+            try {
+              const r = await call("syncImportBundle", { passphrase: pass });
+              if (r?.ok) notify(`Imported ${r.imported} items.`);
+            } catch (e) { notify(e.message); }
+          },
+        }, "Import .kaisync")
+      )
+    )
+  );
+}
+
+export function UpdaterSection({ ht, call, notify }) {
+  const h = ht.createElement;
+  const [info, setInfo] = ht.useState(null);
+  const [busy, setBusy] = ht.useState(false);
+
+  async function check() {
+    setBusy(true);
+    try {
+      const res = await call("updateCheck");
+      setInfo(res);
+      notify(res.available ? `Kai ${res.latestVersion} is available!` : (res.note || `You are up to date (Kai ${res.currentVersion}).`));
+    } catch (e) {
+      notify(e.message || "Update check failed.");
+    } finally { setBusy(false); }
+  }
+
+  return h("div", { className: "studio-trust-section" },
+    h("h3", null, "Updates & Signed Verification"),
+    h("div", { className: "studio-row" },
+      h("button", { type: "button", className: "primary", disabled: busy, onClick: check }, busy ? "Checking…" : "Check for updates"),
+      h("button", {
+        type: "button", className: "soft",
+        onClick: async () => {
+          try {
+            const r = await call("updateVerifyLocal");
+            if (!r?.canceled) notify(`Verified ${r.fileName} (SHA-256 OK${r.signatureChecked ? ", Ed25519 OK" : ""}).`);
+          } catch (e) { notify(e.message); }
+        },
+      }, "Verify local update ZIP"),
+      info?.available && h("button", {
+        type: "button", className: "primary", disabled: busy,
+        onClick: async () => {
+          setBusy(true);
+          try { await call("updateInstall", { release: info }); }
+          catch (e) { notify(e.message); }
+          finally { setBusy(false); }
+        },
+      }, `Download & install ${info.latestVersion}`)
+    ),
+    info && h("small", { style: { color: "var(--muted)" } },
+      `Current: ${info.currentVersion} · Latest: ${info.latestVersion} · ${info.hasPinnedKey ? "Ed25519 key pinned" : "SHA-256 verified (add release-public.pem to enforce Ed25519)"}`
+    ),
+    h("small", { style: { color: "var(--muted)" } }, "For zero-SmartScreen EXE installers, pass a CA-issued EV/OV certificate via build-installer.ps1 -CertPath.")
   );
 }

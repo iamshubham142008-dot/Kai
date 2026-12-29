@@ -67,16 +67,19 @@ function webTarget(input, { allowLocal = false } = {}) {
     throw Error('Use a public internet address.')
   return url.href
 }
-function appName(value) {
-  if (typeof value !== 'string' || !Object.hasOwn(apps, value))
-    throw Error('Application is outside the approved list.')
-  return value
+function appName(value, extraApps = null) {
+  if (typeof value !== 'string') throw Error('Application is outside the approved list.')
+  const key = value.trim().toLowerCase()
+  if (Object.hasOwn(apps, key)) return key
+  if (extraApps && typeof extraApps === 'object' && Object.hasOwn(extraApps, key)) return key
+  throw Error('Application is outside the approved list.')
 }
-function appPermission(config, name) {
-  const valid = appName(name)
+function appPermission(config, name, extraApps = null) {
+  const valid = appName(name, extraApps)
   const mode = config?.appPermissions?.[valid]
   if (mode === 'deny' || mode === 'ask' || mode === 'allow') return mode
-  return 'allow'
+  // Non-built-in discovered apps default to "ask" until explicitly allowed in Privacy settings.
+  return Object.hasOwn(apps, valid) ? 'allow' : 'ask'
 }
 function isOffline(config) {
   return config?.offlineMode === true

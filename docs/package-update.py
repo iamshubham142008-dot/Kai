@@ -1,4 +1,4 @@
-"""Build the Kai 1.7.0 update archive and its checksum."""
+"""Build the Kai 1.8.0 update archive and its checksum."""
 
 import hashlib
 import json
@@ -6,10 +6,11 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
 
-ROOT = Path(__file__).resolve().parent
+DOCS = Path(__file__).resolve().parent
+ROOT = DOCS.parent
 APP = ROOT / "app"
-RELEASE = ROOT.parent / "Releases" / "1.7.0"
-ARCHIVE = RELEASE / "Kai-1.7.0-Update.zip"
+RELEASE = ROOT / "Releases" / "1.8.0"
+ARCHIVE = RELEASE / "Kai-1.8.0-Update.zip"
 EXCLUDED_DIRS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".git", "node_modules"}
 EXCLUDED_SUFFIXES = {".pyc", ".pyo"}
 
@@ -33,15 +34,13 @@ def main():
         {"path": path.relative_to(APP).as_posix(), "hash": sha256(path)}
         for path in files
     ]
-    manifest_path = ROOT / "manifest.json"
-    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-
     RELEASE.mkdir(parents=True, exist_ok=True)
     with ZipFile(ARCHIVE, "w", compression=ZIP_DEFLATED) as archive:
         for path in files:
             archive.write(path, path.relative_to(ROOT).as_posix())
-        for name in ("Install-Kai.ps1", "User-Guide.md", "manifest.json"):
-            archive.write(ROOT / name, name)
+        for name in ("Install-Kai.ps1", "User-Guide.md"):
+            archive.write(DOCS / name, name)
+        archive.writestr("manifest.json", json.dumps(manifest, indent=2) + "\n")
     (RELEASE / "SHA256SUMS.txt").write_text(
         f"{sha256(ARCHIVE)}  {ARCHIVE.name}\n", encoding="utf-8"
     )

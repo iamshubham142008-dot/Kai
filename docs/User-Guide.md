@@ -1,7 +1,20 @@
-# Kai 1.7.0 for Windows
+# Kai 1.8.0 for Windows
 
 > **Kai — Your personal AI, right on your desktop.**
 > Ask about your screen. Find your files. Automate your work. Keep your data private.
+
+## What's New in 1.8.0
+- **Built-in Offline OCR for Scanned PDFs** — Automatically runs Windows 10/11 WinRT `PdfDocument` + `OcrEngine` ([ocr.ps1](app/backend/kai/ocr.ps1)) on image-only PDFs with zero third-party downloads. OCR'd pages are indexed as `OCR Indexed` and searchable via hybrid semantic search. (Additional languages can be enabled via Windows Settings → Time & language → Language & region.)
+- **Meeting System Audio Loopback** — Meeting Assistant now captures **Microphone only**, **Windows System Audio (Zoom / Teams / Meet / Browser)**, or **Mic + System Audio (Mixed)** via Electron 44 WASAPI loopback (`getDisplayMedia` with video track dropped immediately so no screen pixels are recorded).
+- **Phone & Cross-Device Companion Sync (LAN PWA + Encrypted Bundles)** — Opt-in **Sync** view starts a local Wi-Fi server with a 6-digit rate-limited pairing code and an installable mobile PWA (syncs Notes, Tasks, Reminders, Briefing, and recent conversations with zero cloud server). Also supports AES-256-GCM passphrase-encrypted `.kaisync` offline bundles. Automatically stops in **Offline Mode**.
+- **Ed25519 Signed Auto-Updater & Release Signing** — **Settings → General → Updates & Signed Verification** checks GitHub Releases, verifies **SHA-256 + Ed25519 detached signatures** (`SHA256SUMS.sig`), stages, backs up `resources\app`, swaps atomically, and relaunches. `sign-release.py` manages Ed25519 keypairs & signing; `build-installer.ps1` supports `-CertPath` / `-PfxPassword` Authenticode signing via `signtool.exe`.
+- **End-to-End Routine Automation** — `search_files`, `organize_downloads_preview`, and `run_briefing` now execute inside their target views, await completion, and report actual results (file count, dry-run move count, or live AI briefing summary status).
+- **Full Long-Meeting Summaries (Map-Reduce)** — Meeting Assistant chunks transcripts of any length with line overlap (`chunkTranscript`), summarizes every part, hierarchically consolidates large meetings, and outputs one deduplicated Summary / Key Decisions / Action Items report with full character coverage shown.
+- **Knowledge Chat Follow-Up Memory** — Personal Knowledge passes bounded conversation history to both local Ollama and cloud providers (with automatic PII redaction) and expands short follow-ups (e.g. `"explain the second point"`) using prior context and citations.
+- **Automatic Knowledge Folder Updates** — Folders added to Knowledge are persisted as **Watched folders** in encrypted SQLite; **Sync changed** and throttled auto-sync on open discover newly dropped files automatically.
+- **Dynamic Windows App Discovery** — Discovers installed Windows apps safely from Start Menu `.lnk` shortcuts and Registry `App Paths` beyond the 11 built-in apps (excludes uninstallers/updaters/shell interpreters). Newly discovered apps default to **Ask** in Per-application permissions.
+- **Current-Location Weather** — Optional **Use my location** button in Weather queries Windows WinRT `Geolocator` first, with a consent-gated `ipwho.is` approximate IP fallback if Windows Location Services are disabled.
+- **Two-Stage Low-CPU Wake-Word Detection** — Combines a JS DSP voice-band/ZCR/duration gate with Windows built-in `System.Speech` constrained phrase grammar (`wake_win.ps1`) so Whisper runs only when the wake word matches with trailing speech or falls back cleanly.
 
 ## What's New in 1.6 (Spotlight) & 1.7 (Knowledge)
 
@@ -43,10 +56,9 @@
 - **Global Shortcut Conflict Detection** — View live registration status for `Alt+Space`, `Alt+Shift+Space`, `Alt+Shift+S`, and `Ctrl+Shift+Space` inside Settings → Privacy.
 
 ### Honest Scope Notes
-- **Cross-device mobile sync** requires an external relay server and mobile client and is deferred to a future release (encrypted JSON Memory Export/Import is available today).
-- **Signed auto-updates & Authenticode `.exe` installer** require your own code-signing certificate and update feed URL. Use `build-installer.ps1` to package a standalone Windows x64 ZIP and **Settings → Voice → Verify update manifest** to check update SHA-256 manifests locally.
-- **Scanned image-only PDFs** require OCR before text extraction.
-- **Meeting Assistant** captures microphone input (no OS system-audio loopback driver is bundled).
+- **Public CA Authenticode trust (zero-SmartScreen download warning)** requires purchasing an EV/OV code-signing certificate from a trusted CA and passing `-CertPath` to `build-installer.ps1`; self-signed certificates or Ed25519 alone verify updater integrity inside Kai but do not silence Windows SmartScreen for brand-new `.exe` downloads.
+- **Internet-wide remote sync (outside home Wi-Fi)** uses encrypted `.kaisync` bundle transfer; live LAN Phone Sync runs over your local Wi-Fi with zero third-party cloud relay.
+- **Non-English OCR** requires the corresponding Windows OCR language pack installed in Windows Settings.
 
 ## Upgrade from 1.0.0–1.4.1
 1. Quit Kai from its tray menu (**Quit Kai**).

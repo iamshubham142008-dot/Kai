@@ -21,10 +21,13 @@ const { spawn, execFile } = require("node:child_process"),
 const exec = promisify(execFile);
 const { openNotepad } = require("./notepad.cjs");
 const { apps, webTarget, appName, appPermission, isOffline, DANGEROUS_OPEN_EXTENSIONS } = require("./policy.cjs");
+const { discoverWindowsApps } = require("./apps.cjs");
 const { createInAppBrowser } = require("./inapp-browser.cjs");
 const { createSpotlight } = require("./spotlight.cjs");
 const { createOrb } = require("./orb.cjs");
 const { captureSelection, replaceSelection, classifySelection } = require("./selection.cjs");
+const { createSyncServer, encryptBundle, decryptBundle } = require("./sync.cjs");
+const { checkForUpdates, downloadAndVerifyUpdate, verifySignedArchive } = require("./updater.cjs");
 const { redactText, detectSensitive } = require("./redact.cjs");
 const { DEFAULT_ROUTINES, validateRoutine } = require("./routines.cjs");
 const inAppBrowser = createInAppBrowser({ requireInternet: () => requirePermission("internet") });
@@ -112,7 +115,10 @@ let window,
   capturePreviewActive = false,
   shortcutStatus = {},
   orbStateText = "Resting",
-  orbAudioLevel = 0;
+  orbAudioLevel = 0,
+  systemAudioActive = false,
+  syncServer = null,
+  discoveredApps = {};
 const pending = new Map();
 const post = (obj) => {
   if (window && !window.isDestroyed()) window.webContents.send("update", obj);
@@ -128,6 +134,7 @@ function sensorState() {
   return {
     mic: devices.has("microphone"),
     camera: devices.has("camera"),
+    sysAudio: Boolean(systemAudioActive),
     screen: Boolean(taskScreenActive || capturePreviewActive),
     control: Boolean(taskControlActive),
     offline: isOffline(config),
@@ -150,7 +157,7 @@ function logAccess(entry) {
   worker.stdin.write(JSON.stringify({ id: crypto.randomUUID(), op: "accessLogAdd", args: payload }) + "\n");
 }
 async function checkAppPolicy(name, actionLabel = "open") {
-  const mode = appPermission(config, name);
+  const mode = appPermission(config, name, discoveredApps);
   if (mode === "deny") {
     logAccess({ category: "app", target: name, detail: `Blocked ${actionLabel} by per-app permission`, local: true });
     throw Error(`${name} is blocked in Settings → Privacy → Per-app permissions.`);
@@ -158,7 +165,7 @@ async function checkAppPolicy(name, actionLabel = "open") {
   if (mode === "ask") {
     await confirm(
       `Allow Kai to ${actionLabel} ${name}?`,
-      "This app is set to “Ask every time” in Privacy → Per-app permissions.",
+      "Set to “Allow” in Settings → Privacy → Per-app permissions to skip this prompt.",
     );
   }
 }
@@ -464,6 +471,7 @@ function applySettings() {
   }
   for (const d of devices) if (!config[d]) devices.delete(d);
   if (!isInternetEnabled()) revokeBrowserInternet();
+  if (isOffline(config)) syncServer?.stop?.().catch(() => {});
   broadcastSensors();
 }
 const testing = process.env.KAI_TEST_MODE === "1";
@@ -539,6 +547,8 @@ const backend = new Set([
   "semanticStatus",
   "spotlightSearch",
   "knowledgeList",
+  "knowledgeListFolders",
+  "knowledgeRemoveFolder",
   "knowledgeCollections",
   "knowledgeSetCollection",
   "knowledgeSync",
@@ -551,6 +561,8 @@ const backend = new Set([
   "knowledgeRemove",
   "knowledgeSearch",
   "knowledgeRead",
+  "currentLocation",
+  "wakeCheck",
   "accessLog",
   "accessLogClear",
   "routinesLoad",
@@ -633,12 +645,20 @@ async function route(op, a = {}, id, senderRole = "workspace") {
     if (config.orbEnabled && !testing && orb) orb.show(config.orbBounds);
     return {
       ...state,
-      apps: Object.keys(apps),
+      apps: [...new Set([...Object.keys(apps), ...Object.keys(discoveredApps)])],
+      discoveredApps: Object.keys(discoveredApps),
       hotkey: globalShortcut.isRegistered?.("CommandOrControl+Shift+Space") ?? false,
       shortcuts: shortcutStatus,
       sensors: sensorState(),
       defaultRoutines: DEFAULT_ROUTINES,
-      version: app.getVersion?.() || "1.7.0",
+      version: app.getVersion?.() || "1.8.0",
+    };
+  }
+  if (op === "discoverApps") {
+    discoveredApps = await discoverWindowsApps({ shell });
+    return {
+      apps: [...new Set([...Object.keys(apps), ...Object.keys(discoveredApps)])],
+      discovered: Object.keys(discoveredApps).sort(),
     };
   }
   if (op === "config") {
@@ -708,6 +728,7 @@ async function route(op, a = {}, id, senderRole = "workspace") {
   }
   if (op === "killSensors") {
     devices.clear();
+    systemAudioActive = false;
     taskScreenActive = false;
     taskControlActive = false;
     capturePreviewActive = false;
@@ -715,8 +736,133 @@ async function route(op, a = {}, id, senderRole = "workspace") {
     broadcastSensors();
     post({ event: "stopTask" });
     post({ event: "hide" });
-    logAccess({ category: "privacy", target: "All sensors", detail: "Stopped active mic, camera, and screen access", local: true });
+    logAccess({ category: "privacy", target: "All sensors", detail: "Stopped active mic, camera, system audio, and screen access", local: true });
     return true;
+  }
+  if (op === "meetingSysAudio") {
+    if (a?.on) {
+      await confirm(
+        "Allow Kai to capture Windows system audio?",
+        "Captures loopback audio from Zoom, Teams, Meet, or other apps for local Whisper transcription only. No video is recorded or saved.",
+      );
+      systemAudioActive = true;
+      logAccess({ category: "mic", target: "System audio loopback", detail: "Enabled WASAPI loopback for Meeting Assistant", local: true });
+    } else {
+      systemAudioActive = false;
+    }
+    broadcastSensors();
+    return { on: systemAudioActive };
+  }
+  if (op === "syncStart") {
+    if (!syncServer) throw Error("Sync server unavailable.");
+    const st = await syncServer.start();
+    return st;
+  }
+  if (op === "syncStop") {
+    return syncServer ? syncServer.stop() : { running: false };
+  }
+  if (op === "syncStatus") {
+    return syncServer ? syncServer.status() : { running: false };
+  }
+  if (op === "syncRotateCode") {
+    if (!syncServer) throw Error("Sync server unavailable.");
+    syncServer.rotateCode();
+    return syncServer.status();
+  }
+  if (op === "syncExportBundle") {
+    const pass = String(a?.passphrase || "");
+    const [rows, chat, briefing] = await Promise.all([
+      rpc("rows"),
+      rpc("chatLoad").catch(() => ({ messages: [] })),
+      rpc("briefingData").catch(() => ({})),
+    ]);
+    const payload = { version: 1, exportedAt: Date.now(), rows, messages: chat?.messages || [], briefing };
+    const encrypted = encryptBundle(payload, pass);
+    const r = await dialog.showSaveDialog(window, {
+      title: "Save encrypted Kai Sync bundle",
+      defaultPath: "Kai-Sync.kaisync",
+      filters: [{ name: "Kai Encrypted Sync", extensions: ["kaisync"] }],
+    });
+    if (r.canceled || !r.filePath) return { canceled: true };
+    fs.writeFileSync(r.filePath, encrypted, "utf8");
+    logAccess({ category: "sync", target: path.basename(r.filePath), detail: "Exported AES-256-GCM encrypted sync bundle", local: true });
+    return { ok: true, path: r.filePath };
+  }
+  if (op === "syncImportBundle") {
+    const pass = String(a?.passphrase || "");
+    const r = await dialog.showOpenDialog(window, {
+      properties: ["openFile"],
+      filters: [{ name: "Kai Encrypted Sync", extensions: ["kaisync"] }],
+    });
+    if (r.canceled || !r.filePaths[0]) return { canceled: true };
+    const decoded = decryptBundle(fs.readFileSync(r.filePaths[0], "utf8"), pass);
+    const rows = Array.isArray(decoded?.rows) ? decoded.rows.slice(0, 2000) : [];
+    if (!rows.length) return { ok: true, imported: 0 };
+    await confirm(`Import ${rows.length} encrypted items?`, "Adds synced notes/tasks/reminders to your local Memory.");
+    await rpc("restore", { rows });
+    logAccess({ category: "sync", target: path.basename(r.filePaths[0]), detail: `Imported ${rows.length} items from encrypted sync bundle`, local: true });
+    return { ok: true, imported: rows.length };
+  }
+  if (op === "updateCheck") {
+    const curVer = app.getVersion?.() || "1.8.0";
+    const pubPath = path.join(__dirname, "release-public.pem");
+    const info = await checkForUpdates({ currentVersion: curVer, isOffline: () => isOffline(config) });
+    return { ...info, hasPinnedKey: fs.existsSync(pubPath) };
+  }
+  if (op === "updateInstall") {
+    const release = a?.release;
+    if (!release?.assets?.zip || !release?.assets?.sums) throw Error("No downloadable update archive found.");
+    const pubPath = path.join(__dirname, "release-public.pem");
+    const publicKeyPem = fs.existsSync(pubPath) ? fs.readFileSync(pubPath, "utf8") : "";
+    const destDir = path.join(home, "updates", String(release.latestVersion || "latest").replace(/[^0-9.]/g, ""));
+    await confirm(
+      `Download & verify Kai ${release.latestVersion}?`,
+      "Kai will verify the SHA-256 hash" + (publicKeyPem && release.assets.sig ? " and Ed25519 signature" : "") + " before staging. You can keep using Kai until you click Restart.",
+    );
+    const verified = await downloadAndVerifyUpdate({
+      release, destDir, publicKeyPem, isOffline: () => isOffline(config),
+    });
+    const stageDir = path.join(destDir, "unpacked");
+    fs.rmSync(stageDir, { recursive: true, force: true });
+    fs.mkdirSync(stageDir, { recursive: true });
+    await exec(
+      system("WindowsPowerShell/v1.0/powershell.exe"),
+      ["-NoProfile", "-NonInteractive", "-Command", `Expand-Archive -LiteralPath '${verified.zipPath.replace(/'/g, "''")}' -DestinationPath '${stageDir.replace(/'/g, "''")}' -Force`],
+      { windowsHide: true, timeout: 60000 },
+    );
+    const installScript = path.join(stageDir, "Install-Kai.ps1");
+    if (!fs.existsSync(installScript)) throw Error("Update archive is missing Install-Kai.ps1.");
+    const apply = await confirm(
+      `Ready to install Kai ${release.latestVersion}`,
+      `Verified SHA-256: ${verified.sha256.slice(0, 16)}…${verified.signatureChecked ? " · Ed25519 OK" : ""}.\n\nQuit and apply now?`,
+    );
+    void apply;
+    const launcher = spawn(
+      system("WindowsPowerShell/v1.0/powershell.exe"),
+      ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", `Start-Sleep -Seconds 2; & '${installScript.replace(/'/g, "''")}'; Start-Process '${process.execPath.replace(/'/g, "''")}'`],
+      { detached: true, stdio: "ignore", windowsHide: true },
+    );
+    launcher.unref();
+    app.quit();
+    return { ok: true, installing: true, verified };
+  }
+  if (op === "updateVerifyLocal") {
+    const r = await dialog.showOpenDialog(window, {
+      properties: ["openFile"],
+      title: "Select Kai update ZIP to verify",
+      filters: [{ name: "ZIP archive", extensions: ["zip"] }],
+    });
+    if (r.canceled || !r.filePaths[0]) return { canceled: true };
+    const zipPath = r.filePaths[0];
+    const dir = path.dirname(zipPath);
+    const pubPath = path.join(__dirname, "release-public.pem");
+    const publicKeyPem = fs.existsSync(pubPath) ? fs.readFileSync(pubPath, "utf8") : "";
+    return verifySignedArchive({
+      zipPath,
+      sumsPath: path.join(dir, "SHA256SUMS.txt"),
+      sigPath: path.join(dir, "SHA256SUMS.sig"),
+      publicKeyPem,
+    });
   }
   if (op === "orbShow") {
     if (orb) orb.show(config.orbBounds);
@@ -951,9 +1097,19 @@ async function route(op, a = {}, id, senderRole = "workspace") {
     return true;
   }
   if (op === "frame") requirePermission("camera");
-  if (op === "stt") requirePermission("microphone");
+  if (op === "stt" || op === "wakeCheck") requirePermission("microphone");
   if (op === "media" && a.action !== "get") requirePermission("media");
   if (op === "weather" || op === "news" || op === "webSearch" || op === "currency" || op === "define") requirePermission("internet");
+  if (op === "currentLocation") {
+    if (isOffline(config)) throw Error("Offline mode is enabled. Turn it off in Privacy settings first.");
+    if (a?.allowIpFallback) {
+      requirePermission("internet");
+      await confirm(
+        "Use approximate IP location via ipwho.is?",
+        "Windows Location Services were unavailable. If you continue, ipwho.is will see your IP address to determine your city for Open-Meteo weather.",
+      );
+    }
+  }
   if (op === "desktop") {
     requirePermission("desktopControl");
     if (!taskControlActive)
@@ -1280,10 +1436,15 @@ async function route(op, a = {}, id, senderRole = "workspace") {
     case "notepad":
     case "open": {
       requirePermission("automation");
-      if (op === "open" && a.name !== "notepad") {
-        await checkAppPolicy(a.name, "open");
-        const res = await launch(await locate(a.name));
-        logAccess({ category: "app", target: a.name, detail: "Launched app", local: true });
+      const targetName = String(a?.name || "").trim().toLowerCase();
+      if (op === "open" && targetName !== "notepad") {
+        await checkAppPolicy(targetName, "open");
+        const exePath = Object.hasOwn(apps, targetName)
+          ? await locate(targetName)
+          : discoveredApps[targetName];
+        if (!exePath || !fs.existsSync(exePath)) throw Error("App not found. Refresh installed apps or choose its executable in Settings.");
+        const res = await launch(exePath);
+        logAccess({ category: "app", target: targetName, detail: "Launched app", local: true });
         return res;
       }
       if (!win) throw Error("Notepad requires Windows.");
@@ -1302,15 +1463,16 @@ async function route(op, a = {}, id, senderRole = "workspace") {
     }
     case "end": {
       requirePermission("automation");
-      const exe = apps[appName(a.name)][0];
-      if (a.name === "explorer") throw Error("Use Windows to close Explorer.");
-      await checkAppPolicy(a.name, "close");
+      const targetName = appName(a.name, discoveredApps);
+      const exe = Object.hasOwn(apps, targetName) ? apps[targetName][0] : path.basename(discoveredApps[targetName]);
+      if (targetName === "explorer") throw Error("Use Windows to close Explorer.");
+      await checkAppPolicy(targetName, "close");
       await confirm(
         "Ask all " + exe + " windows to close?",
         "Save your work first.",
       );
       await exec(system("taskkill.exe"), ["/IM", exe], { windowsHide: true });
-      logAccess({ category: "app", target: a.name, detail: "Sent close request", local: true });
+      logAccess({ category: "app", target: targetName, detail: "Sent close request", local: true });
       return "Close request sent.";
     }
     case "power": {
@@ -1456,6 +1618,38 @@ else {
           permission === "media" &&
           devices.has(details.mediaType === "audio" ? "microphone" : "camera"),
       );
+      session.defaultSession.setDisplayMediaRequestHandler?.(async (_request, callback) => {
+        try {
+          if (!systemAudioActive) return callback({});
+          const sources = await desktopCapturer.getSources({ types: ["screen"] });
+          if (!sources.length) return callback({});
+          callback({ video: sources[0], audio: "loopback" });
+        } catch {
+          callback({});
+        }
+      });
+      syncServer = createSyncServer({
+        isOffline: () => isOffline(config),
+        logAccess,
+        getState: async () => {
+          const [rows, chat, briefing] = await Promise.all([
+            rpc("rows"),
+            rpc("chatLoad").catch(() => ({ messages: [] })),
+            rpc("briefingData").catch(() => ({})),
+          ]);
+          return {
+            rows,
+            messages: chat?.messages || [],
+            briefing: { tasks: briefing?.tasks?.length || 0, reminders: briefing?.reminders?.length || 0 },
+          };
+        },
+        saveItem: (item) => rpc("save", item),
+        toggleItem: async (id, done) => {
+          const rows = await rpc("rows");
+          const match = (rows || []).find((r) => String(r.id) === String(id));
+          if (match) await rpc("save", { ...match, done });
+        },
+      });
       ipcMain.handle("request", async (e, op, a, id) => {
         const spotWc = spotlight?.webContents();
         const orbWc = orb?.webContents();
@@ -1531,6 +1725,7 @@ else {
     e.preventDefault();
     quitting = true;
     connections.stop();
+    syncServer?.stop?.().catch(() => {});
     spotlight?.destroy();
     orb?.hide();
     globalShortcut.unregisterAll?.();

@@ -413,3 +413,26 @@ class Store:
             all_chats.pop(str(collection or "General").strip()[:40] or "General", None)
             self.put("knowledge_chats", all_chats)
         return []
+
+    def knowledge_folders_get(self):
+        raw = self.get("knowledge_folders", [])
+        return raw if isinstance(raw, list) else []
+
+    def knowledge_folders_add(self, folder_path, collection="General"):
+        folders = self.knowledge_folders_get()
+        norm = str(folder_path or "").strip()
+        if not norm:
+            return folders
+        col = str(collection or "General").strip()[:40] or "General"
+        key = norm.lower()
+        updated = [f for f in folders if str(f.get("path", "")).lower() != key]
+        updated.append(dict(path=norm, collection=col, addedAt=int(time.time() * 1000)))
+        updated = updated[-20:]
+        self.put("knowledge_folders", updated)
+        return updated
+
+    def knowledge_folders_remove(self, folder_path):
+        key = str(folder_path or "").strip().lower()
+        updated = [f for f in self.knowledge_folders_get() if str(f.get("path", "")).lower() != key]
+        self.put("knowledge_folders", updated)
+        return updated

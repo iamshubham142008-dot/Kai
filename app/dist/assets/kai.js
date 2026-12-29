@@ -32,6 +32,8 @@ import {
   RoutinesPanel,
   BriefingPanel,
   MeetingPanel,
+  SyncPanel,
+  UpdaterSection,
   AccessLogView,
   TrustCenterExtras,
   PersonalityExtras,
@@ -45613,10 +45615,41 @@ class r4 {
       p = [], m = false, voiced = 0, d = 0, v = 0;
       const resampled = resampleTo16k(flat, actualRate);
       const pcm = Int16Array.from(resampled, (val) => Math.round(X1(val, -1, 1) * 32767));
+      const durSec = total / actualRate;
+      let zeroCross = 0;
+      for (let i = 1; i < flat.length; i++) {
+        if ((flat[i - 1] >= 0) !== (flat[i] >= 0)) zeroCross++;
+      }
+      const zcr = flat.length > 1 ? zeroCross / (flat.length - 1) : 0;
+      const useWakeGate = !this.previewMode && this.wake && !_;
       if (this.previewMode) onPreview?.({ status: "Transcribing…" });
-      this.update("Transcribing");
+      this.update(useWakeGate ? "Checking wake word" : "Transcribing");
       (async () => {
         try {
+          if (useWakeGate) {
+            if (durSec < 0.22 || zcr < 0.015 || zcr > 0.36) {
+              this.update("Listening");
+              return;
+            }
+            const liveCfg = this.getConfig?.() || e;
+            const wWord = (liveCfg.wakeWord || "Kai").trim();
+            const wres = await vt("wakeCheck", { data: a4(new Uint8Array(pcm.buffer)), wakeWord: wWord }).catch(() => null);
+            if (r !== this.session) return;
+            if (wres?.ok && !wres.matched) {
+              this.update("Listening");
+              return;
+            }
+            if (wres?.ok && wres.matched && !wres.hasTrailing && durSec <= 2.0) {
+              const G = l.createOscillator(), w = l.createGain();
+              G.frequency.value = 740, w.gain.value = 0.05, G.connect(w), w.connect(l.destination), G.start(), G.stop(l.currentTime + 0.12);
+              clearTimeout(this.wakeTimer), _ = true, this.wakeTimer = setTimeout(() => {
+                _ = false, this.wakeTimer = null;
+              }, 8e3);
+              this.update("Listening");
+              return;
+            }
+            this.update("Transcribing");
+          }
           const res = await vt("stt", {
             data: a4(new Uint8Array(pcm.buffer)),
             language: cfg.sttLang || "auto",
@@ -46747,6 +46780,36 @@ function d4() {
   const [showOnboarding, setShowOnboarding] = ht.useState(false);
   const [knowledgeSeed, setKnowledgeSeed] = ht.useState("");
   const [autoRoutineTrigger, setAutoRoutineTrigger] = ht.useState("");
+  const [filesRoutineAction, setFilesRoutineAction] = ht.useState(null);
+  const [briefingRoutineAction, setBriefingRoutineAction] = ht.useState(null);
+  const routineWaitersRef = ht.useRef(/* @__PURE__ */ new Map());
+  function resolveRoutineAction(id, result) {
+    const waiter = routineWaitersRef.current.get(id);
+    if (waiter) {
+      routineWaitersRef.current.delete(id);
+      waiter(result);
+    }
+  }
+  function dispatchRoutineViewAction(kind, payload) {
+    const id = crypto.randomUUID();
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        routineWaitersRef.current.delete(id);
+        resolve({ ok: false, detail: "Timed out waiting for view action" });
+      }, 25e3);
+      routineWaitersRef.current.set(id, (res) => {
+        clearTimeout(timer);
+        resolve(res);
+      });
+      if (kind === "files") {
+        setFilesRoutineAction({ id, ...payload });
+        Ii("Files");
+      } else {
+        setBriefingRoutineAction({ id, ...payload });
+        Ii("Briefing");
+      }
+    });
+  }
   ht.useEffect(() => {
     const query = matchMedia(workspaceDrawerQuery);
     const update = () => setSmallWorkspace(query.matches);
@@ -47874,7 +47937,7 @@ ${joined}`, Boolean(remote && includesNotes)
     }
     setServices(next);
   }
-  const [i, e] = ht.useState({}), [n, r] = ht.useState({}), [o, l] = ht.useState({}), [c, f] = ht.useState({}), [p, d] = ht.useState("Home"), [m, x] = ht.useState(false), [_, v] = ht.useState(""), [b, E] = ht.useState("General"), [M, y] = ht.useState([]), [O, T] = ht.useState([]), [z, G] = ht.useState({}), [w, B] = ht.useState("All"), [$, U] = ht.useState(""), [C, k] = ht.useState("Resting"), [Y, te] = ht.useState(""), [pe, oe] = ht.useState([]), [H, J] = ht.useState(""), [Q, me] = ht.useState(""), [N, F] = ht.useState(""), [re, P] = ht.useState(""), [Ee, Be] = ht.useState(false), [ae, ge] = ht.useState(0), [Pe, je] = ht.useState({}), [Ke, xt] = ht.useState([]), [It, pt] = ht.useState(false), [Et, q] = ht.useState(null), [lt, yt] = ht.useState(null), [kt, Ye] = ht.useState({}), [Ut, nt] = ht.useState(/* @__PURE__ */ new Date()), [et, V] = ht.useState(), [A, le] = ht.useState([]), [be, j] = ht.useState(""), [W, Ce] = ht.useState(""), Se = ht.useRef(null), qe = ht.useRef(null), ke = ht.useRef(null), xe = ht.useRef({}), we = ht.useRef(null), Qe = ht.useRef(/* @__PURE__ */ new Map()), [ze] = ht.useState(() => new r4(k, (I) => xe.current.heard(I), Ht, () => xe.current.cfg)), [Oe] = ht.useState(() => new s4(P, (I) => xe.current.gesture(I), Ht)), Je = i.model || preferredModel(n.hardware), displayModel = remote?.model || o.resolved || Je, engine = services.active + "/" + displayModel, Z = i.unit || "°C", Ue = (I) => Math.round(Z === "°F" ? I * 1.8 + 32 : I) + "°", Re = et?.data?.current, Ne = Ut.getHours(), Le = Ne < 12 ? "Good morning" : Ne < 18 ? "Good afternoon" : "Good evening", Te = Ne < 6 || Ne >= 20 ? RA : Ne < 12 ? $A : Ne >= 18 ? tw : S_, Ze = Re?.weather_code === 0 ? S_ : Re?.weather_code < 3 ? QT : Re?.weather_code > 49 ? ZT : $T;
+  const [i, e] = ht.useState({}), [n, r] = ht.useState({}), [o, l] = ht.useState({}), [c, f] = ht.useState({}), [p, d] = ht.useState("Home"), [m, x] = ht.useState(false), [_, v] = ht.useState(""), [b, E] = ht.useState("General"), [M, y] = ht.useState([]), [O, T] = ht.useState([]), [z, G] = ht.useState({}), [w, B] = ht.useState("All"), [$, U] = ht.useState(""), [C, k] = ht.useState("Resting"), [Y, te] = ht.useState(""), [pe, oe] = ht.useState([]), [H, J] = ht.useState(""), [Q, me] = ht.useState(""), [N, F] = ht.useState(""), [re, P] = ht.useState(""), [Ee, Be] = ht.useState(false), [ae, ge] = ht.useState(0), [Pe, je] = ht.useState({}), [Ke, xt] = ht.useState([]), [It, pt] = ht.useState(false), [Et, q] = ht.useState(null), [lt, yt] = ht.useState(null), [kt, Ye] = ht.useState({}), [Ut, nt] = ht.useState(/* @__PURE__ */ new Date()), [et, V] = ht.useState(), [A, le] = ht.useState([]), [be, j] = ht.useState(""), [locFallback, setLocFallback] = ht.useState(""), [locBusy, setLocBusy] = ht.useState(false), [W, Ce] = ht.useState(""), Se = ht.useRef(null), qe = ht.useRef(null), ke = ht.useRef(null), xe = ht.useRef({}), we = ht.useRef(null), Qe = ht.useRef(/* @__PURE__ */ new Map()), [ze] = ht.useState(() => new r4(k, (I) => xe.current.heard(I), Ht, () => xe.current.cfg)), [Oe] = ht.useState(() => new s4(P, (I) => xe.current.gesture(I), Ht)), Je = i.model || preferredModel(n.hardware), displayModel = remote?.model || o.resolved || Je, engine = services.active + "/" + displayModel, Z = i.unit || "°C", Ue = (I) => Math.round(Z === "°F" ? I * 1.8 + 32 : I) + "°", Re = et?.data?.current, Ne = Ut.getHours(), Le = Ne < 12 ? "Good morning" : Ne < 18 ? "Good afternoon" : "Good evening", Te = Ne < 6 || Ne >= 20 ? RA : Ne < 12 ? $A : Ne >= 18 ? tw : S_, Ze = Re?.weather_code === 0 ? S_ : Re?.weather_code < 3 ? QT : Re?.weather_code > 49 ? ZT : $T;
   const turnContext = modelContext(pe, engine, Boolean(remote), i.cloudMemory === true);
   const voiceInputReady = voiceCatalog?.sttReady ?? voiceCatalog?.sttModels?.some((model) => model.installed) ?? Boolean(n.voice);
   const voiceOutputReady = voiceCatalog?.ttsReady ?? voiceCatalog?.ttsVoices?.some((voice) => voice.installed) ?? Boolean(n.voice);
@@ -47963,6 +48026,9 @@ ${joined}`, Boolean(remote && includesNotes)
     if (Array.isArray(I.routines)) setCustomRoutines(I.routines);
     if (I.isFresh === true && !I.config?.onboarded) setShowOnboarding(true);
     r(I), e(I.config), V(I.forecast), await ca(), await verifyInitial(I, providers), await fa();
+    vt("discoverApps").then((res) => {
+      if (Array.isArray(res?.apps)) r((prev) => ({ ...prev, apps: res.apps, discoveredApps: res.discovered || [] }));
+    }).catch(() => {});
   }
   ht.useEffect(() => {
     messagesRef.current = pe;
@@ -49300,7 +49366,8 @@ Playing media: ${Boolean(page?.playing)}`;
                 Dt("browserEngine", ["Brave", "Edge (Bing)"], "Brave")
               ),
               at("Temperature", Dt("unit", ["°C", "°F"])),
-              /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "About Kai", /* @__PURE__ */ ht.createElement("small", null, "Desktop companion")), /* @__PURE__ */ ht.createElement("small", null, "Version 1.7.0")),
+              /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "About Kai", /* @__PURE__ */ ht.createElement("small", null, "Desktop companion")), /* @__PURE__ */ ht.createElement("small", null, "Version 1.8.0")),
+              /* @__PURE__ */ ht.createElement(UpdaterSection, { ht, call: vt, notify: tt }),
               L.jsxs("div", {
                 className: "actions",
                 children: [
@@ -49804,7 +49871,19 @@ Playing media: ${Boolean(page?.playing)}`;
               L.jsx("p", {
                 children: "Model and voice downloads start separately when you request them."
               }),
-              /* @__PURE__ */ ht.createElement(TrustCenterExtras, { ht, call: vt, notify: tt, config: i, setConfig: ti, apps: n.apps || [], shortcuts })
+              /* @__PURE__ */ ht.createElement(TrustCenterExtras, {
+                ht,
+                call: vt,
+                notify: tt,
+                config: i,
+                setConfig: ti,
+                apps: n.apps || [],
+                discoveredApps: n.discoveredApps || [],
+                onAppsUpdated: (res) => {
+                  if (Array.isArray(res?.apps)) r((prev) => ({ ...prev, apps: res.apps, discoveredApps: res.discovered || [] }));
+                },
+                shortcuts
+              })
             ]
           }),
           b === "Diagnostics" && L.jsxs(L.Fragment, {
@@ -49875,23 +49954,76 @@ Playing media: ${Boolean(page?.playing)}`;
     ]
   }), Ji = L.jsxs(L.Fragment, {
     children: [
-      i.internet ? L.jsxs("form", {
-        className: "search",
-        onSubmit: (I) => {
-          I.preventDefault(), Ve(async () => {
-            const _e = await vt("weather", { city: be });
-            le(_e), _e.length || tt("No matching city.");
-          });
-        },
+      i.internet ? L.jsxs(L.Fragment, {
         children: [
-          L.jsx(Ed, {}),
-          L.jsx("input", {
-            placeholder: "Search for a city",
-            value: be,
-            onChange: (I) => j(I.target.value),
-            required: true
+          L.jsxs("form", {
+            className: "search",
+            onSubmit: (I) => {
+              I.preventDefault(), Ve(async () => {
+                const _e = await vt("weather", { city: be });
+                le(_e), setLocFallback(""), _e.length || tt("No matching city.");
+              });
+            },
+            children: [
+              L.jsx(Ed, {}),
+              L.jsx("input", {
+                placeholder: "Search for a city",
+                value: be,
+                onChange: (I) => j(I.target.value),
+                required: true
+              }),
+              L.jsx("button", { className: "primary", children: "Find" })
+            ]
           }),
-          L.jsx("button", { className: "primary", children: "Find" })
+          L.jsxs("div", {
+            className: "actions",
+            style: { marginTop: 8, marginBottom: 4 },
+            children: [
+              L.jsx("button", {
+                type: "button",
+                className: "soft",
+                disabled: locBusy,
+                onClick: async () => {
+                  setLocBusy(true);
+                  setLocFallback("");
+                  try {
+                    const loc = await vt("currentLocation", { allowIpFallback: false });
+                    const data = await vt("weather", { location: { name: loc.name, lat: loc.lat, lon: loc.lon } });
+                    V({ place: loc, data }), le([]), j(""), tt(`Weather updated for ${loc.name}.`);
+                  } catch (err) {
+                    const msg = err?.message || String(err);
+                    if (/Windows Location Services|disabled|unavailable/i.test(msg)) setLocFallback(msg);
+                    else tt(msg);
+                  } finally {
+                    setLocBusy(false);
+                  }
+                },
+                children: locBusy ? "Locating…" : "Use my location"
+              }),
+              locFallback && L.jsx("button", {
+                type: "button",
+                className: "soft",
+                disabled: locBusy,
+                onClick: async () => {
+                  setLocBusy(true);
+                  try {
+                    const loc = await vt("currentLocation", { allowIpFallback: true });
+                    const data = await vt("weather", { location: { name: loc.name, lat: loc.lat, lon: loc.lon } });
+                    V({ place: loc, data }), le([]), j(""), setLocFallback(""), tt(`Weather updated for ${loc.name} (approximate IP).`);
+                  } catch (err) {
+                    tt(err?.message || "Location lookup cancelled.");
+                  } finally {
+                    setLocBusy(false);
+                  }
+                },
+                children: "Use approximate IP location"
+              })
+            ]
+          }),
+          locFallback && L.jsx("p", {
+            style: { fontSize: "0.82rem", opacity: 0.8, marginTop: 2 },
+            children: locFallback
+          })
         ]
       }) : L.jsxs("button", {
         className: "soft",
@@ -50905,6 +51037,15 @@ Playing media: ${Boolean(page?.playing)}`;
               }),
               L.jsxs("button", {
                 type: "button",
+                className: p === "Sync" ? "selected" : "",
+                "aria-current": p === "Sync" ? "page" : void 0,
+                "aria-label": "Sync",
+                "data-sidebar-tooltip": "Sync",
+                onClick: () => Ii("Sync"),
+                children: [L.jsx(BloomIcon, { name: "globe" }), L.jsx("span", { children: "Sync" })]
+              }),
+              L.jsxs("button", {
+                type: "button",
                 className: p === "Memory" && w !== "Project" ? "selected" : "",
                 "aria-current": p === "Memory" && w !== "Project" ? "page" : void 0,
                 "aria-label": "Memory",
@@ -51067,15 +51208,15 @@ Playing media: ${Boolean(page?.playing)}`;
                     onClick: () => vt("orbToggle").then((on) => tt(on ? "Orb shown." : "Orb hidden.")),
                     children: "Orb"
                   }),
-                  (re || Ge || sensorState.screen) && L.jsxs("button", {
+                  (re || Ge || sensorState.screen || sensorState.sysAudio) && L.jsxs("button", {
                     type: "button",
                     className: "recording",
                     onClick: () => {
                       ze.stopMic(), Oe.stop(), vt("killSensors").catch(() => {});
                     },
-                    title: "Stop active sensors (mic / camera / screen)",
+                    title: "Stop active sensors (mic / system audio / camera / screen)",
                     "aria-label": "Stop active sensors",
-                    children: [re && L.jsx(Sd, {}), Ge && L.jsx(x_, {}), sensorState.screen && L.jsx("span", { style: { fontSize: 10, fontWeight: 700 }, children: "SCR" })]
+                    children: [re && L.jsx(Sd, {}), Ge && L.jsx(x_, {}), sensorState.sysAudio && L.jsx("span", { style: { fontSize: 10, fontWeight: 700 }, children: "SYS" }), sensorState.screen && L.jsx("span", { style: { fontSize: 10, fontWeight: 700 }, children: "SCR" })]
                   }),
                   !m && L.jsxs(L.Fragment, {
                     children: [
@@ -51123,6 +51264,8 @@ Playing media: ${Boolean(page?.playing)}`;
             notify: tt,
             config: i,
             setConfig: ti,
+            routineAction: filesRoutineAction,
+            onRoutineDone: (id, res) => { setFilesRoutineAction(null); resolveRoutineAction(id, res); },
             onAskFile: (fp) => { setKnowledgeSeed(fp); Ii("Knowledge"); }
           }) : p === "Knowledge" ? /* @__PURE__ */ ht.createElement(KnowledgePanel, {
             ht,
@@ -51155,6 +51298,7 @@ Playing media: ${Boolean(page?.playing)}`;
                 const st = routine.steps[idx];
                 report(idx, "active", "Running…");
                 try {
+                  let stepDetail = "OK";
                   if (st.type === "open_app") await vt("open", { name: st.value });
                   else if (st.type === "open_folder") await vt("folder", { name: st.value });
                   else if (st.type === "open_url") await vt("url", { url: st.value });
@@ -51162,11 +51306,20 @@ Playing media: ${Boolean(page?.playing)}`;
                   else if (st.type === "create_note") await ha({ kind: "Note", text: st.value });
                   else if (st.type === "notify") await vt("notify", { text: st.value });
                   else if (st.type === "speak" && voiceOutputReady) ze.say(st.value, i);
-                  else if (st.type === "run_briefing") Ii("Briefing");
-                  else if (st.type === "search_files") Ii("Files");
-                  else if (st.type === "organize_downloads_preview") Ii("Files");
-                  else if (st.type === "ask_kai") await ci(st.value);
-                  report(idx, "done", "OK");
+                  else if (st.type === "run_briefing") {
+                    const res = await dispatchRoutineViewAction("briefing", { type: "summarize" });
+                    stepDetail = res?.detail || "Briefing summarized";
+                    if (!res?.ok) throw Error(stepDetail);
+                  } else if (st.type === "search_files") {
+                    const res = await dispatchRoutineViewAction("files", { type: "search", query: st.value });
+                    stepDetail = res?.detail || "Search complete";
+                    if (!res?.ok) throw Error(stepDetail);
+                  } else if (st.type === "organize_downloads_preview") {
+                    const res = await dispatchRoutineViewAction("files", { type: "preview", folder: st.value });
+                    stepDetail = res?.detail || "Preview ready";
+                    if (!res?.ok) throw Error(stepDetail);
+                  } else if (st.type === "ask_kai") await ci(st.value);
+                  report(idx, "done", stepDetail);
                 } catch (err) {
                   report(idx, "error", err.message || "Blocked");
                   throw err;
@@ -51178,6 +51331,8 @@ Playing media: ${Boolean(page?.playing)}`;
             call: vt,
             notify: tt,
             config: i,
+            routineAction: briefingRoutineAction,
+            onRoutineDone: (id, res) => { setBriefingRoutineAction(null); resolveRoutineAction(id, res); },
             onNavigate: Ii
           }) : p === "Meeting" ? /* @__PURE__ */ ht.createElement(MeetingPanel, {
             ht,
@@ -51185,6 +51340,10 @@ Playing media: ${Boolean(page?.playing)}`;
             notify: tt,
             config: i,
             onSaveTask: (text) => ha({ kind: "Task", text })
+          }) : p === "Sync" ? /* @__PURE__ */ ht.createElement(SyncPanel, {
+            ht,
+            call: vt,
+            notify: tt
           }) : L.jsxs("section", {
             className: "page",
             children: [
