@@ -14,6 +14,12 @@ function compareVersions(a, b) {
     if ((pa[i] || 0) > (pb[i] || 0)) return 1
     if ((pa[i] || 0) < (pb[i] || 0)) return -1
   }
+  const preview = version => /-preview\.(\d+)$/i.exec(String(version))
+  const left = preview(a)
+  const right = preview(b)
+  if (left && right) return Math.sign(Number(left[1]) - Number(right[1]))
+  if (left) return -1
+  if (right) return 1
   return 0
 }
 

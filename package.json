@@ -3,7 +3,7 @@
                             "playwright-core":  "1.66.1",
                             "esbuild":  "0.28.2"
                         },
-    "version":  "1.9.0",
+    "version":  "2.0.0-preview.1",
     "private":  true,
     "scripts":  {
                     "test":  "node --test app/tests/*.test.cjs",

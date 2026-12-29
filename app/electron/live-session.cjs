@@ -8,6 +8,22 @@ const KEYS = new Set([
   "Enter", "Tab", "Shift+Tab", "Backspace", "Delete", "Space", "Home", "End",
   "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
 ]);
+const NATIVE_STALE_CONTROL = new Set([
+  "The selected control is no longer available.",
+  "The control is stale. Observe the window again.",
+  "The control changed. Observe the window again.",
+  "The control is disabled.",
+  "The control does not support this action.",
+  "The control can no longer be invoked.",
+  "The control can no longer be edited.",
+  "The control can no longer scroll.",
+]);
+
+function staleTarget(message = "The selected target changed.") {
+  const error = Error(`${message} Observe the window again before acting.`);
+  error.code = "LIVE_STALE_TARGET";
+  return error;
+}
 
 function label(value) {
   return typeof value === "string"
@@ -80,7 +96,8 @@ function fraction(value) {
 function selectedControl(args, snapshot, action) {
   if (typeof args.id !== "string" || args.id.length > 160) throw Error("Choose an observed control.");
   const control = snapshot.controls.find((entry) => entry.id === args.id);
-  if (!control?.actions.includes(action)) throw Error("That control does not support this action.");
+  if (!control) throw staleTarget("The selected control is no longer in the observation.");
+  if (!control.actions.includes(action)) throw Error("That control does not support this action.");
   return control;
 }
 
@@ -109,7 +126,8 @@ function actionRequest(args, snapshot) {
       }
       command.text = value;
       if (op === "setValue") control = selectedControl(args, snapshot, op);
-      const target = control ? controlLabel(control) : "the focused control";
+      const focused = control || snapshot.controls.find((entry) => entry.focused);
+      const target = focused ? controlLabel(focused) : "the focused control";
       detail = `${op === "setValue" ? `Set ${target} to` : `Type into ${target}`}\n\n${JSON.stringify(value)}`;
       break;
     }
@@ -119,11 +137,13 @@ function actionRequest(args, snapshot) {
       command.y = args.y;
       detail = `Left-click ${Math.round(args.x * 100)}% from the left and ${Math.round(args.y * 100)}% from the top.`;
       break;
-    case "key":
+    case "key": {
       if (!KEYS.has(args.key)) throw Error("That key is unavailable in live control.");
       command.key = args.key;
-      detail = `Press ${args.key} in the selected window.`;
+      const focused = snapshot.controls.find((entry) => entry.focused);
+      detail = `Press ${args.key} ${focused ? `with ${controlLabel(focused)} focused` : "in the selected window"}.`;
       break;
+    }
     default:
       throw Error("Unsupported live action.");
   }
@@ -139,6 +159,32 @@ function windowStateChanged(before, after) {
   return before.title !== after.title || before.width !== after.width || before.height !== after.height;
 }
 
+// Compare the intended click area so an unrelated clock or title bar repaint
+// does not invalidate a stationary button when approval returns focus.
+function clickArea(nativeImage, snapshot, point) {
+  const image = nativeImage.createFromBuffer(Buffer.from(snapshot.image, "base64"));
+  const { width, height } = image.getSize();
+  if (!width || !height) throw staleTarget();
+  const x = Math.max(0, Math.round(point.x * (width - 1)) - 24);
+  const y = Math.max(0, Math.round(point.y * (height - 1)) - 24);
+  return image.crop({ x, y, width: Math.min(49, width - x), height: Math.min(49, height - y) }).toBitmap();
+}
+
+function targetChanged(previous, before, command, control, nativeImage) {
+  if (windowStateChanged(previous, before)) return true;
+  if (control) {
+    const next = before.controls.find((entry) => entry.id === control.id);
+    return !next?.actions.includes(command.op) || next.name !== control.name || next.role !== control.role;
+  }
+  if (command.op === "click" && nativeImage) {
+    return !clickArea(nativeImage, previous, command).equals(clickArea(nativeImage, before, command));
+  }
+  if (command.op === "click" || command.op === "scroll") return previous.image !== before.image;
+  const focused = previous.controls.find((entry) => entry.focused);
+  const next = before.controls.find((entry) => entry.focused);
+  return focused?.id !== next?.id || focused?.name !== next?.name || focused?.role !== next?.role;
+}
+
 function observedChange(before, after) {
   if (windowStateChanged(before, after) || before.image !== after.image) return true;
   const byId = new Map(after.controls.map((control) => [control.id, control]));
@@ -149,28 +195,50 @@ function observedChange(before, after) {
 }
 
 function createLiveSession({
-  desktopCapturer, globalShortcut, confirm, onStop, appPath, authorizeProcess,
+  desktopCapturer, nativeImage, globalShortcut, confirm, onStop, appPath, authorizeProcess,
   spawnProcess = spawn, platform = process.platform, idleMs = 300_000, operationMs = 10_000, settleMs = 200,
 }) {
   let current;
 
-  function stop(reason = "Live session ended.") {
+  function endSession(reason, notify = true) {
     if (!current) return false;
     const session = current;
     current = undefined;
     clearTimeout(session.idle);
-    session.abort.abort(Error(reason));
+    const error = Error(reason);
+    session.abort.abort(error);
+    session.action?.abort.abort(error);
     if (session.escape) {
       try { globalShortcut.unregister("Escape"); } catch {}
     }
-    session.helper?.close(Error(reason));
+    session.helper?.close(error);
     session.latest = undefined;
-    if (session.active) onStop?.(reason);
+    if (session.active && notify) onStop?.(reason);
     return true;
   }
 
-  function ensureCurrent(session) {
+  function stop(reason = "Live session ended.") {
+    return endSession(reason);
+  }
+
+  function pause() {
+    const session = current;
+    const reason = "Live actions paused.";
+    if (session && (!session.active || session.action?.nativePending)) {
+      stop(session.active ? "Live session ended while pausing a Windows operation." : reason);
+    } else if (session) {
+      session.observationVersion++;
+      session.latest = undefined;
+      session.action?.abort.abort(Error(reason));
+      session.action = undefined;
+      touch(session);
+    }
+    return { ok: true, active: Boolean(current?.active) };
+  }
+
+  function ensureCurrent(session, action) {
     if (current !== session) throw session.abort.signal.reason || Error("Live session ended.");
+    action?.abort.signal.throwIfAborted();
   }
 
   function touch(session) {
@@ -181,9 +249,9 @@ function createLiveSession({
     session.idle.unref?.();
   }
 
-  async function waitFor(session, work, timeoutMessage) {
-    ensureCurrent(session);
-    const { signal } = session.abort;
+  async function waitFor(session, work, timeoutMessage, action) {
+    ensureCurrent(session, action);
+    const { signal } = action?.abort || session.abort;
     let timer;
     let abort;
     const abortOrTimeout = new Promise((_, reject) => {
@@ -193,10 +261,10 @@ function createLiveSession({
     });
     try {
       const result = await Promise.race([abortOrTimeout, Promise.resolve().then(() => {
-        ensureCurrent(session);
+        ensureCurrent(session, action);
         return work();
       })]);
-      ensureCurrent(session);
+      ensureCurrent(session, action);
       return result;
     } finally {
       clearTimeout(timer);
@@ -204,16 +272,17 @@ function createLiveSession({
     }
   }
 
-  async function ask(session, message, detail) {
-    const approval = await waitFor(session, () => confirm(message, detail, session.abort.signal));
+  async function ask(session, message, detail, action) {
+    const { signal } = action?.abort || session.abort;
+    const approval = await waitFor(session, () => confirm(message, detail, signal), undefined, action);
     if (approval === false) throw Error("Cancelled");
   }
 
-  async function sourceFor(session, capture = false) {
+  async function sourceFor(session, capture = false, action) {
     const size = capture ? 1600 : 0;
     const sources = await waitFor(session, () => desktopCapturer.getSources({
       types: ["window"], thumbnailSize: { width: size, height: size },
-    }), "Windows capture timed out.");
+    }), "Windows capture timed out.", action);
     const source = sources.find((entry) => entry.id === session.sourceId);
     if (!source || (capture && (!source.thumbnail || source.thumbnail.isEmpty()))) {
       throw Error("The selected window is unavailable.");
@@ -221,11 +290,21 @@ function createLiveSession({
     return source;
   }
 
-  const request = (session, command) => waitFor(session,
-    () => session.helper.request({ ...command, hwnd: session.hwnd }), "Windows control timed out.");
+  const request = (session, command, action) => waitFor(session, async () => {
+    if (action) action.nativePending = true;
+    try {
+      return await session.helper.request({ ...command, hwnd: session.hwnd });
+    } catch (error) {
+      if (command.id && NATIVE_STALE_CONTROL.has(error.message)) throw staleTarget();
+      if (error.message === "The window was resized. Observe it again.") throw staleTarget();
+      throw error;
+    } finally {
+      if (action) action.nativePending = false;
+    }
+  }, "Windows control timed out.", action);
 
-  async function nativeState(session) {
-    const result = await request(session, { op: "observe" });
+  async function nativeState(session, action) {
+    const result = await request(session, { op: "observe" }, action);
     if (authorizeProcess && (typeof result.processName !== "string" || !result.processName
       || authorizeProcess(result.processName) === false)) {
       throw Error("Control isn't allowed for the selected app.");
@@ -237,9 +316,9 @@ function createLiveSession({
     return result;
   }
 
-  async function capture(session) {
-    const result = await nativeState(session);
-    const source = await sourceFor(session, true);
+  async function capture(session, action) {
+    const result = await nativeState(session, action);
+    const source = await sourceFor(session, true, action);
     return {
       ok: true,
       title: label(result.title) || label(source.name) || "Selected window",
@@ -263,7 +342,7 @@ function createLiveSession({
     const match = typeof id === "string" && id.match(WINDOW_ID);
     if (!match) throw Error("Choose a window for live control.");
     if (current) throw Error("A live session is already open.");
-    const session = { sourceId: id, hwnd: match[1], abort: new AbortController() };
+    const session = { sourceId: id, hwnd: match[1], abort: new AbortController(), observationVersion: 0 };
     current = session;
     touch(session);
     try {
@@ -291,32 +370,46 @@ function createLiveSession({
     }
   }
 
+  async function switchWindow({ id } = {}) {
+    if (!current?.active) throw Error("Start a live session first.");
+    endSession("Live control switched to another window.", false);
+    try {
+      return await start({ id });
+    } catch (error) {
+      onStop?.(error.message);
+      throw error;
+    }
+  }
+
   function activeSession() {
     const session = current;
     if (!session?.active) throw Error("Start a live session first.");
-    if (session.busy) throw Error("Finish the current live request first.");
+    if (session.action) throw Error("Finish the current live request first.");
     return session;
   }
 
   async function runAction(work) {
     const session = activeSession();
-    session.busy = true;
+    const action = { abort: new AbortController() };
+    session.action = action;
     touch(session);
     try {
-      if (session.observing) await session.observing;
-      ensureCurrent(session);
-      return await work(session);
+      const observation = session.observing?.promise;
+      if (observation) await waitFor(session, () => observation, undefined, action);
+      ensureCurrent(session, action);
+      return await work(session, action);
     } finally {
-      session.busy = false;
-      if (current === session) touch(session);
+      if (session.action === action) session.action = undefined;
+      if (current === session && !action.abort.signal.aborted) touch(session);
     }
   }
 
-  async function loadObservation(session) {
+  async function loadObservation(session, version, prior) {
     try {
+      if (prior) await prior;
       const observation = await capture(session);
       ensureCurrent(session);
-      session.latest = observation;
+      if (version === session.observationVersion) session.latest = observation;
       return observation;
     } catch (error) {
       if (current === session) stop(error.message);
@@ -326,53 +419,53 @@ function createLiveSession({
 
   async function observe() {
     const session = activeSession();
-    if (session.observing) return session.observing;
-    session.observing = loadObservation(session);
+    const version = session.observationVersion;
+    const prior = session.observing;
+    if (prior?.version === version) return prior.promise;
+    const observation = { version, promise: loadObservation(session, version, prior?.promise) };
+    session.observing = observation;
     try {
-      return await session.observing;
+      return await observation.promise;
     } finally {
-      session.observing = undefined;
+      if (session.observing === observation) session.observing = undefined;
     }
   }
 
-  const act = (args) => runAction(async (session) => {
+  const act = (args) => runAction(async (session, action) => {
     const previous = session.latest;
     if (!previous) throw Error("Observe the selected window before acting.");
     const { command, detail, control } = actionRequest(args, previous);
-    await ask(session, "Allow this live action?", `Window: ${previous.title}\n\n${detail}`);
+    await ask(session, "Allow this live action?", `Window: ${previous.title}\n\n${detail}`, action);
+    ensureCurrent(session, action);
 
     session.latest = undefined;
     let performed = false;
     try {
       // The approval dialog can take focus. Restore the approved window before sending input.
-      await request(session, { op: "focus", ownerPid: process.pid });
-      const before = await capture(session);
-      const nextControl = control && before.controls.find((entry) => entry.id === control.id);
-      if (windowStateChanged(previous, before) || (control && (!nextControl?.actions.includes(command.op)
-        || nextControl.name !== control.name || nextControl.role !== control.role))) {
-        throw Error("The selected target changed. Observe the window again before acting.");
-      }
-      await request(session, command);
+      await request(session, { op: "focus", ownerPid: process.pid }, action);
+      const before = await capture(session, action);
+      if (targetChanged(previous, before, command, control, nativeImage)) throw staleTarget();
+      await request(session, command, action);
       performed = true;
       let settle;
       try {
-        await waitFor(session, () => new Promise((resolve) => { settle = setTimeout(resolve, settleMs); }));
+        await waitFor(session, () => new Promise((resolve) => { settle = setTimeout(resolve, settleMs); }), undefined, action);
       } finally {
         clearTimeout(settle);
       }
-      const observation = await capture(session);
-      ensureCurrent(session);
+      const observation = await capture(session, action);
+      ensureCurrent(session, action);
       session.latest = observation;
       return { ok: true, changed: observedChange(before, observation), observation };
     } catch (error) {
-      if (current !== session) throw error;
+      if (current !== session || action.abort.signal.aborted || error.code === "LIVE_STALE_TARGET") throw error;
       const message = performed ? "The action ran, but Kai couldn't verify it. Live session ended." : error.message;
       stop(message);
       throw Error(message);
     }
   });
 
-  return { start, observe, act, stop, active: () => Boolean(current?.active) };
+  return { start, switchWindow, observe, act, pause, stop, active: () => Boolean(current?.active) };
 }
 
 module.exports = { createLiveSession };

@@ -1,17 +1,19 @@
-# Kai 1.9.0 for Windows
+# Kai 2.0 Preview 1 for Windows
 
-> **Kai — Your personal AI, right on your desktop.**
-> Ask about your screen. Find your files. Automate your work. Keep your data private.
+## Try Kai Live
 
-## Kai Live in 1.9.0
+1. Enable **Screen capture** and **Screen task control** in **Settings → Privacy**. Select **Kai Live** in the sidebar and connect an open window.
+2. Enter an instruction and run it. A vision model is required for goal planning. Cloud models request permission to share each screenshot along with the instruction and available control labels. The manual controls work without a model.
+3. Review the proposed action and the marker in the preview. Approve the action to continue. If the target changes before input, Kai can inspect it again and propose a fresh action.
+4. Choose **Pause** to interrupt a goal. Edit the instruction and choose **Resume** to plan from the latest window state. **Ctrl+Alt+P** also pauses when Windows makes the shortcut available.
+5. For a second app, choose **Switch window**, select the next window and approve it. Review any suggested text in the instruction box before resuming. Kai works in one approved window at a time. A declined switch ends the session.
+6. Press **Escape** or choose **Take over** to end the session. Completed edits stay in the target application. Pausing during a native Windows operation can end the session.
 
-1. Open **Settings → Privacy** and enable **Screen capture** and **Screen task control**.
-2. Open **Kai Live** from the sidebar. Choose a window and select **Start live**. Approve the preview for that window.
-3. Click a point in the preview, type into the focused field, or choose an action under **Window controls**. Windows UI Automation determines which controls appear.
-4. For a multi-step task, enter a goal such as “Type a short shopping list in this empty note” and select **Run goal**. Choose a vision model in AI settings first. Each cloud request asks for permission to share the window image and task prompt, including visible control labels. Manual actions work without a model.
-5. Review each action before allowing it. Press **Escape** or **Stop / take over** to end the session. Stopping cancels pending work. Changes already made stay in the target app.
+## Voice steering
 
-Kai checks the window after each action. A visible change can be as small as a blinking cursor, so review the result. A goal stops after eight actions or if Kai detects no change. The session expires after five minutes without an action. If the app opens a separate dialog, select that window in a new session. Some apps expose few controls or block screen capture.
+Enable the microphone under **Settings → Privacy** and install a Whisper model under **Settings → Voice**. Connect a window, turn on voice steering and say “pause the task”, “resume” or “stop”. Speak a replacement instruction to put it in the editor for review. Wait for Listening before speaking again. Recognition runs locally after a short silence. Use Escape for immediate takeover.
+
+A goal stops after eight actions or if Kai detects no change. A visible change can be as small as a blinking cursor, so check the result. The session expires after five minutes without an action. Some applications restrict screen capture or expose few accessible controls.
 
 ## What's New in 1.8.0
 - **Built-in Offline OCR for Scanned PDFs** — Automatically runs Windows 10/11 WinRT `PdfDocument` + `OcrEngine` ([ocr.ps1](../app/backend/kai/ocr.ps1)) on image-only PDFs with zero third-party downloads. OCR'd pages are indexed as `OCR Indexed` and searchable via hybrid semantic search. (Additional languages can be enabled via Windows Settings → Time & language → Language & region.)

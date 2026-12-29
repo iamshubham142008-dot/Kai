@@ -5,6 +5,7 @@ const { PassThrough } = require("node:stream");
 const { createLiveSession } = require("../electron/live-session.cjs");
 
 const sourceId = "window:10984:0";
+const otherSourceId = "window:847:0";
 const control = { id: "button-1", name: "Next", role: "button", actions: ["invoke"], x: 0.45, y: 0.75 };
 
 function fixture(options = {}) {
@@ -23,7 +24,8 @@ function fixture(options = {}) {
     child.stdin.on("data", (buffer) => {
       const command = JSON.parse(buffer.toString("utf8"));
       calls.push(["command", command]);
-      const reply = () => ({ ok: true, title: state.title, controls: state.controls, width: 800, height: 600, processName: "notepad" });
+      const reply = () => ({ ok: true, title: command.hwnd === "847" ? "Other window" : state.title,
+        controls: state.controls, width: 800, height: 600, processName: "notepad" });
       const response = options.native ? options.native(command, state, reply) : reply();
       if (response) child.stdout.write(`${JSON.stringify(response)}\n`, "utf8");
     });
@@ -41,7 +43,8 @@ function fixture(options = {}) {
         calls.push(["sources", request]);
         if (request.thumbnailSize.width) await options.capture?.();
         return [
-          { id: "window:847:0", name: "Other window", thumbnail: { toJPEG() { throw Error("Unexpected capture"); } } },
+          { id: otherSourceId, name: "Other window",
+            thumbnail: { isEmpty: () => false, toJPEG: () => Buffer.from("other JPEG") } },
           ...(state.available ? [{
             id: sourceId,
             name: state.title,
@@ -149,7 +152,7 @@ test("a denied action or invalid target sends no input", async (t) => {
   const before = calls.length;
   await assert.rejects(session.act({ op: "key", key: "Alt+Tab" }), /key is unavailable/);
   await assert.rejects(session.act({ op: "click", x: 1.1, y: 0.5 }), /inside the selected window/);
-  await assert.rejects(session.act({ op: "invoke", id: "not-observed" }), /does not support/);
+  await assert.rejects(session.act({ op: "invoke", id: "not-observed" }), { code: "LIVE_STALE_TARGET" });
   await assert.rejects(session.act({ op: "invoke", id: control.id }), /Cancelled/);
   assert.deepEqual(calls.slice(before).map(([kind]) => kind), ["confirm"]);
   assert.equal(session.active(), true);
@@ -181,6 +184,141 @@ test("Escape aborts consent, kills the helper, and blocks stale work", async () 
   assert.deepEqual(calls.slice(-3).map(([kind]) => kind), ["unregister", "kill", "stop"]);
 });
 
+test("pause aborts the approval and requires a fresh observation before the next action", async (t) => {
+  let approvePaused;
+  let approvalSignal;
+  let approvalOpened;
+  const opened = new Promise((resolve) => { approvalOpened = resolve; });
+  const { session, calls } = fixture({
+    approve(message, detail, signal) {
+      if (message !== "Allow this live action?" || approvalSignal) return;
+      approvalSignal = signal;
+      approvalOpened();
+      return new Promise((resolve) => { approvePaused = resolve; });
+    },
+  });
+  t.after(() => session.stop());
+  await session.start({ id: sourceId });
+  await session.observe();
+  const paused = session.act({ op: "type", text: "Retired approval" });
+  await opened;
+  assert.deepEqual(session.pause(), { ok: true, active: true });
+  assert.equal(approvalSignal.aborted, true);
+  const fresh = session.observe();
+  approvePaused(true);
+  await assert.rejects(paused, /Live actions paused/);
+  assert.equal((await fresh).title, "Notebook");
+  await session.act({ op: "key", key: "Enter" });
+  assert.equal(calls.some(([, command]) => command?.op === "type"), false);
+  assert.equal(calls.filter(([kind]) => kind === "spawn").length, 1);
+  assert.equal(calls.some(([kind]) => kind === "stop"), false);
+});
+
+test("pause cancels an action queued behind an observation immediately", async (t) => {
+  let finishPreview;
+  const preview = new Promise((resolve) => { finishPreview = resolve; });
+  let captures = 0;
+  const { session, calls } = fixture({ capture: () => ++captures === 1 ? preview : undefined });
+  t.after(() => session.stop());
+  await session.start({ id: sourceId });
+  const observing = session.observe();
+  const acting = session.act({ op: "key", key: "Enter" });
+  assert.equal(session.pause().active, true);
+  await assert.rejects(acting, /Live actions paused/);
+  finishPreview();
+  await observing;
+  await assert.rejects(session.act({ op: "key", key: "Enter" }), /Observe the selected window/);
+  assert.equal(calls.filter(([kind]) => kind === "confirm").length, 1);
+  assert.equal((await session.observe()).title, "Notebook");
+  assert.equal(captures, 2);
+});
+
+test("pause during an approved action's capture blocks the native input", async (t) => {
+  let finishCapture;
+  let startCapture;
+  const captureStarted = new Promise((resolve) => { startCapture = resolve; });
+  const blockedCapture = new Promise((resolve) => { finishCapture = resolve; });
+  let captures = 0;
+  const { session, calls } = fixture({
+    capture() {
+      if (++captures !== 2) return;
+      startCapture();
+      return blockedCapture;
+    },
+  });
+  t.after(() => session.stop());
+  await session.start({ id: sourceId });
+  await session.observe();
+  const acting = session.act({ op: "invoke", id: control.id });
+  await captureStarted;
+  assert.equal(session.pause().active, true);
+  await assert.rejects(acting, /Live actions paused/);
+  await session.observe();
+  finishCapture();
+  assert.equal(calls.some(([, command]) => command?.op === "invoke"), false);
+});
+
+test("pause ends the session when the helper has an action dispatch outstanding", async () => {
+  let nativeStarted;
+  const dispatched = new Promise((resolve) => { nativeStarted = resolve; });
+  const { session, calls } = fixture({
+    native(command, state, reply) {
+      if (command.op !== "key") return reply();
+      nativeStarted();
+    },
+  });
+  await session.start({ id: sourceId });
+  await session.observe();
+  const acting = session.act({ op: "key", key: "Enter" });
+  await dispatched;
+  assert.deepEqual(session.pause(), { ok: true, active: false });
+  await assert.rejects(acting, /ended while pausing/);
+  assert.deepEqual(calls.slice(-3).map(([kind]) => kind), ["unregister", "kill", "stop"]);
+});
+
+test("switching cancels the prior action and grants a new window fresh approval", async (t) => {
+  let finishApproval;
+  let actionSignal;
+  const { session, calls } = fixture({
+    approve(message, detail, signal) {
+      if (message !== "Allow this live action?") return;
+      actionSignal = signal;
+      return new Promise((resolve) => { finishApproval = resolve; });
+    },
+  });
+  t.after(() => session.stop());
+  await session.start({ id: sourceId });
+  await session.observe();
+  const actionResult = assert.rejects(session.act({ op: "key", key: "Enter" }), /switched to another window/);
+  await Promise.resolve();
+  const switching = session.switchWindow({ id: otherSourceId });
+  assert.equal(actionSignal.aborted, true);
+  finishApproval(true);
+  await actionResult;
+  assert.deepEqual(await switching, { ok: true, title: "Other window" });
+  assert.equal(session.active(), true);
+  assert.equal(calls.some(([kind]) => kind === "stop"), false);
+  const nextApproval = calls.findIndex(([kind, , detail]) => kind === "confirm" && detail.startsWith("Window: Other window"));
+  const firstKill = calls.findIndex(([kind]) => kind === "kill");
+  const firstNewCommand = calls.findIndex(([kind, command]) => kind === "command" && command.hwnd === "847");
+  assert.ok(firstKill < nextApproval && nextApproval < firstNewCommand);
+  assert.equal(calls.some(([, command]) => command?.op === "key"), false);
+  assert.equal((await session.observe()).title, "Other window");
+});
+
+test("a denied window switch emits one stop notification and leaves no session active", async () => {
+  const { session, calls } = fixture({
+    approve(message, detail) {
+      if (detail.startsWith("Window: Other window")) return false;
+    },
+  });
+  await session.start({ id: sourceId });
+  await assert.rejects(session.switchWindow({ id: otherSourceId }), /Cancelled/);
+  assert.equal(session.active(), false);
+  assert.deepEqual(calls.filter(([kind]) => kind === "stop"), [["stop", "Cancelled"]]);
+  assert.equal(calls.filter(([kind]) => kind === "spawn").length, 1);
+});
+
 test("start fails closed without Escape or app authorization", async () => {
   const unavailable = fixture({ escapeUnavailable: true });
   await assert.rejects(unavailable.session.start({ id: sourceId }), /Escape is unavailable/);
@@ -192,18 +330,60 @@ test("start fails closed without Escape or app authorization", async () => {
   assert.deepEqual(denied.calls.slice(-2).map(([kind]) => kind), ["unregister", "kill"]);
 });
 
-test("changing the approved window or control prevents action", async () => {
+test("changing the approved window or control requires re-observation without sending input", async (t) => {
   const { session, calls } = fixture({
     native(command, state, reply) {
       if (command.op === "focus") state.controls = [{ ...control, name: "Close" }];
       return reply();
     },
   });
+  t.after(() => session.stop());
   await session.start({ id: sourceId });
   await session.observe();
-  await assert.rejects(session.act({ op: "invoke", id: control.id }), /target changed/);
+  await assert.rejects(session.act({ op: "invoke", id: control.id }), { code: "LIVE_STALE_TARGET" });
   assert.equal(calls.some(([, command]) => command?.op === "invoke"), false);
-  assert.equal(session.active(), false);
+  assert.equal(session.active(), true);
+  await assert.rejects(session.act({ op: "invoke", id: control.id }), /Observe the selected window/);
+  assert.equal((await session.observe()).controls[0].name, "Close");
+});
+
+test("a control rejected as stale by UI Automation is recoverable", async (t) => {
+  let stale = true;
+  const { session } = fixture({
+    native(command, state, reply) {
+      if (command.op === "invoke" && stale) {
+        stale = false;
+        return { ok: false, error: "The selected control is no longer available." };
+      }
+      return reply();
+    },
+  });
+  t.after(() => session.stop());
+  await session.start({ id: sourceId });
+  await session.observe();
+  await assert.rejects(session.act({ op: "invoke", id: control.id }), { code: "LIVE_STALE_TARGET" });
+  assert.equal(session.active(), true);
+  await session.observe();
+  assert.equal((await session.act({ op: "invoke", id: control.id })).ok, true);
+});
+
+test("a coordinate click or keyboard target changed after approval is blocked", async (t) => {
+  const { session, calls } = fixture({
+    native(command, state, reply) {
+      if (command.op === "focus") {
+        state.image = "new image";
+        state.controls = [{ ...control, focused: !state.controls[0].focused }];
+      }
+      return reply();
+    },
+  });
+  t.after(() => session.stop());
+  await session.start({ id: sourceId });
+  await session.observe();
+  await assert.rejects(session.act({ op: "click", x: 0.45, y: 0.75 }), { code: "LIVE_STALE_TARGET" });
+  await session.observe();
+  await assert.rejects(session.act({ op: "key", key: "Enter" }), { code: "LIVE_STALE_TARGET" });
+  assert.equal(calls.some(([, command]) => ["click", "key"].includes(command?.op)), false);
 });
 
 test("a missing capture stops the session without falling back to another window", async () => {

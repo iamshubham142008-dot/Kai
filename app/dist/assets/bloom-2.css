@@ -1,0 +1,52 @@
+/* Bloom 2.0: quieter surfaces and clearer everyday navigation. */
+.app:not(.light) {
+  --bg: #19131f;
+  --bg-elevated: #241b2a;
+  --bg-sidebar: rgba(24, 17, 29, .95);
+  --panel: rgba(51, 39, 55, .66);
+  --panel-strong: rgba(58, 44, 62, .82);
+  --panel-solid: #29202e;
+  --stone: rgba(236, 220, 239, .06);
+  --stone-hover: rgba(236, 220, 239, .11);
+  --line: rgba(233, 215, 237, .12);
+  --line-hi: rgba(233, 215, 237, .23);
+  --muted: #c3b1c1;
+  background: radial-gradient(ellipse at 51% 42%, rgba(112, 67, 110, .22), transparent 60%),
+    radial-gradient(ellipse at 90% 90%, rgba(65, 85, 100, .14), transparent 52%),
+    linear-gradient(155deg, #251a29, #1c1521 62%, #17121c);
+}
+.app .bloom-sidebar { padding: 18px 14px 14px; }
+.app .bloom-sidebar::after { background: var(--line); }
+.app .bloom-brand { padding-bottom: 16px; }
+.app .bloom-nav { gap: 3px; }
+.app .bloom-nav button { min-height: 38px; padding: 8px 13px; border-radius: 12px; }
+.app .bloom-nav button[aria-label="Home"] { order: -2; }
+.app .bloom-nav .kl-launcher { order: -1; border: 1px solid rgba(218, 181, 221, .32); background: rgba(143, 93, 151, .2); color: var(--ink); font-weight: 600; }
+.app .bloom-nav .kl-launcher:hover { background: rgba(143, 93, 151, .32); border-color: rgba(218, 181, 221, .5); }
+.app .bloom-nav button.selected { background: rgba(164, 117, 164, .23); border-color: rgba(225, 196, 223, .26); box-shadow: none; }
+.app.light .bloom-nav button.selected { color: #3d2940; background: #ebdfea; border-color: #d5c1d4; }
+.app.light .bloom-nav .kl-launcher { color: #3d2940; background: #f2e9f1; border-color: #d5bfd3; }
+.app.light .bloom-nav .kl-launcher:hover { background: #e8d8e7; }
+.app .bloom-profile { border-radius: 14px; }
+.app .bloom-aurora { opacity: .45; }
+.app.light .bloom-aurora { opacity: .25; }
+.app .bloom-glass { border-radius: 18px; }
+.app .bloom-projects, .app .bloom-recent { padding: 14px; }
+.app .bloom-project-list { gap: 5px; }
+.app .bloom-project-item { padding: 7px 8px; }
+.app .bloom-action-card { border-radius: 18px; box-shadow: 0 14px 30px -24px rgba(8, 2, 12, .7); }
+.app .bloom-action-card__bg { filter: saturate(.72); }
+.app .bloom-action-card.writing::before { background: linear-gradient(90deg, rgba(237, 225, 232, .94), rgba(230, 213, 225, .60) 65%, rgba(226, 207, 221, .24)); }
+.app .bloom-action-card.knowledge::before { background: linear-gradient(90deg, rgba(220, 230, 230, .94), rgba(205, 222, 223, .64) 65%, rgba(195, 214, 216, .24)); }
+.app .bloom-action-card.images::before { background: linear-gradient(90deg, rgba(234, 218, 230, .94), rgba(225, 204, 221, .64) 65%, rgba(216, 192, 211, .24)); }
+.app .bloom-action-card p { line-height: 1.45; }
+.app .bloom-action-chips button { box-shadow: none; }
+.app:not(.light) .compose form { background: rgba(40, 30, 44, .90); border-color: rgba(222, 192, 222, .35); box-shadow: 0 12px 30px -22px rgba(0, 0, 0, .8); }
+.app:not(.light) .compose form:focus-within { border-color: rgba(231, 197, 226, .8); box-shadow: 0 0 0 3px rgba(211, 168, 211, .16); }
+.app .bloom-prompts { gap: 7px; }
+.app .bloom-prompts button { box-shadow: none; }
+.app:not(.light) .chat .user { background: rgba(133, 94, 136, .22); border-color: rgba(220, 190, 221, .24); }
+.app:not(.light) .chat .assistant { border-left-color: rgba(220, 190, 221, .4); }
+.app .settings aside button { min-height: 36px; }
+.app .settings aside button.selected { font-weight: 600; }
+.app .settings .choice { padding: 12px; }

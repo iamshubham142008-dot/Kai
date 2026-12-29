@@ -2,8 +2,8 @@
 
 Usage:
   python sign-release.py keygen --dir %LOCALAPPDATA%\\Kai\\signing
-  python sign-release.py sign --sums Releases/1.9.0/SHA256SUMS.txt --key <private.pem>
-  python sign-release.py verify --sums Releases/1.9.0/SHA256SUMS.txt --sig Releases/1.9.0/SHA256SUMS.sig --pub <public.pem>
+  python sign-release.py sign --sums Releases/2.0.0-preview.1/SHA256SUMS.txt --key <private.pem>
+  python sign-release.py verify --sums Releases/2.0.0-preview.1/SHA256SUMS.txt --sig Releases/2.0.0-preview.1/SHA256SUMS.sig --pub <public.pem>
 
 Note: Keep private.pem strictly offline and out of Git! For zero-SmartScreen EXE installers,
 also pass a CA-issued EV/OV Authenticode certificate (.pfx) to build-installer.ps1 -CertPath.

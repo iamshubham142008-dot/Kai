@@ -47941,6 +47941,13 @@ ${joined}`, Boolean(remote && includesNotes)
   const [i, e] = ht.useState({}), [n, r] = ht.useState({}), [o, l] = ht.useState({}), [c, f] = ht.useState({}), [p, d] = ht.useState("Home"), [m, x] = ht.useState(false), [_, v] = ht.useState(""), [b, E] = ht.useState("General"), [M, y] = ht.useState([]), [O, T] = ht.useState([]), [z, G] = ht.useState({}), [w, B] = ht.useState("All"), [$, U] = ht.useState(""), [C, k] = ht.useState("Resting"), [Y, te] = ht.useState(""), [pe, oe] = ht.useState([]), [H, J] = ht.useState(""), [Q, me] = ht.useState(""), [N, F] = ht.useState(""), [re, P] = ht.useState(""), [Ee, Be] = ht.useState(false), [ae, ge] = ht.useState(0), [Pe, je] = ht.useState({}), [Ke, xt] = ht.useState([]), [It, pt] = ht.useState(false), [Et, q] = ht.useState(null), [lt, yt] = ht.useState(null), [kt, Ye] = ht.useState({}), [Ut, nt] = ht.useState(/* @__PURE__ */ new Date()), [et, V] = ht.useState(), [A, le] = ht.useState([]), [be, j] = ht.useState(""), [locFallback, setLocFallback] = ht.useState(""), [locBusy, setLocBusy] = ht.useState(false), [W, Ce] = ht.useState(""), Se = ht.useRef(null), qe = ht.useRef(null), ke = ht.useRef(null), xe = ht.useRef({}), we = ht.useRef(null), Qe = ht.useRef(/* @__PURE__ */ new Map()), [ze] = ht.useState(() => new r4(k, (I) => xe.current.heard(I), Ht, () => xe.current.cfg)), [Oe] = ht.useState(() => new s4(P, (I) => xe.current.gesture(I), Ht)), Je = i.model || preferredModel(n.hardware), displayModel = remote?.model || o.resolved || Je, engine = services.active + "/" + displayModel, Z = i.unit || "°C", Ue = (I) => Math.round(Z === "°F" ? I * 1.8 + 32 : I) + "°", Re = et?.data?.current, Ne = Ut.getHours(), Le = Ne < 12 ? "Good morning" : Ne < 18 ? "Good afternoon" : "Good evening", Te = Ne < 6 || Ne >= 20 ? RA : Ne < 12 ? $A : Ne >= 18 ? tw : S_, Ze = Re?.weather_code === 0 ? S_ : Re?.weather_code < 3 ? QT : Re?.weather_code > 49 ? ZT : $T;
   const turnContext = modelContext(pe, engine, Boolean(remote), i.cloudMemory === true);
   const voiceInputReady = voiceCatalog?.sttReady ?? voiceCatalog?.sttModels?.some((model) => model.installed) ?? Boolean(n.voice);
+  ht.useEffect(() => {
+    window.kaiVoiceSteer?.configure(() => ({
+      config: xe.current.cfg,
+      ready: voiceInputReady,
+      micBusy: Boolean(ze.micMode)
+    }));
+  }, [voiceInputReady]);
   const voiceOutputReady = voiceCatalog?.ttsReady ?? voiceCatalog?.ttsVoices?.some((voice) => voice.installed) ?? Boolean(n.voice);
   function tt(I) {
     F(I), clearTimeout(we.current), we.current = setTimeout(() => F(""), 5e3);
@@ -48069,6 +48076,8 @@ ${joined}`, Boolean(remote && includesNotes)
         if (I.internet === false) closeAllTabs();
         if (Object.hasOwn(I, "sttModel") || Object.hasOwn(I, "voiceId")) await refreshVoiceCatalog();
         if (Object.hasOwn(I, "voiceId")) ze.stopSpeech();
+        if (I.microphone === false || Object.hasOwn(I, "mic") || Object.hasOwn(I, "sttModel"))
+          await window.kaiVoiceSteer?.stop();
         if (Object.hasOwn(I, "mic")) {
           ze.stopMic();
           setMicTestResult("");
@@ -48141,6 +48150,7 @@ ${joined}`, Boolean(remote && includesNotes)
     ze.stopMic();
   }
   async function ln(mode = "once") {
+    await window.kaiVoiceSteer?.stop();
     if (ze.micMode) {
       const interruptedMode = ze.micMode;
       stopMicrophone();
@@ -49368,7 +49378,7 @@ Playing media: ${Boolean(page?.playing)}`;
                 Dt("browserEngine", ["Brave", "Edge (Bing)"], "Brave")
               ),
               at("Temperature", Dt("unit", ["°C", "°F"])),
-              /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "About Kai", /* @__PURE__ */ ht.createElement("small", null, "Desktop companion")), /* @__PURE__ */ ht.createElement("small", null, "Version 1.9.0")),
+              /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "About Kai", /* @__PURE__ */ ht.createElement("small", null, "Desktop companion")), /* @__PURE__ */ ht.createElement("small", null, "Version 2.0 Preview 1")),
               /* @__PURE__ */ ht.createElement(UpdaterSection, { ht, call: vt, notify: tt }),
               L.jsxs("div", {
                 className: "actions",

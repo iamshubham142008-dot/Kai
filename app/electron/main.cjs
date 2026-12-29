@@ -10,6 +10,7 @@ const {
   shell,
   safeStorage,
   desktopCapturer,
+  nativeImage,
   session,
   screen,
 } = require("electron");
@@ -131,9 +132,15 @@ const log = (text) =>
     new Date().toISOString() + " " + text + "\n",
   );
 let startingLive = false;
+const pauseShortcut = "Control+Alt+P";
+let pauseRegistered = false;
+function releasePauseShortcut() {
+  if (pauseRegistered) globalShortcut.unregister(pauseShortcut);
+  pauseRegistered = false;
+}
 let startingScreenTask = false;
 const live = require("./live-session.cjs").createLiveSession({
-  desktopCapturer, globalShortcut, confirm, appPath: root,
+  desktopCapturer, nativeImage, globalShortcut, confirm, appPath: root,
   authorizeProcess(processName) {
     const exe = String(processName || "").toLowerCase().replace(/\.exe$/, "");
     if (!exe || ["kai", "electron"].includes(exe)) throw Error("Select another application.");
@@ -149,6 +156,7 @@ const live = require("./live-session.cjs").createLiveSession({
       throw Error("This app is blocked in Privacy settings.");
   },
   onStop(reason) {
+    releasePauseShortcut();
     broadcastSensors();
     post({ event: "liveStopped", reason });
     logAccess({ category: "screen", target: "Kai Live", detail: "Stopped window control", local: true });
@@ -159,6 +167,7 @@ async function routeLive(op, args) {
     live.stop();
     return true;
   }
+  if (op === "livePause") return live.pause();
   if (op === "liveStatus") return { active: live.active() };
   if (!config.screen) throw Error("Enable Screen capture in Settings → Privacy, then refresh the window list.");
   if (op === "liveWindows") {
@@ -167,15 +176,29 @@ async function routeLive(op, args) {
       .map(s => ({ id: s.id, name: s.name.slice(0, 120) }));
   }
   if (!config.desktopControl) throw Error("Enable Screen task control in Settings → Privacy to start Kai Live.");
-  if (op === "liveStart") {
-    if (startingScreenTask || taskControlActive || taskScreenActive || startingLive || live.active())
+  if (op === "liveStart" || op === "liveSwitch") {
+    const switching = op === "liveSwitch";
+    if (startingScreenTask || taskControlActive || taskScreenActive || startingLive || (!switching && live.active()))
       throw Error("Stop the current screen task first.");
     startingLive = true;
     try {
-      const result = await live.start({ id: args.id });
+      const result = switching
+        ? await live.switchWindow({ id: args.id })
+        : await live.start({ id: args.id });
+      if (!pauseRegistered) {
+        try {
+          pauseRegistered = globalShortcut.register(pauseShortcut, () => {
+            if (!live.active()) return;
+            const state = live.pause();
+            if (state.active) post({ event: "livePaused" });
+          });
+        } catch {
+          pauseRegistered = false;
+        }
+      }
       broadcastSensors();
-      logAccess({ category: "screen", target: "Kai Live", detail: "Started selected window control", local: true });
-      return result;
+      logAccess({ category: "screen", target: "Kai Live", detail: switching ? "Switched approved window" : "Started selected window control", local: true });
+      return { ...result, pauseShortcut: pauseRegistered ? "Ctrl+Alt+P" : "" };
     } finally {
       startingLive = false;
     }
@@ -691,7 +714,7 @@ async function route(op, a = {}, id, senderRole = "workspace") {
   if (senderRole === "orb" && !ORB_ALLOWED_OPS.has(op)) {
     throw Error("Operation not permitted from Orb window.");
   }
-  if (["liveStatus", "liveWindows", "liveStart", "liveStop", "liveObserve", "liveAct"].includes(op)) {
+  if (["liveStatus", "liveWindows", "liveStart", "liveStop", "liveObserve", "liveAct", "livePause", "liveSwitch"].includes(op)) {
     if (senderRole !== "workspace") throw Error("Open Kai Live in the workspace.");
     return routeLive(op, a);
   }
@@ -714,7 +737,7 @@ async function route(op, a = {}, id, senderRole = "workspace") {
       shortcuts: shortcutStatus,
       sensors: sensorState(),
       defaultRoutines: DEFAULT_ROUTINES,
-      version: app.getVersion?.() || "1.9.0",
+      version: app.getVersion?.() || "2.0.0-preview.1",
     };
   }
   if (op === "discoverApps") {
@@ -869,7 +892,7 @@ async function route(op, a = {}, id, senderRole = "workspace") {
     return { ok: true, imported: rows.length };
   }
   if (op === "updateCheck") {
-    const curVer = app.getVersion?.() || "1.9.0";
+    const curVer = app.getVersion?.() || "2.0.0-preview.1";
     const pubPath = path.join(__dirname, "release-public.pem");
     const info = await checkForUpdates({ currentVersion: curVer, isOffline: () => isOffline(config) });
     return { ...info, hasPinnedKey: fs.existsSync(pubPath) };

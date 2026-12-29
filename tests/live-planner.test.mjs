@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { installLivePlanner } from "../app/dist/assets/live-planner.js";
 
-function setup(t, respond, changed = true) {
+function setup(t, respond, changed = true, act) {
   globalThis.window = {};
   const calls = [];
   let notify;
@@ -11,6 +11,8 @@ function setup(t, respond, changed = true) {
     async call(op, args, id) {
       calls.push({ op, args, id });
       if (op === "liveObserve") return { image: "before", controls: [] };
+      if (op === "livePause") return { active: true };
+      if (op === "liveAct" && act) return act(args.action);
       if (op === "liveAct") return { changed, observation: { image: "after", controls: [] } };
       if (op === "chat") return respond(args);
       assert.equal(op, "cancel");
@@ -48,4 +50,51 @@ test("Unknown model operations never reach the controller", async t => {
   const { calls } = setup(t, () => '{"op":"open_app"}');
   await assert.rejects(window.kaiLiveRun("Open"), /unsupported/);
   assert.equal(calls.length, 2);
+});
+
+test("Pause cancels a pending model response and allows a revised goal", async t => {
+  const { calls } = setup(t, async ({ text }) => {
+    if (text.includes("revised goal")) return '{"op":"done","summary":"Ready"}';
+    await window.kaiLivePause();
+    return '{"op":"key","key":"Enter"}';
+  });
+  await assert.rejects(window.kaiLiveRun("First goal"), /stopped/);
+  assert.equal(await window.kaiLiveRun("revised goal"), "Ready");
+  assert.deepEqual(calls.map(c => c.op), ["liveObserve", "chat", "cancel", "livePause", "liveObserve", "chat"]);
+});
+
+test("Handoff offers editable context once and never authorizes a window change", async t => {
+  const { calls } = setup(t, () => JSON.stringify({
+    op: "handoff", summary: "Select Notepad", context: "Enter the total of 42."
+  }));
+  assert.equal(await window.kaiLiveRun("Transfer total"), "Select Notepad");
+  assert.equal(window.kaiLiveTakeHandoff(), "Enter the total of 42.");
+  assert.equal(window.kaiLiveTakeHandoff(), "");
+  assert.deepEqual(calls.map(c => c.op), ["liveObserve", "chat"]);
+});
+
+test("Stale targets get one fresh observation and a new proposed action", async t => {
+  let index = 0;
+  const { calls } = setup(t, () => JSON.stringify({ op: "invoke", id: "c" + ++index }), true, () => {
+    throw Error("Target changed. Observe the window again.");
+  });
+  const targets = [];
+  await assert.rejects(window.kaiLiveRun("Next", (_, view, action) => {
+    if (action) targets.push(action.id);
+  }), /Target changed/);
+  assert.deepEqual(targets, ["c1", "c2"]);
+  assert.equal(calls.filter(c => c.op === "liveObserve").length, 2);
+});
+
+test("Stable 2.0 supersedes the preview and preview numbers compare numerically", async () => {
+  const { compareVersions } = await import("../app/electron/updater.cjs");
+  assert.equal(compareVersions("2.0.0", "2.0.0-preview.1"), 1);
+  assert.equal(compareVersions("2.0.0-preview.10", "2.0.0-preview.2"), 1);
+  assert.equal(compareVersions("2.0.0-preview.1", "1.9.0"), 1);
+});
+
+test("Explicit read-only requests block input even when a model proposes typing", async t => {
+  const { calls } = setup(t, () => '{"op":"type","text":"Hello Kai"}');
+  await assert.rejects(window.kaiLiveRun("Read this. No action needed."), /read-only/);
+  assert.deepEqual(calls.map(c => c.op), ["liveObserve", "chat"]);
 });
