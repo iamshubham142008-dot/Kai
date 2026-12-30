@@ -27,6 +27,7 @@ function createConnections({
   post,
   confirm,
   canShareContextNotes,
+  canShareResearchKnowledge,
   getContextNotes,
   isOffline,
   canRedact,
@@ -256,7 +257,10 @@ function createConnections({
           task,
           task_mode,
           requiresCloudMemory,
+          research,
+          researchLocalSources,
         } = args
+        const isResearch = research === true
         if (
           typeof text !== 'string' ||
           (image != null && typeof image !== 'string') ||
@@ -270,6 +274,12 @@ function createConnections({
           (!provider.vision || provider.textOnly?.includes(record.model))
         )
           throw Error('Choose a model that accepts images.')
+        if (isResearch && (image || history?.length || draft === true || task === true || requiresCloudMemory === true)) {
+          throw Error('A research request only accepts the reviewed text.')
+        }
+        if (isResearch && researchLocalSources === true && canShareResearchKnowledge?.() !== true) {
+          throw Error('Sharing Knowledge sources with cloud AI is off. Enable it in Privacy settings.')
+        }
         return run(op, id, provider.id, async (signal) => {
           if (image) {
             const approved = await confirm(
@@ -285,6 +295,7 @@ function createConnections({
 
           let notes
           if (
+            !isResearch &&
             task !== true &&
             draft !== true &&
             typeof getContextNotes === 'function' &&
@@ -329,11 +340,26 @@ function createConnections({
               rn.categories.forEach((c) => redactedCategories.add(c))
             }
           }
+          if (isResearch) {
+            const approved = await confirm(
+              `Send this research request to ${provider.name}?`,
+              researchLocalSources === true
+                ? 'Kai will send the research question and excerpts you reviewed, including local sources.'
+                : 'Kai will send the research question and web excerpts you reviewed.',
+              signal,
+            )
+            if (approved === false) throw Error('Cancelled')
+            signal.throwIfAborted()
+            if (isOffline?.() === true) throw Error('Offline mode is enabled. Request cancelled.')
+            if (researchLocalSources === true && canShareResearchKnowledge?.() !== true) {
+              throw Error('Sharing Knowledge sources with cloud AI is off. Request cancelled.')
+            }
+          }
           logAccess?.({
             category: 'cloud',
             target: `${provider.name} · ${record.model}`,
             detail:
-              (image ? 'Sent prompt + image' : draft === true ? 'Sent email draft request' : task === true ? 'Sent task plan request' : 'Sent chat prompt') +
+              (isResearch ? 'Sent reviewed research request' : image ? 'Sent prompt + image' : draft === true ? 'Sent email draft request' : task === true ? 'Sent task plan request' : 'Sent chat prompt') +
               (redactedCount ? ` (redacted ${redactedCount} sensitive item${redactedCount === 1 ? '' : 's'})` : ''),
             local: false,
             redacted: redactedCount,

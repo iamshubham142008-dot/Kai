@@ -4239,7 +4239,7 @@ function d4() {
                 Dt("browserEngine", ["Brave", "Edge (Bing)"], "Brave")
               ),
               at("Temperature", Dt("unit", ["°C", "°F"])),
-              /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "About Kai", /* @__PURE__ */ ht.createElement("small", null, "Desktop companion")), /* @__PURE__ */ ht.createElement("small", null, "Version " + (n.version || "2.2.0"))),
+              /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "About Kai", /* @__PURE__ */ ht.createElement("small", null, "Desktop companion")), /* @__PURE__ */ ht.createElement("small", null, "Version " + (n.version || "2.5.0"))),
               L.jsx("h3", { children: "Application paths" }),
               L.jsx("p", {
                 children: "Override automatic detection for an installed app."

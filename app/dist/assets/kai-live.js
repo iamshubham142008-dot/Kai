@@ -43,6 +43,15 @@
   let connectedGeneration = 0, runGeneration = 0, manualGeneration = 0, pickerGeneration = 0, voiceGeneration = 0;
   let observing, controlsSignature, lastActivity, contextSnapshot, voiceActive = false;
   let timelineStarted = 0, timelineEnded = 0, timelineCurrent = null;
+  const goalQueue = [];
+  const queueLimit = 12;
+  const finishedQueueStates = new Set(["Finished", "Confirmed by you", "Skipped"]);
+  let queueStep, availableWindows = [], previousGoal = "";
+
+  const nextQueuedStep = () => goalQueue.find((item) => item.state === "Queued");
+  const queueNeedsWindow = () => Boolean(queueStep && (!activeWindow ||
+    (queueStep.windowId && queueStep.windowId !== activeWindow.id) ||
+    queueStep.handoffFrom === activeWindow.id));
 
   const el = (id) => panel.querySelector("#kl-" + id);
   const errorText = (error) =>
@@ -64,6 +73,7 @@
     const connected = Boolean(activeWindow);
     const active = connected && !connection && !switching && !pausing;
     const working = task === "running" || manual;
+    const goalReady = active && !working && !handoffPending && !queueNeedsWindow() && el("goal").value.trim();
     el("picker").hidden = connected && !switching && connection !== "switch";
     el("windows").disabled = Boolean(connection);
     el("refresh").disabled = Boolean(connection);
@@ -73,23 +83,27 @@
     el("start").querySelector("span").textContent = switching ? "Request switch" : "Connect window";
     el("switch").disabled = !connected || Boolean(connection) || manual || switching || pausing;
     el("pause").disabled = !active || (task !== "running" && !manual);
-    el("resume").disabled = !active || task !== "paused" || handoffPending || !el("goal").value.trim();
+    el("resume").disabled = !goalReady || task !== "paused";
+    el("resume").querySelector("span").textContent = queueStep ? "Resume step" : "Resume";
     el("stop").disabled = (!connected && connection !== "start") || connection === "stop";
-    el("run").disabled = !active || working || task === "paused" || !el("goal").value.trim();
-    el("goal").disabled = !connected;
-    el("voice").disabled = (!active && !voiceActive) || !window.kaiVoiceSteer;
+    el("run").disabled = !goalReady || task === "paused";
+    el("run").querySelector("span").textContent = queueStep ? "Run step" : "Run goal";
+    el("goal").disabled = queueStep ? task === "running" : !connected;
+    el("voice").disabled = Boolean(queueStep) || (!active && !voiceActive) || !window.kaiVoiceSteer;
     el("voice").setAttribute("aria-pressed", String(voiceActive));
     el("voice").setAttribute("aria-label", voiceActive ? "Turn off voice steering" : "Start voice steering");
+    const manualReady = active && !working && !queueNeedsWindow() && Boolean(observation);
     panel.querySelectorAll("[data-active]").forEach((node) => {
-      node.disabled = !active || working || !observation;
+      node.disabled = !manualReady;
     });
-    el("preview").style.cursor = active && !working ? "crosshair" : "default";
+    el("preview").style.cursor = manualReady ? "crosshair" : "default";
     const state = connection ? "connecting" : !connected ? "offline" : task === "paused" ? "paused" : working ? "working" : "live";
     el("state").dataset.state = state;
     el("state").querySelector("span").textContent = {
       offline: "Disconnected", connecting: "Connecting", paused: "Paused", working: "Working", live: "Connected",
     }[state];
     panel.dataset.state = state;
+    updateQueue();
   }
 
   function activity(text, kind = "") {
@@ -132,6 +146,7 @@
   function addTimeline(label) {
     finishTimeline("Finished");
     if (!timelineStarted) timelineStarted = Date.now();
+    timelineEnded = 0;
     const row = document.createElement("li");
     row.dataset.state = "waiting";
     const content = document.createElement("div");
@@ -152,6 +167,11 @@
     el("timeline-empty").hidden = true;
     timelineCurrent = { row, status, time, started: Date.now() };
     tickTimeline();
+  }
+
+  function timelineEvent(label, state) {
+    addTimeline(label);
+    finishTimeline(state);
   }
 
   function resetTimeline() {
@@ -350,10 +370,12 @@
       const select = el("windows");
       const previous = select.value;
       select.replaceChildren(new Option("Choose a window", ""));
-      const choices = (Array.isArray(result) ? result : []).filter((item) => item.id && item.id !== activeWindow?.id);
+      availableWindows = (Array.isArray(result) ? result : []).filter((item) => item.id);
+      const choices = availableWindows.filter((item) => item.id !== activeWindow?.id);
       choices.forEach((item) => select.append(new Option(item.name || "Untitled window", item.id)));
       if (choices.some((item) => item.id === previous)) select.value = previous;
-      if (!preserveStatus) message(choices.length
+      renderQueueWindows();
+      if (!preserveStatus) message(activeWindow && !switching ? "Open windows refreshed." : choices.length
         ? switching ? "Choose another window. Kai will ask for permission to connect." : "Choose an open app window to begin."
         : "No available windows. Open an app and refresh the list.");
     } catch (error) {
@@ -361,6 +383,137 @@
     } finally {
       if (token === pickerGeneration) update();
     }
+  }
+
+  function renderQueueWindows() {
+    const select = el("queue-window");
+    const previous = select.value;
+    select.replaceChildren(new Option("Use the connected window", ""));
+    availableWindows.forEach(({ id, name }) => select.append(new Option(name || "Untitled window", id)));
+    if (availableWindows.some((item) => item.id === previous)) select.value = previous;
+  }
+
+  let queueSignature = "";
+  function updateQueue() {
+    const next = nextQueuedStep();
+    const working = task === "running" || manual || pausing || Boolean(connection);
+    const needsWindow = queueNeedsWindow();
+    const state = queueStep?.state;
+    el("queue-add").disabled = goalQueue.length >= queueLimit || !el("queue-goal").value.trim();
+    el("queue-refresh").disabled = Boolean(connection);
+    el("queue-review").hidden = !next || Boolean(queueStep);
+    el("queue-review").disabled = working || switching || task !== "idle";
+    el("queue-choose").hidden = !needsWindow;
+    el("queue-choose").disabled = working;
+    el("queue-use-current").hidden = !needsWindow || !activeWindow || queueStep?.handoffFrom === activeWindow.id;
+    el("queue-use-current").disabled = working || switching;
+    el("queue-confirm").hidden = state !== "Needs review";
+    el("queue-confirm").disabled = working || switching || needsWindow;
+    el("queue-skip").hidden = !queueStep || task === "running";
+    el("queue-skip").disabled = working || switching;
+    el("queue-clear").hidden = !goalQueue.some((item) => finishedQueueStates.has(item.state));
+
+    let status = "Add instructions in the order they should run.";
+    if (queueStep && needsWindow) status = queueStep.windowTitle
+      ? "Connect and approve " + queueStep.windowTitle + " before continuing."
+      : queueStep.handoffFrom ? "Approve a different window for this handoff." : "Connect and approve a window for this step.";
+    else if (state === "Running") status = "Approve each action as Kai works through this step.";
+    else if (state === "Needs review") status = "Check the result before resuming, confirming completion, or skipping.";
+    else if (state === "Paused") status = "Review the instruction and window before resuming.";
+    else if (state === "Ready") status = "Review the instruction above, then select Run step.";
+    else if (next) status = "Review the next step when you’re ready.";
+    else if (goalQueue.length) status = "The queue has no steps left to run.";
+    if (goalQueue.length >= queueLimit) status += " Remove a step or clear finished steps to add more.";
+    if (el("queue-status").textContent !== status) el("queue-status").textContent = status;
+
+    const signature = JSON.stringify([goalQueue, needsWindow]);
+    if (signature === queueSignature) return;
+    queueSignature = signature;
+    const list = el("queue-list");
+    list.replaceChildren();
+    list.hidden = !goalQueue.length;
+    goalQueue.forEach((item) => {
+      const row = document.createElement("li");
+      const body = document.createElement("div");
+      const label = document.createElement("strong");
+      label.textContent = item.goal;
+      const meta = document.createElement("small");
+      const itemState = item === queueStep && needsWindow ? "Waiting for window" : item.state;
+      row.dataset.state = itemState;
+      meta.textContent = (item.windowTitle || (item.handoffFrom ? "Different window" : "Connected window")) + " · " + itemState;
+      body.append(label, meta);
+      row.append(body);
+      if (item.state === "Queued") {
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.textContent = "Remove";
+        remove.setAttribute("aria-label", "Remove queued step " + (goalQueue.indexOf(item) + 1));
+        remove.addEventListener("click", () => {
+          goalQueue.splice(goalQueue.indexOf(item), 1);
+          update();
+          el("queue-goal").focus();
+        });
+        row.append(remove);
+      }
+      list.append(row);
+    });
+  }
+
+  function addQueuedStep() {
+    const input = el("queue-goal");
+    const goal = input.value.trim();
+    if (!goal || goalQueue.length >= queueLimit) return;
+    const select = el("queue-window");
+    goalQueue.push({ goal, state: "Queued", windowId: select.value,
+      windowTitle: select.value ? select.selectedOptions[0].textContent : "", handoffFrom: "" });
+    input.value = "";
+    select.value = "";
+    update();
+    input.focus();
+  }
+
+  function reviewQueuedStep() {
+    const next = nextQueuedStep();
+    if (!next || queueStep || task !== "idle" || manual || pausing || switching || connection) return;
+    stopVoice();
+    previousGoal = el("goal").value;
+    queueStep = next;
+    queueStep.state = "Ready";
+    el("goal").value = queueStep.goal;
+    step(queueNeedsWindow() ? "Waiting for an approved window" : "Ready to run this queued step");
+    update();
+    (queueNeedsWindow() ? el("queue-choose") : el("goal")).focus();
+  }
+
+  async function chooseQueueWindow() {
+    if (!queueNeedsWindow() || connection || manual || pausing || task === "running") return;
+    const item = queueStep;
+    if (activeWindow && !switching) await showSwitch();
+    else await windows();
+    if (queueStep !== item || panel.hidden || !queueNeedsWindow() || (activeWindow && !switching)) return;
+    const select = el("windows");
+    if (availableWindows.some(({ id }) => id === item.windowId && id !== activeWindow?.id)) select.value = item.windowId;
+    update();
+    select.focus();
+  }
+
+  function setQueuedWindow() {
+    if (!queueNeedsWindow() || !activeWindow || queueStep.handoffFrom === activeWindow.id || connection || switching || pausing || manual || task === "running") return;
+    queueStep.windowId = activeWindow.id;
+    queueStep.windowTitle = activeWindow.title;
+    update();
+    el("goal").focus();
+  }
+
+  function finishQueuedStep(state, record = false) {
+    if (!queueStep) return;
+    if (record) timelineEvent("Queued step · " + (queueStep.windowTitle || "Window unassigned"), state);
+    queueStep.state = state;
+    queueStep = undefined;
+    task = "idle";
+    el("goal").value = previousGoal;
+    previousGoal = "";
+    update();
   }
 
   async function pause(text, fromBridge = false) {
@@ -372,8 +525,10 @@
     manual = false;
     observation = undefined;
     if (wasGoal) task = "paused";
+    if (wasGoal && queueStep) queueStep.state = "Paused";
     pausing = !fromBridge;
     finishTimeline("Paused");
+    if (wasGoal && queueStep) timelineEvent("Queued step in " + activeWindow.title, "Paused");
     step("Paused");
     message(text || (wasGoal ? "Goal paused. You can edit your instruction before resuming." : "Manual action paused."));
     activity(wasGoal ? "Goal paused" : "Manual action paused");
@@ -422,18 +577,24 @@
     try {
       const result = check(await call(operation === "switch" ? "liveSwitch" : "liveStart", { id }));
       if (token !== connectedGeneration) return;
-      if (operation === "start") resetTimeline();
+      if (operation === "start" && !queueStep) resetTimeline();
       activeWindow = { id, title: result?.title || title };
       switching = false;
       handoffPending = false;
+      if (queueStep?.handoffFrom && !queueNeedsWindow()) {
+        queueStep.windowId = id;
+        queueStep.windowTitle = activeWindow.title;
+      }
       const shortcut = result?.pauseShortcut;
       el("pause-shortcut").hidden = !shortcut;
       el("pause-shortcut").querySelector("kbd").textContent = shortcut || "";
       clearPreview();
       renderObservation(result?.observation);
       step(task === "paused" ? "Paused" : "Ready for an instruction");
-      message("Connected. Each desktop action requires your approval.");
+      message(queueStep ? "Window approved. Review the queued instruction before continuing."
+        : "Connected. Each desktop action requires your approval.");
       activity((operation === "switch" ? "Switched to " : "Connected to ") + activeWindow.title, "success");
+      if (queueStep) timelineEvent("Window approved · " + activeWindow.title, "Approved");
     } catch (error) {
       if (token === connectedGeneration) message("Could not connect. " + errorText(error), "error");
     } finally {
@@ -451,11 +612,15 @@
     ++manualGeneration;
     ++pickerGeneration;
     finishTimeline("Stopped");
+    if (queueStep && task === "running") {
+      queueStep.state = "Needs review";
+      timelineEvent("Queued step in " + activeWindow.title, "Needs review");
+    }
     if (timelineStarted) timelineEnded = Date.now();
     tickTimeline();
     activeWindow = undefined;
     observing = undefined;
-    task = "idle";
+    task = queueStep && queueStep.state !== "Ready" ? "paused" : "idle";
     manual = switching = pausing = handoffPending = false;
     stopVoice();
     el("pause-shortcut").hidden = true;
@@ -492,14 +657,14 @@
   }
 
   async function act(action) {
-    if (!activeWindow || connection || switching || pausing || task === "running" || manual || !observation) return;
+    if (!activeWindow || connection || switching || pausing || task === "running" || manual || !observation || queueNeedsWindow()) return;
     if (action.op === "type" && !action.text) return;
     manual = true;
     const token = ++manualGeneration;
     update();
     step("Waiting for action approval", action);
     try {
-      const result = check(await call("liveAct", { action }));
+      const result = check(await call("liveAct", { action, ...(queueStep ? { requireApproval: true } : {}) }));
       if (token !== manualGeneration) return;
       if (result?.observation) renderObservation(result.observation);
       const status = result?.outcome?.status;
@@ -528,13 +693,21 @@
 
   async function run() {
     const goal = el("goal").value.trim();
-    if (!goal || !activeWindow || connection || switching || pausing || manual || handoffPending || task === "running") return;
+    if (!goal || !activeWindow || connection || switching || pausing || manual || handoffPending || queueNeedsWindow() || task === "running") return;
     if (typeof window.kaiLiveRun !== "function") {
       message("Goal runner unavailable. Check your AI connection.", "error");
       return;
     }
     const token = ++runGeneration;
     task = "running";
+    if (queueStep) {
+      queueStep.goal = goal;
+      queueStep.windowId = activeWindow.id;
+      queueStep.windowTitle = activeWindow.title;
+      queueStep.handoffFrom = "";
+      queueStep.state = "Running";
+      timelineEvent("Queued step · " + activeWindow.title, "Started");
+    }
     update();
     activity("Goal started");
     step("Reading the selected window…");
@@ -554,7 +727,7 @@
           }
           step(progress, action, view);
         }
-      }, () => { needsReview = true; });
+      }, () => { needsReview = true; }, { requireApproval: Boolean(queueStep) });
       if (token !== runGeneration) return;
       const final = String(result || "Goal finished.");
       const handoff = window.kaiLiveTakeHandoff?.();
@@ -562,21 +735,39 @@
       step(final);
       if (handoff) {
         task = "paused";
-        handoffPending = true;
         el("goal").value = String(handoff).slice(0, 800);
+        if (queueStep) {
+          queueStep.goal = el("goal").value;
+          queueStep.handoffFrom = activeWindow.id;
+          queueStep.windowId = queueStep.windowTitle = "";
+          queueStep.state = "Paused";
+          timelineEvent("Handoff requested · " + activeWindow.title, "Waiting for window");
+        } else handoffPending = true;
         message("Switch windows, then review or edit the instruction and resume.");
         activity("Waiting for a window switch");
       } else if (needsReview) {
         task = "paused";
+        if (queueStep) {
+          queueStep.state = "Needs review";
+          timelineEvent("Queued step · " + activeWindow.title, "Needs review");
+        }
         message("Review the window and instruction before resuming.");
         activity(final);
       } else {
-        message("Goal run finished.", "success");
+        if (queueStep) {
+          finishQueuedStep("Finished", true);
+          message(nextQueuedStep() ? "Step finished. Review the next step when ready." : "Queued step finished.", "success");
+        } else message("Goal run finished.", "success");
         activity(final, "success");
       }
     } catch (error) {
       if (token === runGeneration) {
         finishTimeline("Needs review");
+        if (queueStep) {
+          task = "paused";
+          queueStep.state = "Needs review";
+          timelineEvent("Queued step · " + activeWindow.title, "Needs review");
+        }
         step("Review the window");
         message(errorText(error), "error");
         activity(errorText(error), "error");
@@ -676,11 +867,16 @@
       resumeBtn.type = "button";
       resumeBtn.textContent = "Resume";
       resumeBtn.addEventListener("click", () => {
+        if (queueStep || handoffPending || connection || switching || pausing || manual || task === "running") return;
+        if (!activeWindow || (item.windowId && item.windowId !== activeWindow.id)) {
+          message("Connect to " + (item.windowTitle || "the original window") + " before resuming this goal.");
+          return;
+        }
         window.kaiLiveAgenda?.dropById?.(item.id);
         el("goal").value = item.goal;
         renderAgenda();
         update();
-        if (activeWindow && task !== "running") void run();
+        void run();
       });
       const dropBtn = document.createElement("button");
       dropBtn.type = "button";
@@ -736,7 +932,7 @@
       update();
       return;
     }
-    if (!activeWindow || connection || switching || !window.kaiVoiceSteer) return;
+    if (queueStep || !activeWindow || connection || switching || !window.kaiVoiceSteer) return;
     const token = ++voiceGeneration;
     voiceActive = true;
     el("voice-status").textContent = "Starting microphone…";
@@ -779,7 +975,7 @@
       '<button id="kl-' + id + '" class="' + css + '" type="button">' + icon(symbol) + "<span>" + label + "</span></button>";
     panel.innerHTML = '<div class="kl-shell">' +
       '<header class="kl-header"><div class="kl-heading"><span class="kl-brand">' + icon("monitor") + '</span>' +
-      '<div><h1 id="kl-heading" tabindex="-1">Kai Live</h1><p>Observe and guide one window</p></div></div>' +
+      '<div><h1 id="kl-heading" tabindex="-1">Kai Live</h1><p>Guide approved windows one at a time</p></div></div>' +
       '<div class="kl-header-actions">' +
       '<span id="kl-state" class="kl-state" role="status"><span>Disconnected</span></span>' +
       '<button id="kl-close" class="kl-icon" type="button" aria-label="Close Kai Live">' + icon("close") + '</button></div></header>' +
@@ -818,6 +1014,21 @@
       '<div class="kl-card-body"><textarea id="kl-goal" rows="3" maxlength="800" placeholder="What should Kai do in this window?"></textarea>' +
       '<div class="kl-goal-actions"><span id="kl-voice-status" class="kl-muted" role="status"></span>' +
       button("run", "arrow", "Run goal", "kl-primary") + '</div></div></section>' +
+      '<section class="kl-card kl-queue" aria-labelledby="kl-queue-heading"><div class="kl-card-head">' +
+      '<h2 id="kl-queue-heading">Goal queue</h2><button id="kl-queue-clear" type="button" hidden>Clear finished</button></div>' +
+      '<div class="kl-card-body"><label for="kl-queue-goal">Step instruction</label>' +
+      '<textarea id="kl-queue-goal" rows="2" maxlength="800"></textarea>' +
+      '<label for="kl-queue-window">Target window (optional)</label><div class="kl-queue-target">' +
+      '<select id="kl-queue-window"><option value="">Use the connected window</option></select>' +
+      '<button id="kl-queue-refresh" class="kl-icon" type="button" aria-label="Refresh target windows">' + icon("refresh") + '</button>' +
+      '<button id="kl-queue-add" type="button">Add step</button></div>' +
+      '<ol id="kl-queue-list" aria-label="Queued steps" hidden></ol>' +
+      '<p id="kl-queue-status" class="kl-muted" role="status"></p>' +
+      '<div class="kl-queue-actions">' + button("queue-review", "play", "Review next step", "kl-primary") +
+      button("queue-choose", "window", "Choose window for step") +
+      '<button id="kl-queue-use-current" type="button">Use connected window</button>' +
+      '<button id="kl-queue-confirm" type="button">Mark step complete</button>' +
+      '<button id="kl-queue-skip" type="button">Skip step</button></div></div></section>' +
       '<section class="kl-card kl-step"><div class="kl-card-head"><h2>' + icon("target") + ' Current step</h2></div>' +
       '<div class="kl-card-body"><p id="kl-progress" role="status">Waiting for a window</p>' +
       '<p id="kl-target-label" class="kl-target-label" hidden></p></div></section>' +
@@ -859,9 +1070,27 @@
     el("start").addEventListener("click", connect);
     el("pause").addEventListener("click", () => void pause().catch(() => {}));
     el("resume").addEventListener("click", run);
-    el("goal").addEventListener("input", update);
+    el("goal").addEventListener("input", () => {
+      if (queueStep) queueStep.goal = el("goal").value;
+      update();
+    });
     el("voice").addEventListener("click", toggleVoice);
     el("run").addEventListener("click", run);
+    el("queue-goal").addEventListener("input", update);
+    el("queue-refresh").addEventListener("click", () => void windows());
+    el("queue-add").addEventListener("click", addQueuedStep);
+    el("queue-review").addEventListener("click", reviewQueuedStep);
+    el("queue-choose").addEventListener("click", () => void chooseQueueWindow());
+    el("queue-use-current").addEventListener("click", setQueuedWindow);
+    el("queue-confirm").addEventListener("click", () => finishQueuedStep("Confirmed by you", true));
+    el("queue-skip").addEventListener("click", () => finishQueuedStep("Skipped", true));
+    el("queue-clear").addEventListener("click", () => {
+      for (let index = goalQueue.length - 1; index >= 0; index--) {
+        if (finishedQueueStates.has(goalQueue[index].state)) goalQueue.splice(index, 1);
+      }
+      update();
+      el("queue-goal").focus();
+    });
     el("preview").addEventListener("click", (event) => {
       const rect = event.currentTarget.getBoundingClientRect();
       if (!rect.width || !rect.height) return;

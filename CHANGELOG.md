@@ -2,6 +2,14 @@
 
 All notable changes to **Kai for Windows** are documented in this file.
 
+## [2.5.0]
+
+- Opt in to a daily briefing shown once per local day while the workspace is open, with open tasks and reminders and a link to the full briefing.
+- Create editable drafts and export documents, spreadsheets and presentations as DOCX, XLSX and PPTX.
+- Search local files and the Knowledge library in Research, and review material for a cloud handoff.
+- Record routines and queue Kai Live goals, with action and window approvals remaining in place.
+- Update package guidance for upgrades through Kai 2.2.0.
+
 ## [2.2.0]
 
 - Choose Ember, Midnight, Aurora or Frost in Appearance. The animated orb responds to voice input and playback, with reduced-motion support.

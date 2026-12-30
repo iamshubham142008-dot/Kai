@@ -193,6 +193,25 @@ test("reports verification when a Smart Confirm retry applies the requested valu
   assert.deepEqual(result.outcome, { status: "verified", evidence: "control_state", attempts: 2 });
 });
 
+test("a queued action requires explicit approval with Smart Confirm enabled", async (t) => {
+  const { session, state, calls } = fixture({
+    approve(message) {
+      return message === "Allow this live action?" ? false : undefined;
+    },
+  });
+  t.after(() => session.stop());
+  state.controls = [edit];
+  session.setOptions({ controlMode: "smart" });
+  await session.start({ id: sourceId });
+  await session.observe();
+
+  const action = { op: "setValue", id: edit.id, text: "Report" };
+  await assert.rejects(session.act({ action, requireApproval: true }), /Cancelled/);
+  assert.equal(calls.filter(([kind]) => kind === "confirm").length, 2);
+  assert.equal(calls.some(([kind, command]) => kind === "command" && command.op === "setValue"), false);
+  assert.equal(session.getOptions().controlMode, "smart");
+});
+
 test("requires unchanged UI and low-risk Smart Confirm consent for an automatic retry", async (t) => {
   for (const scenario of ["always", "consequential", "message field", "changed view", "mismatch", "unavailable", "toggle"]) {
     await t.test(scenario, async (t) => {

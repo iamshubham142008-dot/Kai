@@ -48,6 +48,7 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'kai-studio-ui-'))
         description: 'Run dry-run preview',
         steps: [{ type: 'organize_downloads_preview', value: 'downloads', label: 'Preview Downloads cleanup' }],
       }]
+      const savedRoutines = []
       window.kai = {
         listen: (fn) => { window._kaiListen = fn; return () => {} },
         call: async (op, args = {}) => {
@@ -61,7 +62,7 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'kai-studio-ui-'))
               shortcuts: { spotlight: { accel: 'Alt+Space', registered: true } },
               sensors: { mic: false, camera: false, screen: false, offline: Boolean(cfg.offlineMode) },
               defaultRoutines: routines,
-              routines: [],
+              routines: savedRoutines,
             }
           }
           if (op === 'config') { Object.assign(cfg, args); return { ...cfg } }
@@ -73,7 +74,11 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'kai-studio-ui-'))
           if (op === 'chatLoad') return null
           if (op === 'filesListRoots') return { roots: ['C:/Docs'], count: 1, contentIndexed: 1, indexedAt: Date.now() }
           if (op === 'filesListUndo') return []
-          if (op === 'filesSearch') return { needsIndex: false, meta: { count: 1, contentIndexed: 1 }, results: [{ name: 'notes.pdf', path: 'C:/Docs/notes.pdf', folder: 'Docs', size: 2048, mtime: Date.now(), ext: '.pdf', matchReason: 'Semantic', snippet: 'Thermodynamics entropy summary.' }] }
+          if (op === 'filesSearch') {
+            if (args.query === 'failed search') throw Error('File search was blocked')
+            window._lastFileSearch = args.query
+            return { needsIndex: false, meta: { count: 1, contentIndexed: 1 }, results: [{ name: 'notes.pdf', path: 'C:/Docs/notes.pdf', folder: 'Docs', size: 2048, mtime: Date.now(), ext: '.pdf', matchReason: 'Semantic', snippet: 'Thermodynamics entropy summary.' }] }
+          }
           if (op === 'filesPreview') return { name: 'notes.pdf', path: 'C:/Docs/notes.pdf', ext: '.pdf', size: 2048, status: 'ok', preview: '[Page 1]\nEntropy always increases.' }
           if (op === 'filesDuplicates') return { totalGroups: 1, recoverableBytes: 4096, groups: [{ hash: 'abc', size: 4096, files: [{ name: 'a.pdf', path: 'C:/Docs/a.pdf', folder: 'Docs' }, { name: 'a-copy.pdf', path: 'C:/Docs/a-copy.pdf', folder: 'Docs' }] }] }
           if (op === 'filesPreviewOrganize') return { root: 'C:/Downloads', total: 2, counts: { Documents: 2 }, moves: [{ name: 'a.pdf', src: 'C:/Downloads/a.pdf', dst: 'C:/Downloads/Documents/a.pdf', category: 'Documents', size: 1024 }, { name: 'b.pdf', src: 'C:/Downloads/b.pdf', dst: 'C:/Downloads/Documents/b.pdf', category: 'Documents', size: 2048 }] }
@@ -106,6 +111,11 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'kai-studio-ui-'))
           }
           if (op === 'captureSources') return [{ id: 'screen:1', name: 'Display 1', kind: 'screen', thumbnail: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' }]
           if (op === 'briefingData') return { generatedAt: Date.now(), name: 'Alex', offline: false, tasks: [], reminders: [], overdue: [], todayDue: [], projects: [], suggestions: ['1 suggestion'], knowledgeCount: 1, fileIndex: { count: 1 } }
+          if (op === 'routinesSave') {
+            savedRoutines.push({ ...args, id: 'routine-workflow-test' })
+            window._savedRoutine = args
+            return [...savedRoutines]
+          }
           if (op === 'accessLog') return [{ id: 1, category: 'cloud', target: 'OpenAI', detail: 'Redacted 1 item', local: false, redacted: 1, at: Date.now() }]
           if (op === 'math') return args.text === '24 * 7' ? '168' : null
           if (op === 'detectSensitive') return { count: args.text.includes('sk-') ? 1 : 0 }
@@ -171,6 +181,51 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'kai-studio-ui-'))
     // Verify real end-to-end execution of organize_downloads_preview routine
     await page.getByRole('button', { name: 'Run', exact: true }).first().click()
     await page.getByText('Apply 2 moves').waitFor()
+
+    // Record explicit actions across pages, review the draft, and play back the saved routine.
+    await page.getByRole('button', { name: 'Routines', exact: true }).click()
+    await page.getByRole('button', { name: 'Start recording', exact: true }).click()
+    await page.getByRole('button', { name: 'Files', exact: true }).click()
+    const fileSearch = page.getByPlaceholder(/^Try:/)
+    const runSearch = page.getByRole('button', { name: 'Search', exact: true })
+    await fileSearch.fill('failed search')
+    await runSearch.click()
+    await page.getByText('File search was blocked').waitFor()
+    await page.getByRole('button', { name: 'Stop recording (0)', exact: true }).waitFor()
+    await fileSearch.fill('thermodynamics')
+    await runSearch.click()
+    await page.getByRole('button', { name: 'Stop recording (1)', exact: true }).waitFor()
+    await page.getByRole('button', { name: 'Briefing', exact: true }).click()
+    await page.getByRole('button', { name: 'AI summary', exact: true }).click()
+    await page.getByRole('button', { name: 'Stop recording (2)', exact: true }).click()
+    await page.getByRole('heading', { name: 'Review recorded workflow' }).waitFor()
+    await page.getByLabel('Name', { exact: true }).fill('Recorded study workflow')
+    await page.getByLabel('Trigger phrase').fill('study workflow')
+    await page.getByRole('button', { name: 'Move step 2 up' }).click()
+    await page.getByLabel('Step 2 value').fill('entropy')
+    await page.getByRole('button', { name: 'Save routine' }).click()
+    const recordedCard = page.locator('.studio-card').filter({ has: page.getByRole('heading', { name: 'Recorded study workflow' }) })
+    await recordedCard.waitFor()
+    assert.deepEqual((await page.evaluate(() => window._savedRoutine)).steps, [
+      { type: 'run_briefing', value: '', label: '' },
+      { type: 'search_files', value: 'entropy', label: '' },
+    ])
+    await page.getByRole('button', { name: 'Start recording', exact: true }).click()
+    await recordedCard.getByRole('button', { name: 'Run', exact: true }).click()
+    await page.waitForFunction(() => window._lastFileSearch === 'entropy')
+    await page.getByRole('button', { name: 'Stop recording (0)', exact: true }).click()
+    await page.getByText('No supported actions were captured.').waitFor()
+    await page.getByRole('button', { name: 'Start recording', exact: true }).click()
+    await page.evaluate(() => {
+      const emit = (detail) => window.dispatchEvent(new CustomEvent('kai-recordable-step', { detail }))
+      emit({ type: 'set_timer', value: '1', startedAt: 0 })
+      emit({ type: 'run_shell', value: 'unsupported' })
+      for (let value = 2; value <= 14; value++) emit({ type: 'set_timer', value: String(value) })
+    })
+    await page.getByText('Recording stopped after 12 steps.').waitFor()
+    assert.equal(await page.getByLabel('Step 1 value', { exact: true }).inputValue(), '2')
+    assert.equal(await page.getByLabel('Step 12 value', { exact: true }).inputValue(), '13')
+    await page.getByRole('button', { name: 'Discard recording', exact: true }).click()
 
     await page.getByRole('button', { name: 'Sync', exact: true }).click()
     await page.getByText('Phone & Cross-Device Sync').waitFor()

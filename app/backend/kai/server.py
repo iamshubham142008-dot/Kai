@@ -89,6 +89,10 @@ async def main():
             )
         if op == "config":
             db.put("config", p)
+        elif op == "exportOffice":
+            from kai.office import export_document
+            await asyncio.to_thread(export_document, p["kind"], p["title"], p["content"], p["path"])
+            return True
         elif op == "event":
             db.event(str(p["text"])[:160])
         elif op == "events":
@@ -327,6 +331,9 @@ async def main():
                 generatedAt=now_ms,
                 name=cfg.get("name", ""),
                 offline=bool(p.get("offline") or cfg.get("offlineMode")),
+                taskCount=len(tasks),
+                overdueCount=len(overdue),
+                todayDueCount=len(today_due),
                 tasks=tasks[:12],
                 reminders=reminders[:12],
                 overdue=overdue[:12],

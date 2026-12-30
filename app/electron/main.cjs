@@ -623,6 +623,7 @@ const connections = require("./connections.cjs").createConnections({
   post,
   confirm,
   canShareContextNotes: () => config.cloudMemory === true,
+  canShareResearchKnowledge: () => config.cloudKnowledge === true,
   isOffline: () => isOffline(config),
   canRedact: () => config.redactSensitive !== false,
   canRedactContacts: () => config.redactContacts === true,
@@ -806,7 +807,7 @@ async function route(op, a = {}, id, senderRole = "workspace") {
       shortcuts: shortcutStatus,
       sensors: sensorState(),
       defaultRoutines: DEFAULT_ROUTINES,
-      version: app.getVersion?.() || "2.2.0",
+      version: app.getVersion?.() || "2.5.0",
     };
   }
   if (op === "discoverApps") {
@@ -961,7 +962,7 @@ async function route(op, a = {}, id, senderRole = "workspace") {
     return { ok: true, imported: rows.length };
   }
   if (op === "updateCheck") {
-    const curVer = app.getVersion?.() || "2.2.0";
+    const curVer = app.getVersion?.() || "2.5.0";
     const pubPath = path.join(__dirname, "release-public.pem");
     const info = await checkForUpdates({ currentVersion: curVer, isOffline: () => isOffline(config) });
     return { ...info, hasPinnedKey: fs.existsSync(pubPath) };
@@ -1121,6 +1122,24 @@ async function route(op, a = {}, id, senderRole = "workspace") {
   }
   if (op === "classifyText") {
     return classifySelection(String(a?.text || ""));
+  }
+  if (op === "exportOffice") {
+    if (senderRole !== "workspace") throw Error("Open Office in the workspace.");
+    const { kind, content } = a || {};
+    const formats = { docx: "Word document", xlsx: "Excel workbook", pptx: "PowerPoint presentation" };
+    if (typeof kind !== "string" || !Object.hasOwn(formats, kind)) throw Error("Unsupported Office format.");
+    if (typeof content !== "string" || !content.trim() || content.length > 500000) throw Error("Enter up to 500,000 characters.");
+    const title = String(a.title || "").trim().slice(0, 120) || "Kai";
+    const filename = title.replace(/[<>:"/\\|?*\x00-\x1f]/g, "-").replace(/[. ]+$/, "") || "Kai";
+    const { canceled, filePath } = await dialog.showSaveDialog(window, {
+      title: "Export " + formats[kind], defaultPath: filename + "." + kind,
+      filters: [{ name: formats[kind], extensions: [kind] }]
+    });
+    if (canceled || !filePath) return { canceled: true };
+    if (path.extname(filePath).toLowerCase() !== "." + kind) throw Error("Choose a ." + kind + " filename.");
+    await rpc("exportOffice", { kind, title, content, path: filePath });
+    logAccess({ category: "file", target: path.basename(filePath), detail: "Exported " + formats[kind], local: true });
+    return { ok: true, canceled: false, filePath };
   }
   if (op === "saveMarkdown") {
     const content = String(a?.content || "");

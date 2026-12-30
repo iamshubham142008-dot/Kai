@@ -1,3 +1,13 @@
+import { OfficePanel } from "./office-25.js";
+import { ResearchPanel } from "./research-25.js";
+import { DailyBriefing, DailySettings } from "./daily-25.js";
+import { RecordingIndicator } from "./kai-studio.js";
+
+function recordKaiStep(type, value, startedAt) {
+  window.dispatchEvent(new CustomEvent("kai-recordable-step", {
+    detail: { type, value: String(value), label: "", startedAt }
+  }));
+}
 import { installLivePlanner } from "./live-planner.js";
 import {
   siteMatchesTab,
@@ -46792,6 +46802,11 @@ function d4() {
   const [customRoutines, setCustomRoutines] = ht.useState([]);
   const [defaultRoutines, setDefaultRoutines] = ht.useState([]);
   const [showOnboarding, setShowOnboarding] = ht.useState(false);
+  const [officeSeed, setOfficeSeed] = ht.useState(null);
+  function openOffice(seed) {
+    setOfficeSeed({ kind: "docx", ...seed });
+    Ii("Office");
+  }
   const [knowledgeSeed, setKnowledgeSeed] = ht.useState("");
   const [autoRoutineTrigger, setAutoRoutineTrigger] = ht.useState("");
   const [filesRoutineAction, setFilesRoutineAction] = ht.useState(null);
@@ -48343,7 +48358,8 @@ ${joined}`, Boolean(remote && includesNotes)
   async function kr(I) {
     return window.confirm("Delete this memory?") ? (await vt("delete", { id: I }), await ca(), "Memory deleted.") : "Cancelled.";
   }
-  async function da(I) {
+  async function da(I, routine = false) {
+    const startedAt = Date.now();
     const [_e, De, rt, pn] = lm(I);
     switch (_e) {
       case "unsupportedClose":
@@ -48478,7 +48494,13 @@ ${res.meanings.map((m2) => "• " + m2).join("\n")}`;
           kind: _e === "note" ? "Note" : _e === "task" ? "Task" : "Fact"
         }), "Saved in Memory.";
       case "due":
-        return await ha({ kind: De, text: rt, due: pn }), De + " set for " + wc(pn) + ".";
+        await ha({ kind: De, text: rt, due: pn });
+        if (!routine && De === "Timer") {
+          const minutes = Math.round((pn - startedAt) / 60000);
+          if (minutes >= 1 && minutes <= 240 && Math.abs(pn - startedAt - minutes * 60000) < 1000)
+            recordKaiStep("set_timer", minutes, startedAt);
+        }
+        return De + " set for " + wc(pn) + ".";
       case "memory":
         if (m) await D();
         d("Memory");
@@ -48521,14 +48543,19 @@ ${res.meanings.map((m2) => "• " + m2).join("\n")}`;
       case "power": {
         await ensurePermission(_e === "open" || _e === "folder" || _e === "end" ? "automation" : "power");
         const Qt = await vt(_e, { name: De });
+        if (!routine && (_e === "open" || _e === "folder")) recordKaiStep(_e === "open" ? "open_app" : "open_folder", De, startedAt);
         return await Mi(Qt + " " + De), Qt;
       }
       case "url":
       case "search":
         await ensurePermission("internet");
-        return vt("url", {
-          url: _e === "url" ? De : "https://www.google.com/search?q=" + encodeURIComponent(De)
-        });
+        {
+          const result = await vt("url", {
+            url: _e === "url" ? De : "https://www.google.com/search?q=" + encodeURIComponent(De)
+          });
+          if (!routine && _e === "url" && !/[?#@]/.test(De)) recordKaiStep("open_url", De, startedAt);
+          return result;
+        }
       case "next":
       case "play":
       case "previous":
@@ -48540,7 +48567,7 @@ ${res.meanings.map((m2) => "• " + m2).join("\n")}`;
         return Qi(_e, De);
     }
   }
-  async function ci(I = Y, { preserveDraft = false, conversation = null, cloudVoice = false } = {}) {
+  async function ci(I = Y, { preserveDraft = false, conversation = null, routine = false, cloudVoice = false } = {}) {
     if (!loaded) {
       tt("Kai is starting. Try again in a moment.");
       return;
@@ -48667,7 +48694,7 @@ ${res.meanings.map((m2) => "• " + m2).join("\n")}`;
         }
         return;
       }
-      const Dn = allowActions && await da(_e);
+      const Dn = allowActions && await da(_e, routine);
       if (Dn === "__CLEARED__") {
         tt("Chat cleared.");
         return;
@@ -49216,7 +49243,10 @@ Playing media: ${Boolean(page?.playing)}`;
                     })
                   },
                   /* @__PURE__ */ ht.createElement(Glyph, { kind: "copy" })
-                ), I.error && pe[_e - 1]?.role === "user" && /* @__PURE__ */ ht.createElement(
+                ), I.content && !I.error && I.id !== Q && ht.createElement("button", {
+                  type: "button", title: "Edit in Office", "aria-label": "Edit in Office",
+                  onClick: () => openOffice({ title: "Kai response", content: I.content })
+                }, ht.createElement(BloomIcon, { name: "doc", size: 15 })), I.error && pe[_e - 1]?.role === "user" && /* @__PURE__ */ ht.createElement(
                   "button",
                   {
                     type: "button",
@@ -49473,8 +49503,9 @@ Playing media: ${Boolean(page?.playing)}`;
                 Dt("browserEngine", ["Brave", "Edge (Bing)"], "Brave")
               ),
               at("Temperature", Dt("unit", ["°C", "°F"])),
-              /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "About Kai", /* @__PURE__ */ ht.createElement("small", null, "Desktop companion")), /* @__PURE__ */ ht.createElement("small", null, "Version " + (n.version || "2.2.0"))),
-              /* @__PURE__ */ ht.createElement(UpdaterSection, { ht, call: vt, notify: tt }),
+              /* @__PURE__ */ ht.createElement("div", { className: "row" }, /* @__PURE__ */ ht.createElement("span", null, "About Kai", /* @__PURE__ */ ht.createElement("small", null, "Desktop companion")), /* @__PURE__ */ ht.createElement("small", null, "Version " + (n.version || "2.5.0"))),
+              /* @__PURE__ */ ht.createElement(DailySettings, { ht, config: i, setConfig: ti }),
+              ht.createElement(UpdaterSection, { ht, call: vt, notify: tt }),
               L.jsxs("div", {
                 className: "actions",
                 children: [
@@ -51112,6 +51143,13 @@ Playing media: ${Boolean(page?.playing)}`;
                 },
                 children: [L.jsx(BloomIcon, { name: "sparkle" }), L.jsx("span", { children: "Create" })]
               }),
+              ...["Office", "Research"].map((view) => L.jsxs("button", {
+                type: "button", className: p === view ? "selected" : "",
+                "aria-current": p === view ? "page" : void 0,
+                "aria-label": view, "data-sidebar-tooltip": view,
+                onClick: () => Ii(view),
+                children: [L.jsx(BloomIcon, { name: view === "Office" ? "grid" : "globe" }), L.jsx("span", { children: view })]
+              }, view)),
               L.jsxs("button", {
                 type: "button",
                 className: p === "Knowledge" ? "selected" : "",
@@ -51273,6 +51311,7 @@ Playing media: ${Boolean(page?.playing)}`;
           L.jsxs("header", {
             className: m ? "bloom-compact-head" : "",
             children: [
+              !m && ht.createElement(RecordingIndicator, { ht, isOpen: p === "Routines", onOpen: () => Ii("Routines") }),
               L.jsx("div", {
                 className: "bloom-topbar-left",
                 children: m ? L.jsxs("div", {
@@ -51375,12 +51414,17 @@ Playing media: ${Boolean(page?.playing)}`;
             ]
           }),
           vitalsPopover,
+          !m && loaded && !showOnboarding && !_ && p === "Home" && ht.createElement(DailyBriefing, { ht, call: vt, config: i, onOpen: () => Ii("Briefing") }),
           L.jsx("div", {
             className: "homeSlot",
             hidden: !m && p !== "Home",
             children: En
           }),
-          m || p === "Home" ? null : p === "Memory" ? nn : p === "Files" ? /* @__PURE__ */ ht.createElement(FilesPanel, {
+          m || p === "Home" ? null : p === "Office" ? ht.createElement(OfficePanel, {
+            ht, call: vt, notify: tt, config: i, seed: officeSeed
+          }) : p === "Research" ? ht.createElement(ResearchPanel, {
+            ht, call: vt, notify: tt, config: i, services, onExport: openOffice
+          }) : p === "Memory" ? nn : p === "Files" ? /* @__PURE__ */ ht.createElement(FilesPanel, {
             ht,
             call: vt,
             notify: tt,
@@ -51424,7 +51468,7 @@ Playing media: ${Boolean(page?.playing)}`;
                   if (st.type === "open_app") await vt("open", { name: st.value });
                   else if (st.type === "open_folder") await vt("folder", { name: st.value });
                   else if (st.type === "open_url") await vt("url", { url: st.value });
-                  else if (st.type === "set_timer") await ci(`/timer ${st.value}m`);
+                  else if (st.type === "set_timer") await ci(`/timer ${st.value}m`, { routine: true });
                   else if (st.type === "create_note") await ha({ kind: "Note", text: st.value });
                   else if (st.type === "notify") await vt("notify", { text: st.value });
                   else if (st.type === "speak" && voiceOutputReady) ze.say(st.value, i);
@@ -51440,7 +51484,7 @@ Playing media: ${Boolean(page?.playing)}`;
                     const res = await dispatchRoutineViewAction("files", { type: "preview", folder: st.value });
                     stepDetail = res?.detail || "Preview ready";
                     if (!res?.ok) throw Error(stepDetail);
-                  } else if (st.type === "ask_kai") await ci(st.value);
+                  } else if (st.type === "ask_kai") await ci(st.value, { routine: true });
                   report(idx, "done", stepDetail);
                 } catch (err) {
                   report(idx, "error", err.message || "Blocked");

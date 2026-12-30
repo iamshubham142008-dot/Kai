@@ -1,8 +1,24 @@
-# Kai 2.2 for Windows
+# Kai 2.5 for Windows
 
 ## Workspace appearance
 
 Open **Settings → Appearance** to choose Ember, Midnight, Aurora or Frost. The palette is saved on this PC. Drag the orb to tilt it, scroll to zoom and double-click to reset. The orb responds to microphone and playback levels. Use the still animation setting or Windows reduced motion for a static view.
+
+## Daily briefing
+
+Turn on **Daily briefing** in Settings to see a briefing once per local day while the workspace is open. It uses your current open tasks and reminders. Dismiss it or choose **Open briefing** for the full view. The setting is off by default.
+
+## Office exports
+
+Open **Office** to create a document, spreadsheet or presentation. Edit the title and content, or ask Kai to generate a draft, then review it and save it as `.docx`, `.xlsx` or `.pptx`. For spreadsheets, enter comma-separated rows; quote cells containing commas. For presentations, separate slides with a line containing `---`, and put each slide title on its first line.
+
+## Research
+
+Use **Research** to search your local files and Knowledge library. Review the results and any material selected for a cloud handoff before sending it; cloud access remains subject to your existing settings and permissions.
+
+## Recording routines and queuing goals
+
+In **Routines**, record a routine and review its steps before using it. In **Kai Live**, add goals to the queue to work through them in order. Continue to review and approve requested actions and window access as Kai runs; use Pause or Take over whenever needed.
 
 ## Conversation and memory
 
@@ -88,8 +104,8 @@ A goal stops after eight actions or if Kai detects no change. A visible change c
 - **Internet-wide remote sync (outside home Wi-Fi)** uses encrypted `.kaisync` bundle transfer; live LAN Phone Sync runs over your local Wi-Fi with zero third-party cloud relay.
 - **Non-English OCR** requires the corresponding Windows OCR language pack installed in Windows Settings.
 
-## Upgrade from 1.0.0–2.1.0
+## Upgrade from 1.0.0–2.2.0
 1. Quit Kai from its tray menu (**Quit Kai**).
-2. Extract the locally built `Kai-2.2.0-Update.zip`.
+2. Extract the locally built `Kai-2.5.0-Update.zip`.
 3. Run `.\Install-Kai.ps1` in PowerShell.
 4. Launch Kai from your desktop shortcut. To undo, quit Kai and restore the `app-backup-<id>` folder in `%LOCALAPPDATA%\Programs\Kai\resources`.

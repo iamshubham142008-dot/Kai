@@ -571,7 +571,9 @@ function createLiveSession({
     if (!previous) throw Error("Observe the selected window before acting.");
     const { command, detail, control } = actionRequest(args, previous);
 
-    const riskCheck = requiresApproval(command, previous, options.controlMode);
+    const approvalMode = () => meta.requireApproval === true ? "always" : options.controlMode;
+    const controlMode = approvalMode();
+    const riskCheck = requiresApproval(command, previous, controlMode);
     const actionKey = Number.isSafeInteger(meta.seq) && meta.seq > 0
       ? { runId: `plan:${meta.runId || "live"}`, planRevision: meta.planRevision || 0, seq: meta.seq }
       : { runId: "manual", planRevision: 0, seq: ++session.manualSeq };
@@ -581,7 +583,7 @@ function createLiveSession({
       usesElementId: Boolean(control),
       boundWindow: session.binding,
       currentWindow: session.binding,
-      isConsequential: riskCheck.consequential && options.controlMode === "smart",
+      isConsequential: riskCheck.consequential && controlMode === "smart",
       consequentialAuthorized: false,
     });
     if (!gateCheck.allow && gateCheck.code !== "CONSENT_REQUIRED") {
@@ -589,7 +591,7 @@ function createLiveSession({
     }
 
     if (riskCheck.required) {
-      const heading = options.controlMode === "smart" && riskCheck.consequential
+      const heading = controlMode === "smart" && riskCheck.consequential
         ? `Confirm consequential action (${riskCheck.reason})?`
         : "Allow this live action?";
       await ask(session, heading, `Window: ${previous.title}\n\n${detail}`, action);
@@ -609,7 +611,7 @@ function createLiveSession({
       await request(session, { op: "focus", ownerPid: process.pid }, action);
       const before = await capture(session, action);
       if (targetChanged(previous, before, command, control, nativeImage)) throw staleTarget();
-      const currentRisk = requiresApproval(command, before, options.controlMode);
+      const currentRisk = requiresApproval(command, before, approvalMode());
       if (currentRisk.required && !riskCheck.required) throw staleTarget("Approval is now required for the action.");
       const canRetry = !currentRisk.required && command.op === "setValue" && control?.role === "edit" && control.name &&
         !isMessageFieldControl(control) && !/[\r\n\t]/u.test(command.text);
@@ -623,7 +625,7 @@ function createLiveSession({
       if (canRetry && performed && action.verification?.status === "unchanged" && action.verification.retryable === true &&
           !change && before.left === observation.left && before.top === observation.top &&
           !targetChanged(before, observation, command, control, nativeImage) &&
-          !requiresApproval(command, observation, options.controlMode).required) {
+          !requiresApproval(command, observation, approvalMode()).required) {
         const retried = await request(session, { ...command, retry: true }, action);
         if (retried.dispatched !== false) attempts++;
         observation = await settledObservation(session, action, stateful);

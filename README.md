@@ -1,15 +1,15 @@
 <p align="center">
-  <img src="media/kai-2.2-ember.png" alt="Kai 2.2 — Local-first Windows desktop AI companion" width="100%" />
+  <img src="media/kai-2.5-office.png" alt="Kai 2.5 — Local-first Windows desktop AI companion" width="100%" />
 </p>
 
-<h1 align="center">Kai 2.2</h1>
+<h1 align="center">Kai 2.5</h1>
 
 <p align="center">
   <strong>A private, local-first Windows AI platform for live window guidance, voice steering, Spotlight search, Knowledge 2.0, meetings, sync, and everyday automation.</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/iamshubham142008-dot/Kai/releases/tag/v2.2.0"><img src="https://img.shields.io/badge/release-v2.2.0-d65d25?style=for-the-badge" alt="Release v2.2.0" /></a>
+  <a href="https://github.com/iamshubham142008-dot/Kai/releases/tag/v2.5.0"><img src="https://img.shields.io/badge/release-v2.5.0-d65d25?style=for-the-badge" alt="Release v2.5.0" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-3b2d4a?style=for-the-badge&logo=windows" alt="Windows 10/11 x64" />
   <img src="https://img.shields.io/badge/runtime-Electron%2044%20%2B%20Python-5b456d?style=for-the-badge" alt="Electron 44 + Python" />
   <img src="https://img.shields.io/badge/privacy-offline--first-6d9e9b?style=for-the-badge" alt="Offline-First Privacy" />
@@ -17,8 +17,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/iamshubham142008-dot/Kai/releases/download/v2.2.0/Kai-2.2.0-Update.zip"><strong>Download 2.2.0 Update</strong></a> ·
-  <a href="https://github.com/iamshubham142008-dot/Kai/releases/tag/v2.2.0">Release Notes</a> ·
+  <a href="https://github.com/iamshubham142008-dot/Kai/releases/download/v2.5.0/Kai-2.5.0-Update.zip"><strong>Download 2.5.0 Update</strong></a> ·
+  <a href="https://github.com/iamshubham142008-dot/Kai/releases/tag/v2.5.0">Release Notes</a> ·
   <a href="https://github.com/iamshubham142008-dot/Kai/releases/download/v1.2.0/Kai-1.2.0-Windows-x64.zip">Full Installer (v1.2.0)</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
   <a href="docs/User-Guide.md">User Guide</a> ·
@@ -27,21 +27,21 @@
 
 ---
 
-## What's new in Kai 2.2
+## What's new in Kai 2.5
 
-- **Choose a workspace palette** in Settings → Appearance. Ember, Midnight, Aurora and Frost each have a matching animated orb.
-- **See voice activity** as curved bands and particles respond to microphone and playback levels. Drag to tilt, scroll to zoom or double-click to reset.
-- **Follow Kai Live** with a step timeline, elapsed times and verification results. Pause or stop from the floating notch while a click-through cursor highlights the target.
+- **Office** turns a chat reply or a blank draft into an editable Word document, Excel workbook or PowerPoint presentation. Choose where to save the file.
+- **Research** searches Knowledge and indexed files in parallel. Add web results when you choose, keep working in another panel, then open the sourced brief in Office. Review the exact excerpts before asking a cloud model for a second assessment.
+- **Routines** records supported Kai actions while you work. Review, edit and name the steps before saving them for reuse.
+- **Kai Live** queues up to 12 goals. Review the next goal, approve its target window and confirm actions as you go.
+- **Daily briefing** shows open tasks and reminders once per day on Home. Turn it on in Settings → General.
 
-| Midnight | Aurora | Frost |
+| Research | Recorded routine | Daily briefing |
 | --- | --- | --- |
-| [![Midnight](media/kai-2.2-midnight.png)](media/kai-2.2-midnight.png) | [![Aurora](media/kai-2.2-aurora.png)](media/kai-2.2-aurora.png) | [![Frost](media/kai-2.2-frost.png)](media/kai-2.2-frost.png) |
+| [![Research](media/kai-2.5-research.png)](media/kai-2.5-research.png) | [![Recorded routine](media/kai-2.5-routines.png)](media/kai-2.5-routines.png) | [![Daily briefing](media/kai-2.5-briefing.png)](media/kai-2.5-briefing.png) |
 
-## Why Kai 2.0 Preview 1 Is a Major Leap
+## More ways to use Kai
 
-Between **`v1.4.0`** and **`v2.0.0-preview.1`**, Kai shipped **6 major feature releases** (`1.5`, `1.6`, `1.7`, `1.8`, `1.9`, and `2.0 Preview 1`) — touching **73 source, test, and documentation files** with **~15,000+ lines added** while keeping your data local and encrypted by default.
-
-| Pillar | What You Get in Kai 2.0 Preview 1 |
+| Pillar | What Kai can do |
 | --- | --- |
 | **Kai Live + Voice Steering** | Connect any single Windows window, watch a live preview with action markers, steer hands-free with local Whisper (*"pause the task"*, *"resume"*, *"stop"*, or new instructions), **Pause/Resume (`Ctrl+Alt+P`)**, **Switch window** with editable handoff context, stale-target recovery, and instant `Escape` takeover. |
 | **Bloom 2.0 + Three Modes** | Quieter plum-obsidian surfaces and refined Light mode across **Workspace**, **Spotlight 2.0** (`Alt+Space`), and the draggable **Floating Orb** — plus **Ask my screen** (`Alt+Shift+Space`) with window crop and **Selected-text AI 2.0** (`Alt+Shift+S`). |
@@ -118,17 +118,17 @@ flowchart LR
 
 ## Quick Start & Install
 
-### Option A — Upgrade an existing Kai install (`1.0.0` – `2.1.0`)
+### Option A — Upgrade an existing Kai install (`1.0.0` – `2.2.0`)
 
-Quit Kai from its tray menu (**Quit Kai**), then run this in PowerShell to download `Kai-2.2.0-Update.zip`, verify its SHA-256 digest, install safely with an automatic backup, and clean up:
+Quit Kai from its tray menu (**Quit Kai**), then run this in PowerShell to download `Kai-2.5.0-Update.zip`, verify its SHA-256 digest, install safely with an automatic backup, and clean up:
 
 ```powershell
 $ErrorActionPreference = 'Stop'
 $dir = Join-Path $env:TEMP ("Kai-Update-" + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $dir | Out-Null
-$zip = Join-Path $dir 'Kai-2.2.0-Update.zip'
-Invoke-WebRequest 'https://github.com/iamshubham142008-dot/Kai/releases/download/v2.2.0/Kai-2.2.0-Update.zip' -OutFile $zip
-if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne 'EEED987C779C1791457A701065D48BE2D7AAB33959042350E508609B6501CB5C') { throw 'Download checksum mismatch' }
+$zip = Join-Path $dir 'Kai-2.5.0-Update.zip'
+Invoke-WebRequest 'https://github.com/iamshubham142008-dot/Kai/releases/download/v2.5.0/Kai-2.5.0-Update.zip' -OutFile $zip
+if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne 'D46ADED4A62E2B0ABD65DAFB2D57D2570F9E8FECA3E3DEE093E85750EFCF3CCF') { throw 'Download checksum mismatch' }
 Expand-Archive -LiteralPath $zip -DestinationPath $dir
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir 'Install-Kai.ps1')
 Remove-Item -LiteralPath $dir -Recurse -Force
@@ -151,11 +151,11 @@ Expand-Archive -LiteralPath $zip -DestinationPath $dir
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir 'Install.ps1')
 ```
 
-Then run **Option A** above to jump straight to **`2.2.0`**.
+Then run **Option A** above to jump straight to **`2.5.0`**.
 
 ---
 
-## Try Kai 2.2
+## Try Kai 2.5
 
 | Feature | How to Try It |
 | --- | --- |
@@ -185,10 +185,11 @@ ollama pull qwen2.5vl:3b
 
 ---
 
-## Release Timeline (`v1.1.0` → `v2.2.0`)
+## Release Timeline (`v1.1.0` → `v2.5.0`)
 
 | Version | Headline |
 | --- | --- |
+| **`2.5.0`** | Office exports, background research, recorded routines, queued goals and daily briefings |
 | **`2.2.0`** | Four palettes, an audio-reactive orb, live progress controls and a step timeline |
 | **`2.1.0`** | Ember, hands-free voice, action verification, local routing, and memory |
 | **`2.0.0-preview.1`** | **Kai Live Voice Steering, Pause/Resume (`Ctrl+Alt+P`), Window Switching, stale-target recovery, read-only guardrail & Bloom 2.0 UI** |
@@ -218,6 +219,6 @@ Full details in [CHANGELOG.md](CHANGELOG.md).
 
 ## Verification & Development
 
-Kai 2.2 passed 148 JavaScript tests and 42 Python tests. Electron checks covered palette selection, persistence after reload and the Kai Live timeline.
+Kai 2.5 checks cover Office file compatibility, research cancellation and sharing controls, voice follow-ups, recorded routines, daily briefings and the Kai Live queue.
 
 See [docs/Development.md](docs/Development.md) · [docs/User-Guide.md](docs/User-Guide.md) · [Third-Party-Notices.md](Third-Party-Notices.md) · [Renderer-Licenses.txt](Renderer-Licenses.txt).

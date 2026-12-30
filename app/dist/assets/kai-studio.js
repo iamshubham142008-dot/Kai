@@ -13,6 +13,88 @@ const STEP_LABELS = {
   speak: "Speak text",
   ask_kai: "Ask Kai prompt",
 };
+const ROUTINE_STEP_LIMIT = 12;
+const ROUTINE_FOLDERS = ["documents", "downloads", "desktop", "pictures", "music"];
+const RECORDABLE_STEP_TYPES = new Set([
+  "open_app", "open_folder", "open_url", "search_files", "run_briefing",
+  "organize_downloads_preview", "set_timer", "create_note",
+]);
+const RECORDABLE_STEP_EVENT = "kai-recordable-step";
+const IDLE_RECORDING = { phase: "idle" };
+let workflowRecording = IDLE_RECORDING;
+const workflowListeners = new Set();
+
+function getWorkflowRecording() {
+  return workflowRecording;
+}
+
+function subscribeWorkflowRecording(listener) {
+  workflowListeners.add(listener);
+  return () => workflowListeners.delete(listener);
+}
+
+function setWorkflowRecording(next) {
+  workflowRecording = next;
+  workflowListeners.forEach((listener) => listener());
+}
+
+function stopWorkflowRecording(steps = workflowRecording.steps) {
+  if (workflowRecording.phase !== "recording") return;
+  window.removeEventListener(RECORDABLE_STEP_EVENT, captureWorkflowStep);
+  setWorkflowRecording(steps.length ? {
+    phase: "review",
+    draft: { name: "", trigger: "", description: "", steps },
+    reachedLimit: steps.length === ROUTINE_STEP_LIMIT,
+  } : { phase: "empty" });
+}
+
+function captureWorkflowStep(event) {
+  appendWorkflowStep(event.detail || {});
+}
+
+function appendWorkflowStep({ type, value: rawValue, startedAt }) {
+  const recording = workflowRecording;
+  if (recording.phase !== "recording" || !RECORDABLE_STEP_TYPES.has(type) || typeof rawValue !== "string") return;
+  if (typeof startedAt === "number" && startedAt < recording.startedAt) return;
+  const value = rawValue.trim();
+  if ((!value && type !== "run_briefing") || value.length > 600) return;
+  if (type === "open_folder" && !ROUTINE_FOLDERS.includes(value)) return;
+  if (type === "organize_downloads_preview" && value !== "downloads") return;
+  if (type === "set_timer" && !(Number(value) >= 1 && Number(value) <= 240)) return;
+  if (type === "open_url") {
+    if (!URL.canParse(value)) return;
+    const url = new URL(value);
+    if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) return;
+  }
+  const steps = [...recording.steps, { type, value, label: "" }];
+  if (steps.length === ROUTINE_STEP_LIMIT) stopWorkflowRecording(steps);
+  else setWorkflowRecording({ ...recording, steps });
+}
+
+function startWorkflowRecording() {
+  window.addEventListener(RECORDABLE_STEP_EVENT, captureWorkflowStep);
+  setWorkflowRecording({ phase: "recording", startedAt: Date.now(), steps: [] });
+}
+
+function discardWorkflowRecording() {
+  window.removeEventListener(RECORDABLE_STEP_EVENT, captureWorkflowStep);
+  setWorkflowRecording(IDLE_RECORDING);
+}
+
+export function RecordingIndicator({ ht, onOpen, isOpen = false }) {
+  const recording = ht.useSyncExternalStore(subscribeWorkflowRecording, getWorkflowRecording);
+  if (isOpen || !["recording", "review", "empty"].includes(recording.phase)) return null;
+  const active = recording.phase === "recording";
+  return ht.createElement("button", {
+    type: "button",
+    className: "workflow-recording-indicator",
+    title: active ? "Stop workflow recording and review the steps" : "Open the workflow recorder",
+    onClick: () => {
+      if (active) stopWorkflowRecording();
+      onOpen();
+    },
+  }, active ? `Stop recording (${recording.steps.length})` : "Review recording");
+}
 
 const PERSONALITY_PRESETS = [
   { id: "calm", name: "Calm Mentor", desc: "Clear, balanced, reassuring", tone: "calm", responseLength: "balanced", languageMode: "auto", voiceId: "en_US-lessac-medium", speed: 1.0 },
@@ -53,7 +135,8 @@ export function FilesPanel({ ht, call, notify, onAskFile, config, setConfig, rou
     } catch {}
   }
 
-  async function runSearch(q = query) {
+  async function runSearch(q = query, userInitiated = false) {
+    const startedAt = Date.now();
     setBusy(true);
     try {
       const res = await call("filesSearch", { query: q, limit: 35 });
@@ -61,6 +144,9 @@ export function FilesPanel({ ht, call, notify, onAskFile, config, setConfig, rou
       setResults(res?.results || []);
       setFilters(res?.filters || null);
       setNeedsIndex(Boolean(res?.needsIndex));
+      if (userInitiated && Array.isArray(res?.results) && !res.needsIndex) {
+        appendWorkflowStep({ type: "search_files", value: q, startedAt });
+      }
     } catch (e) {
       notify(e.message || "Search failed.");
     } finally {
@@ -116,10 +202,12 @@ export function FilesPanel({ ht, call, notify, onAskFile, config, setConfig, rou
   }
 
   async function runPreview(folder = "") {
+    const startedAt = Date.now();
     setBusy(true);
     try {
       const p = await call("filesPreviewOrganize", folder ? { folder } : {});
       setPreview(p);
+      if (p && !folder) appendWorkflowStep({ type: "organize_downloads_preview", value: "downloads", startedAt });
       if (!p?.total) notify("Folder already looks clean — no top-level files to move.");
     } catch (e) {
       notify(e.message || "Preview failed.");
@@ -232,9 +320,9 @@ export function FilesPanel({ ht, call, notify, onAskFile, config, setConfig, rou
           value: query,
           placeholder: "Try: 'pdf downloaded last Tuesday', 'car emissions', 'invoice', '> 5 mb', 'slides in Documents'…",
           onChange: (e) => setQuery(e.target.value),
-          onKeyDown: (e) => { if (e.key === "Enter") runSearch(); },
+          onKeyDown: (e) => { if (e.key === "Enter" && !busy) runSearch(query, true); },
         }),
-        h("button", { type: "button", className: "primary", disabled: busy, onClick: () => runSearch() }, "Search")
+        h("button", { type: "button", className: "primary", disabled: busy, onClick: () => runSearch(query, true) }, "Search")
       ),
       h("div", { className: "studio-chips" },
         ["documents", "downloads", "desktop", "pictures"].map((k) =>
@@ -250,7 +338,7 @@ export function FilesPanel({ ht, call, notify, onAskFile, config, setConfig, rou
             key: ex,
             type: "button",
             className: "studio-chip",
-            onClick: () => { setQuery(ex); runSearch(ex); },
+            onClick: () => { if (!busy) { setQuery(ex); runSearch(ex, true); } },
           }, ex)
         )
       ),
@@ -843,8 +931,20 @@ export function KnowledgePanel({ ht, call, notify, config, services, initialPath
 export function RoutinesPanel({ ht, call, notify, defaults = [], custom = [], apps = [], onSave, onDelete, onRunRoutine, autoRunTrigger = "", onClearAutoRun }) {
   const h = ht.createElement;
   const all = [...defaults, ...custom];
-  const [editing, setEditing] = ht.useState(null);
+  const [manualEdit, setManualEdit] = ht.useState(null);
+  const [savingManual, setSavingManual] = ht.useState(false);
   const [runState, setRunState] = ht.useState(null);
+  const recording = ht.useSyncExternalStore(subscribeWorkflowRecording, getWorkflowRecording);
+  const active = recording.phase === "recording";
+  const reviewing = recording.phase === "review";
+  const editing = reviewing ? recording.draft : manualEdit;
+  const saving = reviewing ? Boolean(recording.saving) : savingManual;
+
+  function setEditing(next) {
+    if (!reviewing) setManualEdit(next);
+    else if (next) setWorkflowRecording({ ...recording, draft: next });
+    else discardWorkflowRecording();
+  }
 
   async function run(r) {
     setRunState({ name: r.name, steps: r.steps.map((s) => ({ ...s, status: "pending" })) });
@@ -876,23 +976,64 @@ export function RoutinesPanel({ ht, call, notify, defaults = [], custom = [], ap
   });
 
   const saveEdit = async () => {
-    if (!editing) return;
+    if (!editing || saving) return;
+    if (reviewing) setWorkflowRecording({ ...recording, saving: true });
+    else setSavingManual(true);
     try {
       await onSave(editing);
       setEditing(null);
       notify("Routine saved.");
     } catch (e) {
+      if (reviewing) setWorkflowRecording({ ...recording, saving: false });
       notify(e.message || "Could not save routine.");
+    } finally {
+      if (!reviewing) setSavingManual(false);
     }
   };
+
+  function moveStep(from, to) {
+    const steps = [...editing.steps];
+    [steps[from], steps[to]] = [steps[to], steps[from]];
+    setEditing({ ...editing, steps });
+  }
 
   return h("section", { className: "studio-page" },
     h("div", { className: "studio-head" },
       h("div", null,
         h("h1", null, "Smart Routines"),
-        h("p", null, "Run multiple approved desktop and Kai actions with a single phrase. Zero arbitrary shell execution.")
+        h("p", null, "Run approved desktop and Kai actions with a single phrase.")
       ),
-      h("button", { type: "button", className: "primary", onClick: startNew }, "+ New routine")
+      h("button", { type: "button", className: "primary", disabled: active || reviewing || saving, onClick: startNew }, "+ New routine")
+    ),
+
+    !reviewing && h("div", { className: "studio-card" },
+      h("div", { className: "studio-head" },
+        h("div", null,
+          h("h3", null, "Record a workflow"),
+          h("p", null, "Capture supported Kai actions as routine steps. Review the details before saving.")
+        ),
+        h("div", { className: "studio-head-actions" },
+          active ? h(ht.Fragment, null,
+            h("button", { type: "button", className: "primary", onClick: () => stopWorkflowRecording() }, "Stop and review"),
+            h("button", { type: "button", className: "soft", onClick: discardWorkflowRecording }, "Discard recording")
+          ) : h("button", { type: "button", className: "soft", disabled: Boolean(editing), onClick: startWorkflowRecording }, "Start recording")
+        )
+      ),
+      active && h("div", { className: "studio-list" },
+        h("div", { role: "status" },
+          h("span", { className: "studio-badge danger" }, `Recording · ${recording.steps.length}/${ROUTINE_STEP_LIMIT}`),
+          !recording.steps.length && h("p", null, "Open an app, start a timer, or search your files to add a step.")
+        ),
+        recording.steps.map((step, idx) =>
+          h("div", { key: idx, className: "studio-item" },
+            h("div", { className: "studio-item__body" },
+              h("strong", null, `${idx + 1}. ${STEP_LABELS[step.type]}`),
+              step.value && h("small", null, step.value)
+            )
+          )
+        )
+      ),
+      recording.phase === "empty" && h("div", { className: "studio-empty", role: "status" }, "No supported actions were captured.")
     ),
 
     runState && h("div", { className: "studio-card" },
@@ -907,26 +1048,29 @@ export function RoutinesPanel({ ht, call, notify, defaults = [], custom = [], ap
     ),
 
     editing && h("div", { className: "studio-card" },
-      h("h3", null, editing.id ? "Edit routine" : "Build custom routine"),
+      h("h3", null, reviewing ? "Review recorded workflow" : editing.id ? "Edit routine" : "Build custom routine"),
+      reviewing && recording.reachedLimit && h("div", { role: "status" }, `Recording stopped after ${ROUTINE_STEP_LIMIT} steps.`),
       h("div", { className: "studio-grid-2" },
         h("div", { className: "studio-field" },
-          h("label", null, "Name"),
-          h("input", { type: "text", placeholder: "e.g. Exam Prep", value: editing.name, onChange: (e) => setEditing({ ...editing, name: e.target.value }) })
+          h("label", { htmlFor: "routine-name" }, "Name"),
+          h("input", { id: "routine-name", type: "text", placeholder: "e.g. Exam Prep", value: editing.name, maxLength: 80, disabled: saving, onChange: (e) => setEditing({ ...editing, name: e.target.value }) })
         ),
         h("div", { className: "studio-field" },
-          h("label", null, "Trigger phrase"),
-          h("input", { type: "text", placeholder: "e.g. exam prep", value: editing.trigger, onChange: (e) => setEditing({ ...editing, trigger: e.target.value }) })
+          h("label", { htmlFor: "routine-trigger" }, "Trigger phrase"),
+          h("input", { id: "routine-trigger", type: "text", placeholder: "e.g. exam prep", value: editing.trigger, maxLength: 80, disabled: saving, onChange: (e) => setEditing({ ...editing, trigger: e.target.value }) })
         )
       ),
       h("div", { className: "studio-field" },
-        h("label", null, "Description"),
-        h("input", { type: "text", placeholder: "Optional summary", value: editing.description, onChange: (e) => setEditing({ ...editing, description: e.target.value }) })
+        h("label", { htmlFor: "routine-description" }, "Description"),
+        h("input", { id: "routine-description", type: "text", placeholder: "Optional summary", value: editing.description, maxLength: 240, disabled: saving, onChange: (e) => setEditing({ ...editing, description: e.target.value }) })
       ),
       h("div", { className: "studio-list" },
         editing.steps.map((st, idx) =>
           h("div", { key: idx, className: "studio-row" },
             h("select", {
               value: st.type,
+              "aria-label": `Step ${idx + 1} action`,
+              disabled: saving,
               onChange: (e) => {
                 const next = [...editing.steps];
                 next[idx] = { type: e.target.value, value: e.target.value === "open_folder" ? "documents" : e.target.value === "open_app" ? (apps[0] || "vs code") : e.target.value === "set_timer" ? "25" : "", label: "" };
@@ -936,6 +1080,8 @@ export function RoutinesPanel({ ht, call, notify, defaults = [], custom = [], ap
             st.type === "open_app"
               ? h("select", {
                   value: st.value,
+                  "aria-label": `Step ${idx + 1} app`,
+                  disabled: saving,
                   onChange: (e) => {
                     const next = [...editing.steps];
                     next[idx] = { ...st, value: e.target.value };
@@ -945,18 +1091,23 @@ export function RoutinesPanel({ ht, call, notify, defaults = [], custom = [], ap
               : st.type === "open_folder"
                 ? h("select", {
                     value: st.value,
+                    "aria-label": `Step ${idx + 1} folder`,
+                    disabled: saving,
                     onChange: (e) => {
                       const next = [...editing.steps];
                       next[idx] = { ...st, value: e.target.value };
                       setEditing({ ...editing, steps: next });
                     },
-                  }, ["documents", "downloads", "desktop", "pictures", "music"].map((f) => h("option", { key: f, value: f }, f)))
+                  }, ROUTINE_FOLDERS.map((f) => h("option", { key: f, value: f }, f)))
                 : ["run_briefing", "organize_downloads_preview"].includes(st.type)
                   ? h("span", { style: { flex: 1, fontSize: 12, color: "var(--muted)" } }, "No extra input required")
                   : h("input", {
                       type: "text",
                       placeholder: st.type === "set_timer" ? "Minutes (1–240)" : st.type === "open_url" ? "https://..." : "Value",
                       value: st.value,
+                      "aria-label": `Step ${idx + 1} value`,
+                      maxLength: 600,
+                      disabled: saving,
                       onChange: (e) => {
                         const next = [...editing.steps];
                         next[idx] = { ...st, value: e.target.value };
@@ -964,8 +1115,18 @@ export function RoutinesPanel({ ht, call, notify, defaults = [], custom = [], ap
                       },
                     }),
             h("button", {
-              type: "button", className: "soft",
-              disabled: editing.steps.length <= 1,
+              type: "button", className: "soft", title: "Move up", "aria-label": `Move step ${idx + 1} up`,
+              disabled: saving || idx === 0,
+              onClick: () => moveStep(idx, idx - 1),
+            }, "↑"),
+            h("button", {
+              type: "button", className: "soft", title: "Move down", "aria-label": `Move step ${idx + 1} down`,
+              disabled: saving || idx === editing.steps.length - 1,
+              onClick: () => moveStep(idx, idx + 1),
+            }, "↓"),
+            h("button", {
+              type: "button", className: "soft", title: "Remove step", "aria-label": `Remove step ${idx + 1}`,
+              disabled: saving || editing.steps.length <= 1,
               onClick: () => setEditing({ ...editing, steps: editing.steps.filter((_, i) => i !== idx) }),
             }, "✕")
           )
@@ -973,11 +1134,11 @@ export function RoutinesPanel({ ht, call, notify, defaults = [], custom = [], ap
         h("div", { className: "studio-row" },
           h("button", {
             type: "button", className: "soft",
-            disabled: editing.steps.length >= 12,
+            disabled: saving || editing.steps.length >= ROUTINE_STEP_LIMIT,
             onClick: () => setEditing({ ...editing, steps: [...editing.steps, { type: "notify", value: "Step complete", label: "" }] }),
           }, "+ Add step"),
-          h("button", { type: "button", className: "primary", onClick: saveEdit }, "Save routine"),
-          h("button", { type: "button", className: "soft", onClick: () => setEditing(null) }, "Cancel")
+          h("button", { type: "button", className: "primary", disabled: saving, onClick: saveEdit }, saving ? "Saving…" : "Save routine"),
+          h("button", { type: "button", className: "soft", disabled: saving, onClick: () => setEditing(null) }, reviewing ? "Discard recording" : "Cancel")
         )
       )
     ),
@@ -998,7 +1159,7 @@ export function RoutinesPanel({ ht, call, notify, defaults = [], custom = [], ap
             (r.steps || []).map((s, idx) => h("span", { key: idx, className: "studio-badge" }, `${idx + 1}. ${s.label || STEP_LABELS[s.type] || s.type}`))
           ),
           !isStarter && h("div", { className: "studio-row" },
-            h("button", { type: "button", className: "soft", onClick: () => setEditing(JSON.parse(JSON.stringify(r))) }, "Edit"),
+            h("button", { type: "button", className: "soft", disabled: active || reviewing || saving, onClick: () => setEditing(JSON.parse(JSON.stringify(r))) }, "Edit"),
             h("button", { type: "button", className: "soft", onClick: () => onDelete(r.id) }, "Delete")
           )
         );
@@ -1024,9 +1185,10 @@ export function BriefingPanel({ ht, call, notify, config, onNavigate, routineAct
     }
   }
 
-  async function summarizeBriefing(loadedData = data) {
+  async function summarizeBriefing(loadedData = data, userInitiated = false) {
     const src = loadedData || data;
     if (!src) return { ok: false, detail: "No briefing data" };
+    const startedAt = Date.now();
     setBusy(true);
     try {
       const facts = [
@@ -1042,6 +1204,7 @@ export function BriefingPanel({ ht, call, notify, config, onNavigate, routineAct
       });
       const out = typeof text === "string" ? text : "";
       setSummary(out);
+      if (userInitiated && out.trim()) appendWorkflowStep({ type: "run_briefing", value: "", startedAt });
       return { ok: true, detail: `Briefing summarized (${src.tasks.length} tasks, ${src.overdue.length} overdue)` };
     } catch (e) {
       setSummary(`Could not generate summary: ${e.message}`);
@@ -1071,7 +1234,7 @@ export function BriefingPanel({ ht, call, notify, config, onNavigate, routineAct
       h("div", { className: "studio-head-actions" },
         h("span", { className: "studio-badge " + (data?.offline ? "warn" : "local") }, data?.offline ? "Offline mode" : "Local briefing"),
         h("button", { type: "button", className: "soft", onClick: load }, "Refresh"),
-        h("button", { type: "button", className: "primary", disabled: busy, onClick: summarizeBriefing }, busy ? "Summarizing…" : "AI summary")
+        h("button", { type: "button", className: "primary", disabled: busy || !data, onClick: () => summarizeBriefing(data, true) }, busy ? "Summarizing…" : "AI summary")
       )
     ),
     summary && h("div", { className: "studio-card" },

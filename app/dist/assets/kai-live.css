@@ -312,6 +312,25 @@
 .kl-goal-card .kl-card-head { padding-block: 5px; }
 .kl-goal-actions { justify-content: flex-end; margin-top: 9px; }
 .kl-goal-actions .kl-muted { margin-right: auto; overflow-wrap: anywhere; }
+.kl-queue .kl-card-body { display: grid; gap: 7px; }
+.kl-queue label { color: var(--kl-muted); font-size: 11px; }
+.kai-live .kl-queue textarea { min-height: 60px; }
+.kl-queue-target, .kl-queue-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.kl-queue-target select { flex: 1 1 120px; }
+.kl-queue-actions:has(> :not([hidden])) { margin-top: 2px; }
+.kl-queue-actions:empty { display: none; }
+.kl-queue ol { display: grid; gap: 6px; padding-inline-start: 22px; margin-block: 3px; }
+.kl-queue li { padding-block: 6px; border-block-end: 1px solid var(--kl-line); }
+.kl-queue li::marker { color: var(--kl-accent); font-variant-numeric: tabular-nums; }
+.kl-queue li > div { display: inline-block; width: 100%; vertical-align: top; }
+.kl-queue li :is(strong, small) { display: block; overflow-wrap: anywhere; }
+.kl-queue li strong { font-size: 12px; }
+.kl-queue li small { color: var(--kl-muted); margin-top: 2px; }
+.kl-queue li[data-state="Running"] small { color: var(--kl-accent); }
+.kl-queue li:is([data-state="Needs review"], [data-state="Paused"], [data-state="Waiting for window"]) small { color: var(--kl-warn); }
+.kl-queue li:is([data-state="Finished"], [data-state="Confirmed by you"]) small { color: var(--kl-good); }
+.kl-queue :is(li button, .kl-card-head button) { min-height: 28px; padding: 3px 8px; font-size: 11px; }
+.kl-queue li button { margin-top: 4px; }
 .kl-step #kl-progress { color: var(--kl-ink); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .kl-step .kl-target-label {
   color: var(--kl-accent);
@@ -532,6 +551,6 @@
 .kl-timeline li strong { display: block; font-size: 12px; font-weight: 650; overflow-wrap: anywhere; }
 .kl-timeline-status { display: block; margin-top: 2px; color: var(--kl-muted); font-size: 11px; }
 .kl-timeline li[data-state="waiting"] .kl-timeline-status { color: var(--kl-accent); }
-.kl-timeline li[data-state="verified"] .kl-timeline-status { color: var(--kl-good); }
-.kl-timeline li:is([data-state="paused"], [data-state="needs-review"], [data-state="review-result"], [data-state="stopped"]) .kl-timeline-status { color: var(--kl-warn); }
+.kl-timeline li:is([data-state="verified"], [data-state="approved"], [data-state="confirmed-by-you"]) .kl-timeline-status { color: var(--kl-good); }
+.kl-timeline li:is([data-state="paused"], [data-state="needs-review"], [data-state="review-result"], [data-state="stopped"], [data-state="waiting-for-window"]) .kl-timeline-status { color: var(--kl-warn); }
 .kl-timeline time { color: var(--kl-muted); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }

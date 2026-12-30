@@ -93,7 +93,6 @@ function extractActionsFromResponse(response, compactRil) {
 export function installLivePlanner(bridge, services, localModel) {
   let current;
   let handoff = "";
-  let rollingSummary = "";
   let planRevision = 0;
   const agenda = new LiveAgenda();
   const options = {
@@ -138,7 +137,6 @@ export function installLivePlanner(bridge, services, localModel) {
   const unsubscribe = bridge.listen((event) => {
     if (event?.event === "liveStopped") {
       handoff = "";
-      rollingSummary = "";
       agenda.clear();
     }
     if (event?.event === "liveStopped" || event?.event === "livePaused") cancel();
@@ -148,7 +146,7 @@ export function installLivePlanner(bridge, services, localModel) {
     }
   });
 
-  window.kaiLiveRun = async (goal, progress = () => {}, onReview = () => {}) => {
+  window.kaiLiveRun = async (goal, progress = () => {}, onReview = () => {}, { requireApproval = false } = {}) => {
     if (current) throw Error("A Live goal is already running.");
     goal = String(goal || "").trim();
     if (!goal || goal.length > 800) throw Error("Enter a goal of up to 800 characters.");
@@ -170,11 +168,15 @@ export function installLivePlanner(bridge, services, localModel) {
     const rev = planRevision;
     const run = { revision: rev, id: crypto.randomUUID() };
     current = run;
+    let rollingSummary = "";
     const check = () => {
       if (current !== run) throw Error("Live goal stopped.");
     };
     const inspectOnly = /\b(?:read[ -]only|no actions? (?:needed|required)|do not (?:click|type|act|change)|just (?:read|describe|inspect))\b/i.test(goal);
     const history = [];
+    const actionArgs = (action, seq) => hasV2()
+      ? { action, runId: run.id, planRevision: rev, seq, ...(requireApproval ? { requireApproval: true } : {}) }
+      : { action };
     const report = (phase, text, step = history.length) => {
       if (current !== run || !options.showNotch) return;
       v2Call("liveNotch", {
@@ -212,7 +214,7 @@ export function installLivePlanner(bridge, services, localModel) {
         if (localCmd?.kind === "action") {
           report("acting", localCmd.summary, 1);
           progress(localCmd.summary, view, localCmd.action);
-          const res = await bridge.call("liveAct", { action: localCmd.action, runId: run.id, planRevision: rev, seq: 1 });
+          const res = await bridge.call("liveAct", actionArgs(localCmd.action, 1));
           v2Call("liveTraceRecord", { kind: "local", summary: localCmd.summary, toolMs: 0, outcome: actionOutcome(res) });
           showOutcome(res);
           if (actionOutcome(res) === "unverified") return review(verificationMessage(res));
@@ -243,7 +245,7 @@ export function installLivePlanner(bridge, services, localModel) {
               check();
               report("acting", entry.action.op, entry.seq);
               progress("Review " + entry.action.op, view, entry.action);
-              const res = await bridge.call("liveAct", { action: entry.action, runId: run.id, planRevision: rev, seq: entry.seq });
+              const res = await bridge.call("liveAct", actionArgs(entry.action, entry.seq));
               v2Call("liveTraceRecord", {
                 kind: "reflex",
                 summary: `RIL ${entry.action.op}`,
@@ -397,10 +399,7 @@ export function installLivePlanner(bridge, services, localModel) {
           const toolStart = Date.now();
           let result;
           try {
-            const payload = hasV2()
-              ? { action, runId: run.id, planRevision: rev, seq: history.length + 1 }
-              : { action };
-            result = await bridge.call("liveAct", payload);
+            result = await bridge.call("liveAct", actionArgs(action, history.length + 1));
           } catch (error) {
             check();
             const stale = error.code === "LIVE_STALE_TARGET" || /observe the window again/i.test(error.message);

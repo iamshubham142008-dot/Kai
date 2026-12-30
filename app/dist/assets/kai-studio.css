@@ -108,6 +108,27 @@
 .studio-step.done { border-color: rgba(111, 227, 168, 0.45); }
 .studio-step.error { border-color: rgba(255, 107, 129, 0.6); }
 
+.workflow-recording-indicator {
+  position: absolute;
+  top: 50%;
+  left: 18px;
+  transform: translateY(-50%);
+  -webkit-app-region: no-drag;
+  z-index: 30;
+  padding: 6px 12px;
+  border: 1px solid #ef9aaa;
+  border-radius: 999px;
+  background: #f8d9dd;
+  color: #53192b;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+.workflow-recording-indicator:hover { background: #ffe6eb; }
+
 .studio-offline-pill {
   display: inline-flex; align-items: center; gap: 5px;
   padding: 5px 10px; border-radius: 999px; font-size: 11px; font-weight: 700;
@@ -212,3 +233,5 @@
   background: rgba(0, 0, 0, 0.25); color: var(--ink); border: 1px solid var(--line);
   border-radius: 8px; padding: 4px 8px; font-size: 11px;
 }
+
+@media (max-width: 1000px) { .workflow-recording-indicator { position: fixed; top: auto; left: 12px; bottom: 4px; transform: none; } }

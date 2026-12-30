@@ -1,0 +1,21 @@
+.daily-briefing {
+  position: fixed;
+  right: 22px;
+  bottom: 128px;
+  max-height: calc(100vh - 210px);
+  overflow-y: auto;
+  z-index: 50;
+  width: min(340px, calc(100vw - 44px));
+  box-sizing: border-box;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel-strong, var(--panel));
+  color: var(--ink);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, .24);
+}
+.daily-briefing__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.daily-briefing__dismiss { border: 0; background: transparent; color: inherit; cursor: pointer; font-size: 22px; line-height: 1; }
+.daily-briefing p { margin: 8px 0; color: var(--muted); font-size: 13px; }
+.daily-briefing ul { margin: 8px 0 12px; padding-left: 20px; font-size: 13px; overflow-wrap: anywhere; }
+.daily-settings { cursor: pointer; }
